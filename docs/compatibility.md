@@ -41,6 +41,9 @@ Apache Groovy next to it. Compared are:
 and time zone are fixed to `en_US` and UTC, because even `toUpperCase()`
 depends on them.
 
+`crates/regex/tests` compares regular expressions with recorded results of
+`java.util.regex`. `java.groovy` there records them again.
+
 Besides these cases, `crates/sema/tests/fuzz.rs` feeds damaged scripts to the
 parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
 `RUSTGROOVY_FUZZ_SEED` start a longer or different run.
@@ -54,6 +57,15 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
 - Some programs run here although the compiler of Apache Groovy 6.0.1 fails on
   them with an internal error or writes invalid bytecode, for example
   `(Number) (a ? b : b)` with an `int b`.
+- `null.each { }` and `null.eachWithIndex { }` return null. In Apache Groovy
+  the result looks like null too, but `getClass()` works on it.
+- Values without a hash code of their own, such as classes and closures, have
+  another one than in Java, where it changes with every run. So a set of them,
+  or `list.sort { it.class }`, can have another order.
+- A sort closure with one parameter is called in another order or number of
+  times if the list has 32 or more items. The result is the same.
+- Java leaves out the message of a `NullPointerException` after it was thrown
+  many times. Here the message is always there.
 - `$/` strings accept a few odd combinations of `$` and `/` that Apache Groovy
   refuses.
 
@@ -65,6 +77,19 @@ until they behave the same:
 - `(x) in (y)`, and `(x & y)` before another value, which Groovy takes for casts
 - a cast to `Object`, `Number` or an interface where it decides which method is
   called, as in `1 + (Object) 2`
+
+- closures with parameters inside strings, as in `"${out -> out << 1}"`
+- parts of ranges such as `'d'..'a'`, where Apache Groovy returns other items
+  than one would expect. For `4..1` the same surprising result is returned.
+- regular expressions with a repeated part that can be empty, as in `(a*)*`,
+  groups repeated with `{0,1}`, repeated groups in a lookbehind, and classes
+  like `\p{L}`
+
+### The REPL
+
+`rustgroovy repl` works like one long script, not like `groovysh`. Methods do
+not see variables declared with `def` or a type, a variable can be declared
+again, and a new method replaces one with the same parameters.
 
 ### Limits of the tests
 

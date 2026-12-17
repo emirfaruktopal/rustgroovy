@@ -6,15 +6,32 @@ A phase is done when its exit criterion holds, not on a date.
 |---|---|---|
 | 0 (done) | Workspace, CI, diagnostics, conformance runner | Cases are recorded from Apache Groovy and compared |
 | 1 (done) | Types, operators, conditions, loops, functions, strings, basic GStrings, garbage collector; running files, `-e`, `check` | Core cases pass, also when collecting at every safepoint |
-| 2 | Lists, maps, ranges, closures, lazy GStrings, regular expressions, common GDK methods, REPL | Closure cases pass, including delegates and captures |
+| 2 (done) | Lists, maps, ranges, closures, lazy GStrings, regular expressions, common GDK methods, REPL | Closure cases pass, including delegates and captures |
 | 3 | Classes, inheritance, multiple dispatch, properties, enums, exceptions, power assertions | Object model cases pass |
 | 4 | `methodMissing`, `ExpandoMetaClass`, categories, traits, `@Canonical`, `@Immutable` | Sample DSLs run |
 | 5 | JSON, files, dates, formatting | A set of real scripts runs |
 | 6 | Profiling, then bytecode and a VM if justified | A prototype is at least 1.5 times faster, otherwise it is dropped |
 | 7 | Optional JVM bridge | A real Java library can be called |
 
-**Checkpoint after phase 2:** compare honestly with groovyrs. Without a real
-advantage, narrow the goal.
+## Checkpoint after phase 2
+
+The plan was to compare honestly with groovyrs here, and to narrow the goal if
+there is no real advantage. Its code and its list of known gaps were read at
+commit 728e5db of 2026-12-09; it was not run.
+
+- **groovyrs covers far more.** It has classes, exceptions, traits, enums, JSON,
+  XML, dates and editor support, none of which exist here.
+- **This project follows Apache Groovy more closely in what it has.** A delegate
+  with any `resolveStrategy` works, `keySet()`, `values()` and `entrySet()` are
+  live views, the garbage collector frees memory while a script runs, and
+  regular expressions know atomic groups and `\G`. groovyrs lists the first two
+  as gaps, keeps all objects until the script ends, and refuses those patterns.
+- **Both** check themselves against Apache Groovy with recorded results and
+  random programs.
+
+So the advantage is fidelity, not coverage. The goal stays the same, and phase 3
+decides whether that is enough: without classes and exceptions few real scripts
+run.
 
 Since phase 1, every case must pass unless `tests/conformance/pending.txt` lists
 it, so that a case cannot fall back from "pass" to "unsupported" unnoticed.

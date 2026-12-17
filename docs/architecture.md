@@ -18,6 +18,7 @@ placeholders.
 | `cli` | The `rustgroovy` command | exists |
 | `conformance` | Comparison with Apache Groovy | exists |
 | `lexer`, `ast`, `parser` | Source text to syntax tree | exists |
+| `regex` | Regular expressions with the rules of `java.util.regex` | exists |
 | `sema` | Scopes, name resolution, lowering to HIR | exists |
 | `runtime` | Values, heap, operators, conversions, overload selection | exists |
 | `interp` | Executes the HIR | exists |
@@ -43,15 +44,37 @@ The reasons are in the [design decisions](adr).
 ## Method dispatch
 
 Today `sema` finds the methods of the script by name, and `runtime` chooses
-between overloads with the same distances as Apache Groovy. Methods of numbers
-and strings are found by class and name in `stdlib`. Metaclasses come with
-classes and closures:
+between overloads with the same distances as Apache Groovy. Library methods are
+found by class and name in `stdlib`. `crates/runtime/data/methods.txt` lists all
+methods that the classes have in Apache Groovy, so that a method that is missing
+there throws `MissingMethodException`, and one that is only missing here is
+reported as unsupported. Metaclasses come with classes:
 
 Groovy selects overloads by the runtime types of the arguments and lets
 programs change classes while running. Each class has a metaclass. A call site
 caches the method it found together with the receiver's class and a global
 metaclass version; any metaclass change advances the version, and the next
 call looks the method up again.
+
+## Closures
+
+`sema` decides which variables a closure captures; those live in shared cells,
+all others on the stack. Names that are not variables are looked up while
+running, in the owner and the delegate as `resolveStrategy` says. Library
+methods call closures through the `Host` trait of `runtime`.
+
+## Regular expressions
+
+The crates for Rust do not support lookaround and backreferences, or differ from
+Java in what they match. `regex` is a backtracking matcher that copies Java,
+including some surprising details. It refuses the few patterns where copying
+Java would need its internal state, such as a repeated group that can be empty.
+
+## REPL
+
+A session is one script that grows: `sema` resolves each new piece of code
+together with the names from before, and `interp` keeps the heap and the
+variables between runs.
 
 ## Garbage collection
 
