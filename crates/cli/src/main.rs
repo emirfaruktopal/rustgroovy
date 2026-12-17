@@ -1,12 +1,15 @@
 //! Command-line interface.
 
 use std::fs;
-use std::io::{self, IsTerminal};
+use std::io::{self, BufWriter, IsTerminal, LineWriter, Write};
+use std::panic;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::thread;
 
 use clap::{Parser, Subcommand};
-use rustgroovy_diagnostics::{Diagnostic, Ending, SourceFile, Span};
+use rustgroovy_diagnostics::{Diagnostic, Ending, SourceFile};
+use rustgroovy_interp::Options;
 
 /// Runs Groovy scripts without a JVM.
 #[derive(Parser)]
@@ -24,6 +27,10 @@ struct Cli {
     #[arg(long, value_name = "PATH", hide = true, global = true)]
     report: Option<PathBuf>,
 
+    /// Collect garbage as often as possible (used to test the collector)
+    #[arg(long, hide = true, global = true)]
+    always_collect: bool,
+
     /// Script to run, followed by its arguments
     #[arg(value_name = "SCRIPT", trailing_var_arg = true)]
     script: Vec<String>,
@@ -31,7 +38,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Check a script's syntax without running it
+    /// Check a script without running it
     Check {
         /// Script to check
         script: PathBuf,
@@ -56,13 +63,23 @@ fn run(cli: Cli) -> Result<Ending, String> {
         (None, None, None) => return Err("no script given".into()),
     };
 
-    let result = rustgroovy_parser::parse(source.text()).and_then(|_| {
-        if check_only {
-            return Ok(());
-        }
-        // The interpreter replaces this.
-        Err(Diagnostic::unsupported("running scripts", Span::new(0, 0)))
-    });
+    let options = Options {
+        class: class_name(source.name()),
+        // Collecting takes longer the more calls are active.
+        stack: if cli.always_collect {
+            STACK / 64
+        } else {
+            STACK
+        },
+        always_collect: cli.always_collect,
+    };
+    let result = thread::scope(|scope| {
+        thread::Builder::new()
+            .stack_size(STACK + STACK_RESERVE)
+            .spawn_scoped(scope, || execute(&source, check_only, &options))
+            .map(|thread| thread.join().unwrap_or_else(|p| panic::resume_unwind(p)))
+    })
+    .map_err(|e| format!("cannot start a thread: {e}"))?;
     let ending = match result {
         Ok(()) => Ending::Completed,
         Err(diagnostic) => {
@@ -74,6 +91,49 @@ fn run(cli: Cli) -> Result<Ending, String> {
         write_report(&path, &ending)?;
     }
     Ok(ending)
+}
+
+/// The stack that scripts can use. Java has enough for about 10,000 nested
+/// calls by default, and here they need more space.
+const STACK: usize = if cfg!(target_pointer_width = "64") {
+    512 << 20
+} else {
+    64 << 20
+};
+
+/// What the parser and a single method can need in addition.
+const STACK_RESERVE: usize = 32 << 20;
+
+/// Runs or checks a script.
+fn execute(source: &SourceFile, check_only: bool, options: &Options) -> Result<(), Diagnostic> {
+    let script = rustgroovy_parser::parse(source.text())?;
+    let program = rustgroovy_sema::resolve(&script)?;
+    if check_only {
+        return Ok(());
+    }
+    let stdout = io::stdout().lock();
+    let mut out: Box<dyn Write> = if stdout.is_terminal() {
+        Box::new(LineWriter::new(stdout))
+    } else {
+        Box::new(BufWriter::new(stdout))
+    };
+    let result = rustgroovy_interp::run(&program, options, &mut out);
+    // Java ignores errors when printing as well.
+    let _ = out.flush();
+    result
+}
+
+/// The class that Groovy would compile the script to.
+fn class_name(path: &str) -> String {
+    if path == "-e" {
+        return "script_from_command_line".into();
+    }
+    let name = path.rsplit(['/', std::path::MAIN_SEPARATOR]).next();
+    let name = name.unwrap_or(path);
+    match name.rfind('.') {
+        Some(dot) if dot > 0 => name[..dot].into(),
+        _ => name.into(),
+    }
 }
 
 fn read(path: &Path) -> Result<SourceFile, String> {

@@ -23,14 +23,44 @@ fn prints_its_version() {
 
 #[test]
 fn unsupported_scripts_exit_with_3_and_print_nothing_to_stdout() {
-    let output = rustgroovy(&["-e", "println 1"]);
+    let output = rustgroovy(&["-e", "println 1; def list = [1]"]);
     assert_eq!(output.status.code(), Some(3));
     assert!(output.stdout.is_empty());
-    assert!(stderr(&output).contains("not supported yet: running scripts"));
+    assert!(stderr(&output).contains("not supported yet: list and map literals"));
 }
 
 #[test]
-fn check_only_looks_at_the_syntax() {
+fn runs_code_and_files() {
+    let output = rustgroovy(&["-e", "print 6 * 7"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(output.stdout, b"42");
+
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("a.groovy");
+    fs::write(&script, "#!/usr/bin/env rustgroovy\nprint 'é'\n").unwrap();
+    let output = rustgroovy(&[script.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(output.stdout, "é".as_bytes());
+}
+
+#[test]
+fn exceptions_exit_with_1_and_show_the_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("a.groovy");
+    fs::write(&script, "print 'before'\nprintln 1 / 0\n").unwrap();
+    let output = rustgroovy(&[script.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.stdout, b"before");
+    let message = stderr(&output);
+    assert!(
+        message.contains("java.lang.ArithmeticException: Division by zero"),
+        "{message}"
+    );
+    assert!(message.contains("a.groovy:2:9"), "{message}");
+}
+
+#[test]
+fn check_does_not_run_the_script() {
     let dir = tempfile::tempdir().unwrap();
     let script = dir.path().join("a.groovy");
     let check = |text: &str| {
@@ -67,7 +97,7 @@ fn writes_a_report() {
     assert_eq!(output.status.code(), Some(3), "{}", stderr(&output));
     assert_eq!(
         fs::read_to_string(report).unwrap(),
-        r#"{"status":"unsupported","feature":"running scripts"}"#
+        r#"{"status":"unsupported","feature":"`args`"}"#
     );
 }
 

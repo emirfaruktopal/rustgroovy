@@ -2,7 +2,7 @@ use annotate_snippets::{AnnotationKind, Level, Renderer, Snippet};
 
 use crate::{Ending, SourceFile, Span};
 
-/// Why a program was rejected.
+/// Why a program was rejected or stopped.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Kind {
     /// Apache Groovy would reject the program too.
@@ -12,6 +12,13 @@ pub enum Kind {
     Unsupported {
         /// What is missing, for example "`@CompileStatic`".
         feature: String,
+    },
+    /// The program threw an exception that it did not catch.
+    Exception {
+        /// Fully qualified Java class name.
+        class: String,
+        /// The exception's message, if it has one.
+        message: Option<String>,
     },
 }
 
@@ -46,6 +53,20 @@ impl Diagnostic {
         }
     }
 
+    /// The program threw an exception.
+    pub fn exception(class: impl Into<String>, message: Option<String>, span: Span) -> Self {
+        let class = class.into();
+        Self {
+            message: match &message {
+                Some(message) => format!("{class}: {message}"),
+                None => class.clone(),
+            },
+            kind: Kind::Exception { class, message },
+            span,
+            help: None,
+        }
+    }
+
     /// Adds advice on how to continue.
     #[must_use]
     pub fn with_help(mut self, help: impl Into<String>) -> Self {
@@ -53,7 +74,7 @@ impl Diagnostic {
         self
     }
 
-    /// Why the program was rejected.
+    /// Why the program was rejected or stopped.
     pub fn kind(&self) -> &Kind {
         &self.kind
     }
@@ -71,6 +92,10 @@ impl Diagnostic {
             },
             Kind::Unsupported { feature } => Ending::Unsupported {
                 feature: feature.clone(),
+            },
+            Kind::Exception { class, message } => Ending::Exception {
+                class: class.clone(),
+                message: message.clone(),
             },
         }
     }
