@@ -1,0 +1,157 @@
+//! Checks which programs are refused and where.
+
+use rustgroovy_diagnostics::{Diagnostic, Kind};
+use rustgroovy_parser::parse;
+use rustgroovy_sema::hir::{Expr, ExprKind, Program, Stmt};
+use rustgroovy_sema::resolve;
+
+fn program(source: &str) -> Program {
+    resolve(&parse(source).expect(source)).unwrap_or_else(|e| panic!("{source}: {e:?}"))
+}
+
+fn refused(source: &str) -> Diagnostic {
+    let Err(diagnostic) = resolve(&parse(source).expect(source)) else {
+        panic!("accepted: {source}");
+    };
+    diagnostic
+}
+
+/// Checks that Groovy would refuse the program too, at the text `at`.
+fn assert_invalid(source: &str, at: &str) {
+    let diagnostic = refused(source);
+    assert!(
+        matches!(diagnostic.kind(), Kind::Invalid),
+        "{source}: {diagnostic:?}"
+    );
+    let span = diagnostic.span();
+    assert_eq!(
+        &source[span.start as usize..span.end as usize],
+        at,
+        "{source}"
+    );
+}
+
+fn assert_unsupported(source: &str) {
+    let diagnostic = refused(source);
+    assert!(
+        matches!(diagnostic.kind(), Kind::Unsupported { .. }),
+        "{source}: {diagnostic:?}"
+    );
+}
+
+#[test]
+fn names_are_unique_in_nested_scopes() {
+    assert_invalid("def x = 1; if (x) { def x = 2 }", "x");
+    assert_invalid("def f(a, a) { }", "a");
+    assert_invalid("for (i in 1..2) { for (i in 1..2) { } }", "i");
+    program("if (1) { def x = 1 } else { def x = 2 }");
+    program("def x = 1; def f() { def x = 2 }");
+}
+
+#[test]
+fn slots_are_reused() {
+    let program = program("if (1) { def a; def b } else { def c }\ndef d");
+    assert_eq!(program.main.slots, 2);
+}
+
+#[test]
+fn methods_do_not_see_local_variables() {
+    let mut program = program("def local = 1; global = 2; def f() { local + global }");
+    program.globals.sort();
+    assert_eq!(program.globals, ["global", "local"]);
+}
+
+#[test]
+fn jumps_need_a_target() {
+    assert_invalid("break", "break");
+    assert_invalid("switch (1) { case 1: continue }", "continue");
+    assert_invalid("a: while (1) { break b }", "break b");
+    program("a: while (1) { while (1) { continue a } }");
+    program("switch (1) { case 1: break }");
+}
+
+#[test]
+fn methods_have_different_signatures() {
+    let diagnostic = refused("def f(a) { }\ndef f(b) { }");
+    assert!(matches!(diagnostic.kind(), Kind::Invalid));
+    let diagnostic = refused("def f(a, b = 1) { }\ndef f(a) { }");
+    assert!(matches!(diagnostic.kind(), Kind::Invalid));
+    program("def f(int a) { }\ndef f(String a) { }");
+}
+
+#[test]
+fn void_methods_return_nothing() {
+    assert_invalid("void f() { return 1 }", "1");
+    program("void f() { return }");
+    program("void f() { return null }");
+}
+
+#[test]
+fn final_variables_keep_their_value() {
+    assert_invalid("final x = 1; x = 2", "x");
+    assert_invalid("final x = 1; x++", "x");
+    assert_invalid("def f(final x) { x += 1 }", "x");
+}
+
+#[test]
+fn uncertain_programs_are_unsupported() {
+    for source in [
+        "def x = 1..2",
+        "println(1 + (Object) 2)",
+        "'abc'.indexOf((Object) 'b')",
+        "println args",
+        "def getCount() { 1 }; println count",
+        "def invokeMethod(String name, args) { }",
+        "println Thread",
+        "x.y++",
+    ] {
+        assert_unsupported(source);
+    }
+}
+
+#[test]
+fn the_last_value_is_returned() {
+    let returns = |source: &str| {
+        let program = program(source);
+        matches!(
+            program.functions[0].body.statements.last(),
+            Some(Stmt::Return(Some(_)))
+        )
+    };
+    assert!(returns("def f() { 1 }"));
+    assert!(!returns("void f() { println() }"));
+    assert!(!returns("def f() { while (true) { } }"));
+    let nested = program("def f(x) { if (x) { 1 } else { 2 } }");
+    let Some(Stmt::If {
+        then, otherwise, ..
+    }) = nested.functions[0].body.statements.last()
+    else {
+        panic!("not an if");
+    };
+    assert!(matches!(then[..], [Stmt::Return(_)]));
+    assert!(matches!(otherwise[..], [Stmt::Return(_)]));
+}
+
+#[test]
+fn conditional_results_get_a_common_type() {
+    let widened = |source: &str| {
+        let program = program(source);
+        let Some(Stmt::Expr(Expr {
+            kind: ExprKind::Ternary(_, then, otherwise),
+            ..
+        })) = program.main.statements.last()
+        else {
+            panic!("not a conditional expression");
+        };
+        [then, otherwise].map(|expr| matches!(expr.kind, ExprKind::Widen(..)))
+    };
+    assert_eq!(widened("true ? 1 : 2L"), [true, false]);
+    assert_eq!(widened("true ? 1.5d : 2"), [false, true]);
+    assert_eq!(widened("true ? 1 : 2"), [false, false]);
+    assert_eq!(widened("true ? 1 : 2.5"), [false, false]);
+    assert_eq!(widened("def x = 1; true ? x : 2L"), [false, false]);
+    assert_eq!(
+        widened("Integer x = 1; Long y = 2; true ? x : y"),
+        [false, false]
+    );
+}

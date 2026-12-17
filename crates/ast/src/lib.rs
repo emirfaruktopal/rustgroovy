@@ -33,6 +33,8 @@ pub struct Function {
 pub struct Param {
     /// The declared type, if there is one.
     pub ty: Option<TypeRef>,
+    /// Whether it cannot be assigned.
+    pub is_final: bool,
     /// The parameter's name.
     pub name: String,
     /// Where the name is.

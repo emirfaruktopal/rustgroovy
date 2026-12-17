@@ -355,6 +355,12 @@ impl Parser<'_> {
                     target,
                 }
             }
+            Symbol::ParenOpen if self.casts_call_of_in() => {
+                return self.unsupported("`(x) in (y)`, which Groovy takes for a cast");
+            }
+            Symbol::ParenOpen if self.casts_to_intersection() => {
+                return self.unsupported("`(x & y)` before a value, which Groovy takes for a cast");
+            }
             Symbol::ParenOpen if self.cast_starts() => {
                 self.advance();
                 let ty = self.type_ref()?;
@@ -419,6 +425,44 @@ impl Parser<'_> {
         Ok(Some(literal))
     }
 
+    /// Whether this is `(x) in (y)`. Groovy reads it as a cast of a call to a
+    /// method named `in`.
+    fn casts_call_of_in(&self) -> bool {
+        let mut length = 1;
+        while self.is_symbol_ahead(1 + length, Symbol::Dot) {
+            length += 2;
+        }
+        self.name_ahead(length).is_some()
+            && self.is_symbol_ahead(length + 1, Symbol::ParenClose)
+            && self.is_keyword_ahead(length + 2, Keyword::In)
+            && self.is_symbol_ahead(length + 3, Symbol::ParenOpen)
+    }
+
+    /// Whether this is `(x & y)` in front of a value. Groovy reads it as a cast
+    /// to several types.
+    fn casts_to_intersection(&self) -> bool {
+        let mut length = 0;
+        loop {
+            length += 1;
+            while self.is_symbol_ahead(1 + length, Symbol::Dot) {
+                length += 2;
+            }
+            if self.name_ahead(length).is_none() {
+                return false;
+            }
+            length += 1;
+            if !self.is_symbol_ahead(length, Symbol::BitAnd) {
+                break;
+            }
+        }
+        let is_operator = [Keyword::As, Keyword::In]
+            .iter()
+            .any(|keyword| self.is_keyword_ahead(length + 1, *keyword));
+        length > 2
+            && self.is_symbol_ahead(length, Symbol::ParenClose)
+            && (is_operator || self.castable(length + 1))
+    }
+
     /// Whether `(` starts a cast. Groovy decides this by the case of the name.
     fn cast_starts(&self) -> bool {
         let length = if self.at_primitive(1) {
@@ -433,17 +477,21 @@ impl Parser<'_> {
                 _ => return false,
             }
         };
-        let next = self.ahead(length + 2);
-        self.is_symbol_ahead(length + 1, Symbol::ParenClose)
-            && !next.newline_before
+        self.is_symbol_ahead(length + 1, Symbol::ParenClose) && self.castable(length + 2)
+    }
+
+    /// Whether the value of a cast can start at the token this far ahead.
+    fn castable(&self, at: usize) -> bool {
+        let next = self.ahead(at);
+        !next.newline_before
             && match &next.kind {
                 TokenKind::Keyword(k) => {
                     use Keyword::*;
                     matches!(k, False | New | Null | Super | This | True)
                 }
                 TokenKind::Symbol(Symbol::Not) => {
-                    !self.is_keyword_ahead(length + 3, Keyword::In)
-                        && !self.is_keyword_ahead(length + 3, Keyword::Instanceof)
+                    !self.is_keyword_ahead(at + 1, Keyword::In)
+                        && !self.is_keyword_ahead(at + 1, Keyword::Instanceof)
                 }
                 TokenKind::Symbol(s) => matches!(
                     s,

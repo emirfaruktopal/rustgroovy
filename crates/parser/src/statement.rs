@@ -620,7 +620,9 @@ impl Parser<'_> {
         if self.is_symbol(Symbol::At) {
             return self.unsupported("annotations");
         }
+        let mut is_final = false;
         while self.is_keyword(Keyword::Final) || self.is_keyword(Keyword::Def) {
+            is_final |= self.is_keyword(Keyword::Final);
             self.advance();
         }
         if self.is_symbol(Symbol::Ellipsis) {
@@ -648,6 +650,7 @@ impl Parser<'_> {
         };
         Ok(Param {
             ty,
+            is_final,
             name,
             span,
             default,
