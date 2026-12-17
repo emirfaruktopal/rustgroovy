@@ -8,9 +8,11 @@ mod expression;
 mod literal;
 mod statement;
 
+use std::collections::BTreeSet;
+
 use rustgroovy_ast::{Script, TypeRef};
 use rustgroovy_diagnostics::{Diagnostic, Span};
-use rustgroovy_lexer::{Keyword, Symbol, Token, TokenKind, lex};
+use rustgroovy_lexer::{Keyword, Symbol, Token, TokenKind, lex_from};
 
 type Result<T> = std::result::Result<T, Diagnostic>;
 
@@ -28,12 +30,19 @@ const RECURSION: u32 = 5;
 /// about 4 MiB of stack in a debug build, so call this on a thread with at
 /// least 8 MiB.
 pub fn parse(source: &str) -> Result<Script> {
+    parse_from(source, 0)
+}
+
+/// Parses the part of `source` that starts at the byte `start`. Positions still
+/// count from the beginning.
+pub fn parse_from(source: &str, start: usize) -> Result<Script> {
     // Like Groovy, report an unreadable token anywhere before a syntax error.
     let mut parser = Parser {
         source,
-        tokens: lex(source)?,
+        tokens: lex_from(source, start)?,
         at: 0,
         depth: 0,
+        names: vec![Names::default()],
     };
     parser.script()
 }
@@ -43,6 +52,16 @@ struct Parser<'a> {
     tokens: Vec<Token>,
     at: usize,
     depth: u32,
+    /// The names in the code that is being parsed and in the code around it.
+    names: Vec<Names>,
+}
+
+/// The names that a method or closure uses.
+#[derive(Default)]
+struct Names {
+    used: BTreeSet<String>,
+    /// Those in closures inside of it.
+    captured: BTreeSet<String>,
 }
 
 impl Parser<'_> {
@@ -138,6 +157,15 @@ impl Parser<'_> {
         }
     }
 
+    /// Remembers that the current method or closure uses a name.
+    fn use_name(&mut self, name: &str) {
+        if let Some(names) = self.names.last_mut()
+            && !names.used.contains(name)
+        {
+            names.used.insert(name.to_owned());
+        }
+    }
+
     /// The error for a token that does not fit.
     fn unexpected(&self) -> Diagnostic {
         let token = self.token();
@@ -228,7 +256,13 @@ impl Parser<'_> {
                 name += &self.expect_name()?.0;
             }
             if self.is_symbol(Symbol::Less) {
-                return self.unsupported("generic types");
+                let Some(end) = self.after_type_arguments(0) else {
+                    return Err(self.unexpected());
+                };
+                // Type arguments have no effect.
+                for _ in 0..end {
+                    self.advance();
+                }
             }
             name
         };

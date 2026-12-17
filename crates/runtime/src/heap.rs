@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use num_bigint::BigInt;
 
-use crate::{BigDecimal, GString, Object, Text, Value};
+use crate::{BigDecimal, Class, GString, List, Map, Object, Set, Table, Text, Value};
 
 /// Refers to an object on the [`Heap`]. It becomes invalid when the object is
 /// collected, and using it after that is detected.
@@ -10,6 +10,13 @@ use crate::{BigDecimal, GString, Object, Text, Value};
 pub struct Handle {
     index: u32,
     generation: u32,
+}
+
+impl Handle {
+    /// A number that no other object has at the same time.
+    pub(crate) fn number(self) -> i32 {
+        self.index as i32 + 1
+    }
 }
 
 #[derive(Debug)]
@@ -108,6 +115,98 @@ impl Heap {
         self.allocate(Object::BigDecimal(value))
     }
 
+    /// Allocates an `ArrayList`.
+    pub fn list(&mut self, items: Vec<Value>) -> Value {
+        self.allocate(Object::List(List {
+            class: Class::ArrayList,
+            items,
+            changes: 0,
+        }))
+    }
+
+    /// Allocates a map of this class.
+    pub fn map(&mut self, class: Class, table: Table) -> Value {
+        self.allocate(Object::Map(Map { class, table }))
+    }
+
+    /// Allocates a set of this class.
+    pub fn set(&mut self, class: Class, table: Table) -> Value {
+        self.allocate(Object::Set(Set { class, table }))
+    }
+
+    /// The object of a value that has one.
+    pub fn object(&self, value: Value) -> Option<&Object> {
+        match value {
+            Value::Object(handle) => Some(self.get(handle)),
+            _ => None,
+        }
+    }
+
+    /// The object of a value that has one, to change it. Use
+    /// [`grew`](Self::grew) when it gets larger.
+    pub fn object_mut(&mut self, value: Value) -> Option<&mut Object> {
+        let Value::Object(handle) = value else {
+            return None;
+        };
+        self.get(handle);
+        self.slots[handle.index as usize].object.as_mut()
+    }
+
+    /// Counts memory that an object needs in addition.
+    pub fn grew(&mut self, bytes: usize) {
+        self.allocated += bytes;
+    }
+
+    /// The items of an `ArrayList` or array.
+    pub fn items(&self, value: Value) -> Option<&[Value]> {
+        match self.object(value)? {
+            Object::List(list) => Some(&list.items),
+            Object::Array(array) => Some(&array.items),
+            _ => None,
+        }
+    }
+
+    /// An `ArrayList`, to change it.
+    pub fn list_mut(&mut self, value: Value) -> Option<&mut List> {
+        match self.object_mut(value)? {
+            Object::List(list) if list.class == Class::ArrayList => Some(list),
+            _ => None,
+        }
+    }
+
+    /// Adds an item to an `ArrayList`.
+    pub fn push(&mut self, list: Value, item: Value) {
+        if let Some(list) = self.list_mut(list) {
+            list.items.push(item);
+            list.changes = list.changes.wrapping_add(1);
+            self.grew(size_of::<Value>());
+        }
+    }
+
+    /// The table of a map or set. A map with default values shares the one of
+    /// the map it was made from.
+    pub fn table(&self, value: Value) -> Option<&Table> {
+        match self.object(value)? {
+            Object::Map(map) => Some(&map.table),
+            Object::Set(set) => Some(&set.table),
+            Object::MapWithDefault { map, .. } => self.table(*map),
+            _ => None,
+        }
+    }
+
+    /// The table of a map or set, to change it.
+    pub fn table_mut(&mut self, value: Value) -> Option<&mut Table> {
+        let value = match self.object(value)? {
+            Object::MapWithDefault { map, .. } => *map,
+            _ => value,
+        };
+        match self.object_mut(value)? {
+            Object::Map(map) => Some(&mut map.table),
+            Object::Set(set) => Some(&mut set.table),
+            _ => None,
+        }
+    }
+
     /// The object behind a handle.
     ///
     /// # Panics
@@ -144,8 +243,10 @@ impl Heap {
                 // Checks that the handle is still valid.
                 self.get(handle);
                 let slot = &mut self.slots[handle.index as usize];
-                if !std::mem::replace(&mut slot.marked, true) {
-                    pending.extend(slot.object.iter().flat_map(Object::references));
+                if !std::mem::replace(&mut slot.marked, true)
+                    && let Some(object) = &slot.object
+                {
+                    object.references(&mut pending);
                 }
             }
         }
@@ -180,7 +281,7 @@ mod tests {
 
         heap.collect([outer, Value::Integer(1)]);
         assert_eq!(heap.len(), 2);
-        assert_eq!(outer.to_text(&heap), Text::from("<kept>"));
+        assert!(matches!(heap.object(kept), Some(Object::String(_))));
 
         heap.collect([]);
         assert!(heap.is_empty());
@@ -193,7 +294,7 @@ mod tests {
         heap.collect([]);
         let b = heap.string("b");
         assert_eq!(heap.slots.len(), 1);
-        assert_eq!(b.to_text(&heap), Text::from("b"));
+        assert_eq!(b.as_string(&heap), Some(&Text::from("b")));
     }
 
     #[test]
@@ -203,7 +304,7 @@ mod tests {
         let a = heap.string("a");
         heap.collect([]);
         heap.string("b");
-        a.to_text(&heap);
+        a.as_string(&heap);
     }
 
     #[test]

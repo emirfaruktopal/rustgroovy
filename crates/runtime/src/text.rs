@@ -127,6 +127,15 @@ impl Text {
     }
 }
 
+impl rustgroovy_regex::Input for Text {
+    fn units(&self) -> usize {
+        self.len()
+    }
+    fn unit_at(&self, index: usize) -> u16 {
+        self.unit(index)
+    }
+}
+
 impl From<&str> for Text {
     fn from(text: &str) -> Self {
         if text.is_ascii() {
@@ -161,7 +170,7 @@ impl fmt::Debug for Text {
 }
 
 /// Builds a [`Text`] piece by piece.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct TextBuilder {
     latin1: Vec<u8>,
     /// Everything, once a unit did not fit in a byte.

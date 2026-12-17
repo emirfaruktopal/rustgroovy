@@ -102,12 +102,16 @@ impl Parser<'_> {
     }
 
     fn embedded(&mut self) -> Result<Expr> {
+        if self.is_symbol(Symbol::BraceOpen) && self.is_symbol_ahead(1, Symbol::Arrow) {
+            // The string calls the closure whenever its text is needed.
+            let start = self.span();
+            let kind = ExprKind::Closure(self.closure()?);
+            let span = self.span_since(start);
+            return Ok(Expr { kind, span });
+        }
         if !self.eat(Symbol::BraceOpen) {
             // The lexer only produces dotted names here.
             return self.postfix();
-        }
-        if self.is_symbol(Symbol::Arrow) {
-            return self.unsupported("lazy values in strings");
         }
         if self.is_symbol(Symbol::BraceClose) {
             let span = self.span();
@@ -122,7 +126,7 @@ impl Parser<'_> {
         }
         let value = self.statement_expression()?;
         if self.is_symbol(Symbol::Arrow) {
-            return self.unsupported("closures");
+            return self.unsupported("closures with parameters in strings");
         }
         if self.is_symbol(Symbol::Semicolon) || self.token().newline_before {
             if self.is_symbol(Symbol::BraceClose) {

@@ -9,9 +9,14 @@ pub use token::{Keyword, Symbol, Token, TokenKind};
 
 /// Splits `source` into tokens. The last one is always [`TokenKind::End`].
 pub fn lex(source: &str) -> Result<Vec<Token>> {
+    lex_from(source, 0)
+}
+
+/// Splits the part of `source` that starts at the byte `start`.
+pub fn lex_from(source: &str, start: usize) -> Result<Vec<Token>> {
     let mut lexer = Lexer {
         source,
-        at: 0,
+        at: start,
         tokens: Vec::new(),
         newline: false,
         nesting: Vec::new(),

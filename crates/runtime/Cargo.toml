@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 num-bigint.workspace = true
+rustgroovy-diagnostics.workspace = true
+rustgroovy-regex.workspace = true
 
 [lints]
 workspace = true

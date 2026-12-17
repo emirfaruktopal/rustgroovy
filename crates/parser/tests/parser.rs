@@ -1,9 +1,37 @@
 //! Checks the shape of the syntax tree with a compact notation: operators and
 //! calls are written in prefix form with parentheses.
 
-use rustgroovy_ast::{Expr, ExprKind, Literal, Stmt, StmtKind};
+use rustgroovy_ast::{Access, Closure, Expr, ExprKind, Literal, MapEntry, Stmt, StmtKind};
 use rustgroovy_diagnostics::Kind;
 use rustgroovy_parser::parse;
+
+fn dot(access: Access) -> &'static str {
+    match access {
+        Access::Plain => ".",
+        Access::Safe => "?.",
+        Access::Spread => "*.",
+    }
+}
+
+fn list(exprs: &[Expr]) -> String {
+    exprs.iter().map(expr).collect::<Vec<_>>().join(", ")
+}
+
+fn closure(closure: &Closure) -> String {
+    let params = closure.params.as_ref().map_or("it".into(), |params| {
+        let names: Vec<_> = params.iter().map(|param| param.name.as_str()).collect();
+        names.join(", ")
+    });
+    let body: Vec<_> = closure
+        .body
+        .iter()
+        .map(|statement| match &statement.kind {
+            StmtKind::Expr(value) => expr(value),
+            _ => "...".into(),
+        })
+        .collect();
+    format!("{{{params} -> {}}}", body.join("; "))
+}
 
 fn expr(e: &Expr) -> String {
     match &e.kind {
@@ -26,21 +54,41 @@ fn expr(e: &Expr) -> String {
             out + ")"
         }
         ExprKind::Name(name) => name.clone(),
-        ExprKind::Property { object, name, safe } => {
-            format!("{}{}{name}", expr(object), if *safe { "?." } else { "." })
+        ExprKind::Property {
+            object,
+            name,
+            access,
+        } => format!("{}{}{name}", expr(object), dot(*access)),
+        ExprKind::Index {
+            object,
+            index,
+            safe,
+        } => {
+            let safe = if *safe { "?" } else { "" };
+            format!("(at{safe} {} {})", expr(object), expr(index))
         }
-        ExprKind::Index { object, index } => format!("(at {} {})", expr(object), expr(index)),
+        ExprKind::CallValue { callee, args } => format!("({})({})", expr(callee), list(args)),
+        ExprKind::MethodPointer(object, name) => format!("{}.&{name}", expr(object)),
+        ExprKind::List(items) => format!("[{}]", list(items)),
+        ExprKind::Map(entries) => {
+            let entries = entries.iter().map(|entry| match entry {
+                MapEntry::Pair(key, value) => format!("{}: {}", expr(key), expr(value)),
+                MapEntry::Spread(map) => format!("*: {}", expr(map)),
+            });
+            format!("[{}]", entries.collect::<Vec<_>>().join(", "))
+        }
+        ExprKind::Spread(value) => format!("*{}", expr(value)),
+        ExprKind::Closure(code) => closure(code),
+        ExprKind::This => "this".into(),
         ExprKind::Call {
             target,
             name,
             args,
-            safe,
+            access,
         } => {
-            let target = target.as_ref().map_or(String::new(), |t| {
-                format!("{}{}", expr(t), if *safe { "?." } else { "." })
-            });
-            let args: Vec<_> = args.iter().map(expr).collect();
-            format!("{target}{name}({})", args.join(", "))
+            let target = target.as_ref();
+            let target = target.map_or(String::new(), |t| expr(t) + dot(*access));
+            format!("{target}{name}({})", list(args))
         }
         ExprKind::Unary(op, value) => format!("({op:?} {})", expr(value)),
         ExprKind::Binary(op, a, b) => format!("({op:?} {} {})", expr(a), expr(b)),
@@ -236,40 +284,113 @@ fn strings_with_values() {
         one(r#""${"${x}"}""#),
         r#"(gstring "" (gstring "" x "") "")"#
     );
-    unsupported(r#""${-> x}""#);
+    assert_eq!(one(r#""${-> x}""#), r#"(gstring "" { -> x} "")"#);
+}
+
+#[test]
+fn lists_and_maps() {
+    assert_eq!(one("[]"), "[]");
+    assert_eq!(one("[:]"), "[]");
+    assert_eq!(one("[1, 2,]"), "[1, 2]");
+    assert_eq!(one("[\n1,\n2\n]"), "[1, 2]");
+    assert_eq!(one("[*a, 1]"), "[*a, 1]");
+    assert_eq!(
+        one("[a: 1, 'b': 2, 3: 4, (c): 5, if: 6]"),
+        r#"["a": 1, "b": 2, 3: 4, c: 5, "if": 6]"#
+    );
+    assert_eq!(one(r#"["$a": 1, *: b]"#), r#"[(gstring "" a ""): 1, *: b]"#);
+    assert_eq!(one("[a ? b : c]"), "[(if a b c)]");
+    assert_eq!(one("[[1, 2]: 3]"), "[[1, 2]: 3]");
+    assert_eq!(one("a[1, 2]"), "(at a [1, 2])");
+    assert_eq!(one("a[1..2]"), "(at a (range 1 2))");
+    assert_eq!(one("a?[1]"), "(at? a 1)");
+    assert_eq!(one("[1, 2].size()"), "[1, 2].size()");
+    unsupported("[a.b: 1]");
+    invalid("[1, 2");
+    invalid("[a: 1, 2]");
+}
+
+#[test]
+fn arguments() {
+    assert_eq!(one("f(a: 1, 2, b: 3)"), r#"f(["a": 1, "b": 3], 2)"#);
+    assert_eq!(one("f a: 1, b: 2"), r#"f(["a": 1, "b": 2])"#);
+    assert_eq!(one("f(*a, 1)"), "f(*a, 1)");
+    assert_eq!(one("f(a ? b : c)"), "f((if a b c))");
+    assert_eq!(one("a*.b"), "a*.b");
+    assert_eq!(one("a*.b(1)"), "a*.b(1)");
+    assert_eq!(one("a.&b"), "a.&b");
+    assert_eq!(one("A::b"), "A.&b");
+    assert_eq!(one("f(1)(2)"), "(f(1))(2)");
+    assert_eq!(one("a[0](2)"), "((at a 0))(2)");
+    assert_eq!(one("this.x"), "this.x");
+}
+
+#[test]
+fn closures() {
+    assert_eq!(one("x = { it }"), "(= x {it -> it})");
+    assert_eq!(one("x = { -> 1 }"), "(= x { -> 1})");
+    assert_eq!(one("{ a, b -> a }"), "{a, b -> a}");
+    assert_eq!(
+        one("x = { int a, List<String> b = [1] -> a }"),
+        "(= x {a, b -> a})"
+    );
+    assert_eq!(one("x = { a,\n b ->\n a\n b }"), "(= x {a, b -> a; b})");
+    assert_eq!(one("x.each { it }"), "x.each({it -> it})");
+    assert_eq!(one("x.each { it }.size()"), "x.each({it -> it}).size()");
+    assert_eq!(one("f(1) { it }"), "f(1, {it -> it})");
+    assert_eq!(one("f { 1 } { 2 }"), "f({it -> 1}, {it -> 2})");
+    assert_eq!(one("f 1, { 2 }"), "f(1, {it -> 2})");
+    assert_eq!(one("f a { 2 }"), "f(a({it -> 2}))");
+    assert_eq!(one("{ 1 }()"), "({it -> 1})()");
+    assert_eq!(one("x = a -> a + 1"), "(= x {a -> (Add a 1)})");
+    assert_eq!(one("x = (a, b) -> { a }"), "(= x {a, b -> a})");
+    assert_eq!(one("x = () -> 1"), "(= x { -> 1})");
+    assert_eq!(one("f(a -> a, 1)"), "f({a -> a}, 1)");
+    assert_eq!(counts("{ f(); x = { a -> a } }"), (1, 0));
+    assert_eq!(counts("{\n f()\n}"), (1, 0));
+    unsupported("(f) { 1 }");
+    unsupported("(f)(1)");
+    invalid("x = { a -> ");
+}
+
+#[test]
+fn closures_know_the_names_they_share() {
+    let script = parse("def f(a) { { -> b; { -> c } } }\nd = { e -> it; { it; g } }").unwrap();
+    let names = |names: &std::collections::BTreeSet<String>| {
+        names.iter().cloned().collect::<Vec<_>>().join(" ")
+    };
+    assert_eq!(names(&script.functions[0].captured), "b c");
+    assert_eq!(names(&script.captured), "e g it");
+}
+
+#[test]
+fn several_variables_at_once() {
+    assert_eq!(counts("def (a, int b) = c"), (1, 0));
+    assert_eq!(counts("(a, b) = [b, a]"), (1, 0));
+    assert_eq!(counts("List<Map<String, Integer>> x = y"), (1, 0));
+    assert_eq!(one("a =~ /b/"), r#"(Find a "b")"#);
+    assert_eq!(one("a ==~ /b/ && c"), r#"(And (Match a "b") c)"#);
+    assert_eq!(one("~/b/"), r#"(BitNot "b")"#);
+    unsupported("def (a, *b) = c");
 }
 
 #[test]
 fn later_features_are_not_syntax_errors() {
     for source in [
-        "[1, 2]",
-        "[a: 1]",
-        "x.each { it }",
-        "def c = { a -> a }",
-        "def c = (a, b) -> a",
         "class A { }",
         "import java.util.List",
         "try { } catch (e) { }",
         "new A()",
         "@Field x = 1",
-        "a =~ /b/",
-        "def (a, b) = c",
-        "List<String> x = y",
         "int[] x = y",
-        "f(a: 1)",
-        "f(*a)",
-        "a*.b",
-        "a.&b",
+        "x = (List<?>) y",
         "trait T { }",
         "def x = switch (a) { case 1 -> 2 }",
-        "this.x",
         "static f() { }",
         "public class A { }",
         "def <T> T f() { }",
-        "x = (List<?>) y",
         "x instanceof String s",
         "for (int i, var v in x) { }",
-        "{ a, b -> a }",
         "++1",
         "(a) = b",
         "\"${if (a) b}\"",

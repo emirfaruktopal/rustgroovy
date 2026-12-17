@@ -2,21 +2,22 @@
 
 use num_bigint::BigInt;
 
+use crate::methods::type_list;
 use crate::{
-    BigDecimal, Class, Fault, Heap, Object, Result, Text, Value, compare, double_to_string,
-    float_to_string, to_int, to_long,
+    Array, BigDecimal, Class, Fault, Heap, Host, Object, Result, Text, Value, class_name,
+    double_to_string, float_to_string, items_of, new_set, to_int, to_java_text, to_long, to_text,
 };
 
 /// Converts a value that is assigned to a variable, passed to a parameter or
 /// returned from a method of type `class`. `(class) value` does the same.
-pub fn cast(heap: &mut Heap, value: Value, class: Class) -> Result<Value> {
-    let Some(from) = value.class(heap) else {
+pub fn cast(host: &mut dyn Host, value: Value, class: Class) -> Result<Value> {
+    let Some(from) = value.class(host.heap()) else {
         return match class {
             Class::PrimitiveBoolean => Ok(Value::Boolean(false)),
-            Class::PrimitiveChar => Err(Fault::unsupported("null as a char")),
+            Class::PrimitiveChar => host.unsupported("null as a char"),
             Class::PrimitiveFloat => Ok(Value::Float(f32::NAN)),
             Class::PrimitiveDouble => Ok(Value::Double(f64::NAN)),
-            _ if class.is_primitive() => Err(Fault::cast(heap, value, class)),
+            _ if class.is_primitive() => Err(Fault::cast(host, value, class)),
             _ => Ok(Value::Null),
         };
     };
@@ -25,56 +26,181 @@ pub fn cast(heap: &mut Heap, value: Value, class: Class) -> Result<Value> {
     }
     match class {
         Class::String => {
-            let text = value.to_text(heap);
-            Ok(heap.string(text))
+            let text = to_text(host, value)?;
+            Ok(host.string(text))
         }
-        Class::PrimitiveBoolean => Ok(Value::Boolean(value.is_true(heap))),
-        Class::Boolean => Err(Fault::unsupported("converting this value to Boolean")),
-        Class::Character | Class::PrimitiveChar => to_character(heap, value),
-        Class::Class => Err(Fault::unsupported("finding classes by name")),
+        Class::PrimitiveBoolean => Ok(Value::Boolean(is_true(host, value)?)),
+        Class::Boolean => host.unsupported("converting this value to Boolean"),
+        Class::Character | Class::PrimitiveChar => to_character(host, value),
+        Class::Class => host.unsupported("finding classes by name"),
+        Class::ObjectArray | Class::StringArray => to_array(host, value, class),
+        _ if class.extends(Class::Iterable) && !class.extends(Class::Range) => {
+            to_collection(host, value, from, class)
+        }
         _ if class.boxed().is_number() && class != Class::Number => {
-            let number = match single_unit(heap, value) {
+            let number = match single_unit(host, value)? {
                 Some(unit) => Value::Integer(unit.into()),
                 None if from.is_number() => value,
-                None => return Err(cast_error(heap, value, class)),
+                None => return Err(cast_error(host, value, class)),
             };
-            to_number(heap, number, class.boxed())
+            to_number(host.heap_mut(), number, class.boxed())
         }
-        _ => Err(cast_error(heap, value, class)),
+        _ => Err(cast_error(host, value, class)),
     }
 }
 
-/// Groovy turns a `GString` into a `String` before it notices the problem.
-fn cast_error(heap: &mut Heap, value: Value, class: Class) -> Box<Fault> {
-    let is_number = class == Class::Number && single_unit(heap, value).is_some();
-    let value = if value.is_text(heap) && class != Class::GString && !is_number {
-        let text = value.to_text(heap);
-        heap.string(text)
+/// Makes an array of the items of a value.
+fn to_array(host: &mut dyn Host, value: Value, class: Class) -> Result<Value> {
+    let mut items = match value.is_text(host.heap()) {
+        true => {
+            let text = to_text(host, value)?;
+            let units = text.units();
+            units
+                .map(|unit| host.string(Text::from_units([unit])))
+                .collect()
+        }
+        false => items_of(host, value)?,
+    };
+    if class == Class::StringArray {
+        for item in &mut items {
+            *item = cast(host, *item, Class::String)?;
+            host.keep(*item);
+        }
+    }
+    let array = Object::Array(Array { class, items });
+    Ok(host.heap_mut().allocate(array))
+}
+
+/// Converts a value to a class that implements `Iterable`.
+fn to_collection(host: &mut dyn Host, value: Value, from: Class, class: Class) -> Result<Value> {
+    let is_array = matches!(from, Class::ObjectArray | Class::StringArray);
+    if !is_array && !from.extends(Class::Collection) {
+        return Err(cast_error(host, value, class));
+    }
+    let as_set = matches!(class, Class::Set | Class::HashSet | Class::LinkedHashSet);
+    if as_set && (class != Class::HashSet || !is_array) {
+        let items = items_of(host, value)?;
+        return new_set(host, Class::LinkedHashSet, &items);
+    }
+    match class {
+        Class::List | Class::Collection | Class::Iterable if is_array => {
+            let items = items_of(host, value)?;
+            Ok(host.list(items))
+        }
+        Class::ArrayList => {
+            let items = items_of(host, value)?;
+            Ok(host.list(items))
+        }
+        _ => Err(cast_error(host, value, class)),
+    }
+}
+
+/// Groovy turns a `GString` into a `String` before it notices the problem, and
+/// looks for a constructor with the items of a list as arguments.
+fn cast_error(host: &mut dyn Host, value: Value, class: Class) -> Box<Fault> {
+    let from = value.class(host.heap()).unwrap_or(Class::Object);
+    let is_map = from.extends(Class::Map);
+    if (is_map || from.extends(Class::Collection)) && !class.boxed().is_number() {
+        if !class.is_interface() {
+            return Fault::unsupported("calling a constructor with a list or map");
+        }
+        return match constructor_error(host, value, is_map, class) {
+            Ok(message) => Fault::cast_message(message),
+            Err(fault) => fault,
+        };
+    }
+    let is_number = match single_unit(host, value) {
+        Ok(unit) => class == Class::Number && unit.is_some(),
+        Err(fault) => return fault,
+    };
+    let value = if value.is_text(host.heap()) && class != Class::GString && !is_number {
+        match to_text(host, value) {
+            Ok(text) => host.string(text),
+            Err(fault) => return fault,
+        }
     } else {
         value
     };
-    Fault::cast(heap, value, class)
+    Fault::cast(host, value, class)
+}
+
+fn constructor_error(
+    host: &mut dyn Host,
+    value: Value,
+    is_map: bool,
+    class: Class,
+) -> Result<String> {
+    let args = if is_map {
+        vec![value]
+    } else {
+        items_of(host, value)?
+    };
+    let text = to_java_text(host, value)?.to_output();
+    let args = type_list(host, &args);
+    let (from, target) = (class_name(host, value), class.name());
+    Ok(format!(
+        "Cannot cast object '{text}' with class '{from}' to class '{target}' due to: \
+         groovy.lang.GroovyRuntimeException: Could not find matching constructor for: \
+         {target}({args})"
+    ))
 }
 
 /// The unit of a character or of a string with one character.
-fn single_unit(heap: &Heap, value: Value) -> Option<u16> {
+fn single_unit(host: &mut dyn Host, value: Value) -> Result<Option<u16>> {
     if let Value::Character(unit) = value {
-        return Some(unit);
+        return Ok(Some(unit));
     }
-    let text = value.is_text(heap).then(|| value.to_text(heap))?;
-    (text.len() == 1).then(|| text.unit(0))
+    if !value.is_text(host.heap()) {
+        return Ok(None);
+    }
+    let text = to_text(host, value)?;
+    Ok((text.len() == 1).then(|| text.unit(0)))
 }
 
-fn to_character(heap: &mut Heap, value: Value) -> Result<Value> {
-    if let Some(unit) = single_unit(heap, value) {
+fn to_character(host: &mut dyn Host, value: Value) -> Result<Value> {
+    if let Some(unit) = single_unit(host, value)? {
         return Ok(Value::Character(unit));
     }
-    if let Some(n) = to_int(heap, value) {
+    if let Some(n) = to_int(host.heap(), value) {
         return Ok(Value::Character(n as u16));
     }
-    let text = value.to_text(heap);
-    let text = heap.string(text);
-    Err(Fault::cast(heap, text, Class::PrimitiveChar))
+    let text = to_text(host, value)?;
+    let text = host.string(text);
+    Err(Fault::cast(host, text, Class::PrimitiveChar))
+}
+
+/// Whether the value counts as true in a condition.
+pub fn is_true(host: &mut dyn Host, value: Value) -> Result<bool> {
+    Ok(match value {
+        Value::Null => false,
+        Value::Boolean(value) => value,
+        Value::Character(unit) => unit != 0,
+        Value::Byte(n) => n != 0,
+        Value::Short(n) => n != 0,
+        Value::Integer(n) => n != 0,
+        Value::Long(n) => n != 0,
+        Value::Float(n) => n != 0.0 && !n.is_nan(),
+        Value::Double(n) => n != 0.0 && !n.is_nan(),
+        Value::Class(_) | Value::Script => true,
+        Value::Object(handle) => match host.heap().get(handle) {
+            Object::String(text) => !text.is_empty(),
+            Object::GString(_) => !to_text(host, value)?.is_empty(),
+            Object::BigInteger(n) => *n != BigInt::ZERO,
+            Object::BigDecimal(n) => n.signum() != 0,
+            Object::List(list) => !list.items.is_empty(),
+            Object::Array(array) => !array.items.is_empty(),
+            Object::Range(range) => !range.is_empty(),
+            Object::View(view) => !host.table(view.map).is_empty(),
+            Object::Map(_) | Object::Set(_) | Object::MapWithDefault { .. } => {
+                !host.table(value).is_empty()
+            }
+            Object::Buffer(buffer) => !buffer.text.is_empty(),
+            Object::Matcher(_) => host.matcher_mut(value).find(),
+            Object::Entry(_) | Object::Pattern(_) | Object::Closure(_) | Object::Variable(_) => {
+                true
+            }
+        },
+    })
 }
 
 /// Converts a number to another class of numbers.
@@ -131,19 +257,19 @@ fn to_float(heap: &Heap, value: Value) -> f32 {
 }
 
 /// Converts an argument to the type of a parameter.
-pub fn cast_argument(heap: &mut Heap, value: Value, class: Class) -> Result<Value> {
+pub fn cast_argument(host: &mut dyn Host, value: Value, class: Class) -> Result<Value> {
     let fraction = match value {
         Value::Float(n) => f64::from(n),
         Value::Double(n) => n,
-        _ => return cast(heap, value, class),
+        _ => return cast(host, value, class),
     };
     if class != Class::BigDecimal {
-        return cast(heap, value, class);
+        return cast(host, value, class);
     }
     // Unlike other conversions, this one keeps the exact value.
     let exact =
         BigDecimal::from_double(fraction).ok_or_else(|| Fault::number_format("Infinite or NaN"))?;
-    Ok(heap.big_decimal(exact))
+    Ok(host.heap_mut().big_decimal(exact))
 }
 
 /// The exact value of a whole or decimal number. A floating-point number gets
@@ -175,47 +301,73 @@ pub fn widen_float(value: Value) -> Value {
 }
 
 /// `value as class`
-pub fn convert_as(heap: &mut Heap, value: Value, class: Class) -> Result<Value> {
-    let Some(from) = value.class(heap) else {
+pub fn convert_as(host: &mut dyn Host, value: Value, class: Class) -> Result<Value> {
+    let Some(from) = value.class(host.heap()) else {
         return match class {
             Class::PrimitiveBoolean => Ok(Value::Boolean(false)),
-            _ if class.is_primitive() => Err(Fault::unsupported("`null as` a primitive type")),
+            _ if class.is_primitive() => host.unsupported("`null as` a primitive type"),
             _ => Ok(Value::Null),
         };
     };
     let boxed = class.boxed();
-    if from.extends(boxed) {
+    let is_collection = from.extends(Class::Collection);
+    let copies = is_collection && boxed == Class::List && !from.extends(Class::List);
+    if from.extends(boxed) && !copies && !(is_collection && boxed.extends(Class::HashSet)) {
         return Ok(value);
     }
     if boxed == Class::Boolean {
-        return Ok(Value::Boolean(value.is_true(heap)));
+        return Ok(Value::Boolean(is_true(host, value)?));
     }
-    if value.is_text(heap) && (boxed.is_number() || boxed == Class::Character) {
-        let text = value.to_text(heap);
+    if value.is_text(host.heap()) && (boxed.is_number() || boxed == Class::Character) {
+        let text = to_text(host, value)?;
         return match boxed {
             Class::Character if text.is_empty() && from == Class::String => Err(Fault::exception(
                 "java.lang.StringIndexOutOfBoundsException",
                 "Index 0 out of bounds for length 0",
             )),
-            Class::Character if from == Class::GStringImpl => cast(heap, value, class),
+            Class::Character if from == Class::GStringImpl => cast(host, value, class),
             Class::Character => Ok(Value::Character(text.unit(0))),
             Class::Number => {
-                let text = heap.string(text);
-                Err(Fault::cast(heap, text, boxed))
+                let text = host.string(text);
+                Err(Fault::cast(host, text, boxed))
             }
-            _ => parse_number(heap, &text, boxed),
+            _ => parse_number(host.heap_mut(), &text, boxed),
         };
     }
+    let is_array = matches!(from, Class::ObjectArray | Class::StringArray);
     match boxed {
-        Class::CharSequence | Class::Comparable => {
-            Err(Fault::unsupported("objects that act as an interface"))
-        }
         Class::Double if matches!(value, Value::Float(_)) => Ok(widen_float(value)),
-        Class::Double => match crate::to_double(heap, value) {
+        Class::Double => match crate::to_double(host.heap(), value) {
             Some(number) => Ok(Value::Double(number)),
-            None => cast(heap, value, boxed),
+            None => cast(host, value, boxed),
         },
-        _ => cast(heap, value, boxed),
+        Class::List | Class::ArrayList
+            if is_collection
+                || is_array
+                || (boxed == Class::List && value.is_text(host.heap())) =>
+        {
+            let items = match value.is_text(host.heap()) {
+                true => {
+                    let chars = to_array(host, value, Class::StringArray)?;
+                    items_of(host, chars)?
+                }
+                false => items_of(host, value)?,
+            };
+            Ok(host.list(items))
+        }
+        Class::Set | Class::LinkedHashSet | Class::HashSet if is_collection || is_array => {
+            let items = items_of(host, value)?;
+            let hashed = boxed == Class::HashSet || (is_array && boxed == Class::Set);
+            let class = if hashed {
+                Class::HashSet
+            } else {
+                Class::LinkedHashSet
+            };
+            new_set(host, class, &items)
+        }
+        // Groovy would make a proxy, or a lambda from a closure.
+        _ if boxed.is_interface() => host.unsupported("objects that act as an interface"),
+        _ => cast(host, value, boxed),
     }
 }
 
@@ -302,103 +454,4 @@ fn floating_point_text(text: &str) -> Result<&str> {
         )));
     }
     Ok(digits)
-}
-
-/// Whether `value` matches `case` in a `switch`.
-pub fn is_case(heap: &Heap, case: Value, value: Value) -> bool {
-    if case == Value::Null || value == Value::Null {
-        return case == value;
-    }
-    if let Value::Class(class) = case {
-        return match value {
-            Value::Class(other) => other.extends(class),
-            _ => value.class(heap).is_some_and(|from| from.extends(class)),
-        };
-    }
-    if case.is_text(heap) {
-        return case.to_text(heap) == value.to_text(heap);
-    }
-    let is_number = |value: Value| value.class(heap).is_some_and(Class::is_number);
-    if is_number(case) {
-        return is_number(value) && compare(heap, case, value) == Ok(0);
-    }
-    case == value
-}
-
-/// `value in container`
-pub fn is_in(heap: &Heap, value: Value, container: Value) -> bool {
-    if value.is_text(heap) && container.is_text(heap) {
-        let needle = value.to_text(heap);
-        return container.to_text(heap).find(&needle, 0).is_some();
-    }
-    is_case(heap, container, value)
-}
-
-/// What `a.equals(b)` returns. Unlike `==`, this needs equal classes.
-pub fn java_equals(heap: &Heap, a: Value, b: Value) -> bool {
-    match (a, b) {
-        // NaN equals itself here, but 0.0 does not equal -0.0.
-        (Value::Float(a), Value::Float(b)) => a.to_bits() == b.to_bits(),
-        (Value::Double(a), Value::Double(b)) => a.to_bits() == b.to_bits(),
-        (Value::Object(a), Value::Object(b)) => match (heap.get(a), heap.get(b)) {
-            (Object::String(a), Object::String(b)) => a == b,
-            (Object::GString(_), Object::GString(_)) => {
-                Value::Object(a).to_text(heap) == Value::Object(b).to_text(heap)
-            }
-            (Object::BigInteger(a), Object::BigInteger(b)) => a == b,
-            (Object::BigDecimal(a), Object::BigDecimal(b)) => a == b,
-            _ => false,
-        },
-        _ => a == b,
-    }
-}
-
-/// What `value.hashCode()` returns, or `None` if it is not implemented.
-pub fn java_hash(heap: &Heap, value: Value) -> Option<i32> {
-    let long = |bits: u64| (bits ^ (bits >> 32)) as i32;
-    Some(match value {
-        Value::Boolean(true) => 1231,
-        Value::Boolean(false) => 1237,
-        Value::Character(unit) => unit.into(),
-        Value::Byte(n) => n.into(),
-        Value::Short(n) => n.into(),
-        Value::Integer(n) => n,
-        Value::Long(n) => long(n as u64),
-        Value::Float(n) if n.is_nan() => 0x7fc0_0000,
-        Value::Float(n) => n.to_bits() as i32,
-        Value::Double(n) if n.is_nan() => 0x7ff8_0000,
-        Value::Double(n) => long(n.to_bits()),
-        Value::Null | Value::Class(_) => return None,
-        Value::Object(handle) => match heap.get(handle) {
-            Object::String(text) => text.java_hash(),
-            Object::BigInteger(n) => big_integer_hash(n),
-            // The value of a small number, 31 times, plus the scale.
-            Object::BigDecimal(n) => {
-                let hash = match i64::try_from(n.unscaled()) {
-                    Ok(small) => {
-                        let magnitude = small.unsigned_abs();
-                        let hash = ((magnitude >> 32) as i32)
-                            .wrapping_mul(31)
-                            .wrapping_add(magnitude as u32 as i32);
-                        if small < 0 { hash.wrapping_neg() } else { hash }
-                    }
-                    Err(_) => big_integer_hash(n.unscaled()),
-                };
-                hash.wrapping_mul(31).wrapping_add(n.scale())
-            }
-            Object::GString(_) => return None,
-        },
-    })
-}
-
-fn big_integer_hash(n: &BigInt) -> i32 {
-    let digits = n.magnitude().to_u32_digits();
-    let hash = digits.iter().rev().fold(0, |hash: i32, &digit| {
-        hash.wrapping_mul(31).wrapping_add(digit as i32)
-    });
-    if n.sign() == num_bigint::Sign::Minus {
-        hash.wrapping_neg()
-    } else {
-        hash
-    }
 }

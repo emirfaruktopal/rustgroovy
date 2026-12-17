@@ -6,8 +6,10 @@ use num_bigint::BigInt;
 
 use crate::convert::to_decimal;
 use crate::fault::Allocate;
+use crate::format::simple_text;
 use crate::{
-    BigDecimal, Class, Fault, Heap, Object, Result, Text, TextBuilder, Value, missing_method,
+    BigDecimal, Buffer, Class, Fault, Heap, Host, Object, Result, Text, TextBuilder, Value,
+    class_name, java_equals, java_hash, missing_method, to_java_text, to_text, write_to,
 };
 
 /// An operator that Groovy turns into a method call.
@@ -147,8 +149,8 @@ fn pair(a: Number, b: Number) -> Pair {
     }
 }
 
-/// Applies an operator to two values.
-pub fn binary(heap: &mut Heap, op: Operator, a: Value, b: Value) -> Result<Value> {
+/// Applies an operator to two values. Collections have methods for it instead.
+pub fn binary(host: &mut dyn Host, op: Operator, a: Value, b: Value) -> Result<Value> {
     use Operator::{Add, BitAnd, BitOr, BitXor, Divide, Multiply, Subtract};
 
     if let (Value::Integer(x), Value::Integer(y)) = (a, b) {
@@ -159,12 +161,12 @@ pub fn binary(heap: &mut Heap, op: Operator, a: Value, b: Value) -> Result<Value
             _ => {}
         }
     }
-    if a.is_text(heap) {
-        return text_operator(heap, op, a, b);
+    if a.is_text(host.heap()) {
+        return text_operator(host, op, a, b);
     }
     if a == Value::Null {
         if op == Add {
-            return null_plus(heap, b);
+            return null_plus(host, b);
         }
         let method = op.method();
         return Err(Fault::null_pointer(format!(
@@ -187,30 +189,31 @@ pub fn binary(heap: &mut Heap, op: Operator, a: Value, b: Value) -> Result<Value
     } else {
         Number::of
     };
+    let heap = host.heap_mut();
     if op == Operator::Remainder && a.class(heap) == Some(Class::BigDecimal) && is_fraction(b) {
         // Java's own method wins here, which converts the other number.
-        let b = crate::cast_argument(heap, b, Class::BigDecimal)?;
-        return binary(heap, op, a, b);
+        let b = crate::cast_argument(host, b, Class::BigDecimal)?;
+        return binary(host, op, a, b);
     }
     if let Some(x) = number(a, heap) {
         if let Some(y) = number(b, heap) {
             return arithmetic(heap, op, (a, x), (b, y));
         }
         if op == Add && a.class(heap) != Some(Class::Character) && b.is_text(heap) {
-            return Ok(concatenate(heap, a, b));
+            return concatenate(host, a, b);
         }
         if b == Value::Null {
             return Err(null_operand(heap, op, a));
         }
     }
-    Err(missing_method(heap, a, op.method(), &[b]))
+    Err(missing_method(host, a, op.method(), &[b]))
 }
 
-fn null_plus(heap: &mut Heap, b: Value) -> Result<Value> {
-    if b.is_text(heap) {
-        return Ok(concatenate(heap, Value::Null, b));
+fn null_plus(host: &mut dyn Host, b: Value) -> Result<Value> {
+    if b.is_text(host.heap()) {
+        return concatenate(host, Value::Null, b);
     }
-    let b = b.to_text(heap).to_output();
+    let b = to_java_text(host, b)?.to_output();
     Err(Fault::null_pointer(format!("Cannot execute null+{b}")))
 }
 
@@ -242,62 +245,89 @@ fn null_operand(heap: &Heap, op: Operator, a: Value) -> Box<Fault> {
 }
 
 /// Joins the texts of two values into a `String`.
-pub fn concatenate(heap: &mut Heap, a: Value, b: Value) -> Value {
+pub fn concatenate(host: &mut dyn Host, a: Value, b: Value) -> Result<Value> {
     let mut builder = TextBuilder::new();
-    a.write_to(heap, &mut builder);
-    b.write_to(heap, &mut builder);
-    heap.string(builder.finish())
+    write_to(host, a, &mut builder)?;
+    write_to(host, b, &mut builder)?;
+    Ok(host.string(builder.finish()))
 }
 
-fn text_operator(heap: &mut Heap, op: Operator, a: Value, b: Value) -> Result<Value> {
+fn text_operator(host: &mut dyn Host, op: Operator, a: Value, b: Value) -> Result<Value> {
+    let heap = host.heap();
     match op {
         Operator::Add => {
             if a.class(heap) == Some(Class::GStringImpl) && b.is_text(heap) {
-                return Ok(join_gstrings(heap, a, b));
+                return join_gstrings(host, a, b);
             }
-            Ok(concatenate(heap, a, b))
+            concatenate(host, a, b)
+        }
+        Operator::Subtract if matches!(host.object(b), Some(Object::Pattern(_))) => {
+            let Some(Object::Pattern(regex)) = host.object(b) else {
+                unreachable!("it was a pattern")
+            };
+            let regex = regex.clone();
+            let text = to_text(host, a)?;
+            Ok(match regex.find(&text, 0, 0).map(|groups| groups[0]) {
+                Some(Some((from, to))) => host.string(cut(&text, from, to)),
+                _ => host.string(text),
+            })
         }
         Operator::Subtract => {
-            let text = a.to_text(heap);
-            let removed = b.to_text(heap);
-            let Some(at) = text.find(&removed, 0) else {
-                return Ok(heap.string(text));
-            };
-            let mut builder = TextBuilder::new();
-            builder.push_text(&text.slice(0, at));
-            builder.push_text(&text.slice(at + removed.len(), text.len()));
-            Ok(heap.string(builder.finish()))
+            let text = to_text(host, a)?;
+            let removed = to_text(host, b)?;
+            Ok(match text.find(&removed, 0) {
+                Some(at) => host.string(cut(&text, at, at + removed.len())),
+                None => host.string(text),
+            })
         }
         Operator::Multiply => {
             let Some(count) = to_int(heap, b) else {
-                return Err(missing_method(heap, a, "multiply", &[b]));
+                return Err(missing_method(host, a, "multiply", &[b]));
             };
             let Ok(count) = usize::try_from(count) else {
                 let message = format!(
                     "multiply() should be called with a number of 0 or greater not: {count}"
                 );
-                return Err(Fault::exception(
-                    "java.lang.IllegalArgumentException",
-                    message,
-                ));
+                return Err(Fault::illegal_argument(message));
             };
-            let text = a.to_text(heap);
+            let text = to_text(host, a)?;
             if text.len().saturating_mul(count) > i32::MAX as usize {
-                return Err(Fault::unsupported("strings this long"));
+                return host.unsupported("strings this long");
             }
             let mut builder = TextBuilder::new();
             (0..count).for_each(|_| builder.push_text(&text));
-            Ok(heap.string(builder.finish()))
+            Ok(host.string(builder.finish()))
         }
-        Operator::ShiftLeft => Err(Fault::unsupported("`<<` on strings")),
-        _ => Err(missing_method(heap, a, op.method(), &[b])),
+        Operator::ShiftLeft => {
+            let mut text = TextBuilder::new();
+            write_to(host, a, &mut text)?;
+            // Java converts the added value, not Groovy.
+            let added = to_java_text(host, b)?;
+            text.push_text(&added);
+            let class = match a.class(host.heap()) {
+                Some(Class::GStringImpl) => Class::StringBuilder,
+                _ => Class::StringBuffer,
+            };
+            Ok(host
+                .heap_mut()
+                .allocate(Object::Buffer(Buffer { class, text })))
+        }
+        _ => Err(missing_method(host, a, op.method(), &[b])),
     }
 }
 
+/// The text without the units between two indexes.
+fn cut(text: &Text, from: usize, to: usize) -> Text {
+    let mut builder = TextBuilder::new();
+    builder.push_text(&text.slice(0, from));
+    builder.push_text(&text.slice(to, text.len()));
+    builder.finish()
+}
+
 /// `a + b` for a GString and a string or another GString.
-fn join_gstrings(heap: &mut Heap, a: Value, b: Value) -> Value {
-    let (mut texts, mut values) = gstring_parts(heap, a);
-    let (more_texts, more_values) = gstring_parts(heap, b);
+fn join_gstrings(host: &mut dyn Host, a: Value, b: Value) -> Result<Value> {
+    let (mut texts, mut values) = gstring_parts(host, a)?;
+    let (more_texts, more_values) = gstring_parts(host, b)?;
     // The last text of `a` and the first one of `b` become one.
     let mut joint = TextBuilder::new();
     texts.pop().iter().for_each(|text| joint.push_text(text));
@@ -308,17 +338,15 @@ fn join_gstrings(heap: &mut Heap, a: Value, b: Value) -> Value {
     texts.push(joint.finish());
     texts.extend_from_slice(&more_texts[1..]);
     values.extend(more_values);
-    heap.gstring(texts.into(), values)
+    Ok(host.heap_mut().gstring(texts.into(), values))
 }
 
 /// The texts and values of a GString, or the one text of a String.
-fn gstring_parts(heap: &Heap, value: Value) -> (Vec<Text>, Vec<Value>) {
-    if let Value::Object(handle) = value
-        && let Object::GString(string) = heap.get(handle)
-    {
-        return (string.texts.to_vec(), string.values.clone());
+fn gstring_parts(host: &mut dyn Host, value: Value) -> Result<(Vec<Text>, Vec<Value>)> {
+    if let Some(Object::GString(string)) = host.object(value) {
+        return Ok((string.texts.to_vec(), string.values.clone()));
     }
-    (vec![value.to_text(heap)], Vec::new())
+    Ok((vec![to_text(host, value)?], Vec::new()))
 }
 
 fn arithmetic(
@@ -402,7 +430,7 @@ fn arithmetic(
 
 fn wrong_number_type(heap: &Heap, method: &str, value: Value) -> Box<Fault> {
     let class = value.class(heap).map_or("null", Class::name);
-    let value = value.to_text(heap).to_output();
+    let value = simple_text(heap, value);
     Fault::exception(
         "java.lang.UnsupportedOperationException",
         format!("Cannot use {method}() on this number type: {class} with value: {value}"),
@@ -414,10 +442,11 @@ fn divide(heap: &mut Heap, a: BigDecimal, b: BigDecimal) -> Result<Value> {
 }
 
 /// `a.intdiv(b)`
-pub fn integer_divide(heap: &mut Heap, a: Value, b: Value) -> Result<Value> {
+pub fn integer_divide(host: &mut dyn Host, a: Value, b: Value) -> Result<Value> {
+    let heap = host.heap_mut();
     let numbers = Number::or_character(a, heap).zip(Number::or_character(b, heap));
     let Some((x, y)) = numbers else {
-        return Err(missing_method(heap, a, "intdiv", &[b]));
+        return Err(missing_method(host, a, "intdiv", &[b]));
     };
     Ok(match pair(x, y) {
         Pair::Integer(_, 0) | Pair::Long(_, 0) => return Err(Fault::arithmetic("/ by zero")),
@@ -445,7 +474,7 @@ fn shift(
         Number::BigInteger(n) => low_bits(&n) as i32,
         Number::BigDecimal(_) | Number::Double(_) => {
             let class = b_value.class(heap).map_or("null", Class::name);
-            let value = b_value.to_text(heap).to_output();
+            let value = simple_text(heap, b_value);
             return Err(Fault::exception(
                 "java.lang.UnsupportedOperationException",
                 format!(
@@ -538,7 +567,8 @@ fn double_power(a: &Number, b: &Number) -> Value {
 }
 
 /// `-value`
-pub fn negate(heap: &mut Heap, value: Value) -> Result<Value> {
+pub fn negate(host: &mut dyn Host, value: Value) -> Result<Value> {
+    let heap = host.heap_mut();
     Ok(match value {
         Value::Byte(n) => Value::Byte(n.wrapping_neg()),
         Value::Short(n) => Value::Short(n.wrapping_neg()),
@@ -552,33 +582,38 @@ pub fn negate(heap: &mut Heap, value: Value) -> Result<Value> {
             _ if matches!(value, Value::Null | Value::Boolean(_)) => {
                 return Err(Fault::unsupported("`-` on this value"));
             }
-            _ => return Err(missing_method(heap, value, "negative", &[])),
+            _ => return Err(missing_method(host, value, "negative", &[])),
         },
     })
 }
 
 /// `+value`
-pub fn plus_sign(heap: &Heap, value: Value) -> Result<Value> {
-    match Number::of(value, heap) {
+pub fn plus_sign(host: &mut dyn Host, value: Value) -> Result<Value> {
+    match Number::of(value, host.heap()) {
         Some(_) => Ok(value),
-        None => Err(missing_method(heap, value, "positive", &[])),
+        None => Err(missing_method(host, value, "positive", &[])),
     }
 }
 
 /// `~value`
-pub fn bit_not(heap: &mut Heap, value: Value) -> Result<Value> {
+pub fn bit_not(host: &mut dyn Host, value: Value) -> Result<Value> {
+    if value.is_text(host.heap()) {
+        let text = to_text(host, value)?;
+        let regex = crate::compile(&text)?;
+        return Ok(host.heap_mut().allocate(Object::Pattern(regex)));
+    }
+    let heap = host.heap_mut();
     Ok(match Number::of(value, heap) {
         Some(Number::Integer(n)) => Value::Integer(!n),
         Some(Number::Long(n)) => Value::Long(!n),
         Some(Number::BigInteger(n)) => heap.big_integer(!n),
         Some(_) => return Err(wrong_number_type(heap, "bitwiseNegate", value)),
-        None if value.is_text(heap) => return Err(Fault::unsupported("regular expressions")),
-        None => return Err(missing_method(heap, value, "bitwiseNegate", &[])),
+        None => return Err(missing_method(host, value, "bitwiseNegate", &[])),
     })
 }
 
 /// The value after `++`, or before it for `--`.
-pub fn step(heap: &mut Heap, value: Value, increment: bool) -> Result<Value> {
+pub fn step(host: &mut dyn Host, value: Value, increment: bool) -> Result<Value> {
     let method = if increment { "next" } else { "previous" };
     let difference = if increment { 1 } else { -1 };
     match value {
@@ -588,8 +623,8 @@ pub fn step(heap: &mut Heap, value: Value, increment: bool) -> Result<Value> {
         Value::Character(unit) => Ok(Value::Character(
             unit.wrapping_add_signed(difference as i16),
         )),
-        _ if value.is_text(heap) => step_text(heap, value, difference as i16),
-        _ => match Number::of(value, heap) {
+        _ if value.is_text(host.heap()) => step_text(host, value, difference as i16),
+        _ => match Number::of(value, host.heap()) {
             Some(number) => {
                 let one = Number::Integer(1);
                 let op = if increment {
@@ -597,15 +632,20 @@ pub fn step(heap: &mut Heap, value: Value, increment: bool) -> Result<Value> {
                 } else {
                     Operator::Subtract
                 };
-                arithmetic(heap, op, (value, number), (Value::Integer(1), one))
+                arithmetic(
+                    host.heap_mut(),
+                    op,
+                    (value, number),
+                    (Value::Integer(1), one),
+                )
             }
-            None => Err(missing_method(heap, value, method, &[])),
+            None => Err(missing_method(host, value, method, &[])),
         },
     }
 }
 
-fn step_text(heap: &mut Heap, value: Value, difference: i16) -> Result<Value> {
-    let text = value.to_text(heap);
+fn step_text(host: &mut dyn Host, value: Value, difference: i16) -> Result<Value> {
+    let text = to_text(host, value)?;
     let mut units: Vec<u16> = text.units().collect();
     match units.last_mut() {
         None if difference > 0 => units.push(0),
@@ -616,7 +656,7 @@ fn step_text(heap: &mut Heap, value: Value, difference: i16) -> Result<Value> {
         Some(&mut (0 | u16::MAX)) => return Err(Fault::unsupported("stepping this string")),
         Some(last) => *last = last.wrapping_add_signed(difference),
     }
-    Ok(heap.string(Text::from_units(units)))
+    Ok(host.string(Text::from_units(units)))
 }
 
 /// The value of any number as an `int`, the way Java's `intValue` computes it.
@@ -649,25 +689,44 @@ pub fn to_double(heap: &Heap, value: Value) -> Option<f64> {
 }
 
 /// `a <=> b`, which is -1, 0 or 1. Fails if the values cannot be compared.
-pub fn compare(heap: &Heap, a: Value, b: Value) -> Result<i32> {
-    if let Some(order) = compare_if_possible(heap, a, b) {
+pub fn compare(host: &mut dyn Host, a: Value, b: Value) -> Result<i32> {
+    if let Some(order) = compare_if_possible(host, a, b)? {
         return Ok(order);
     }
-    let describe = |value: Value| -> Result<String> {
-        let class = value.class(heap).map_or("null", Class::name);
-        let text = in_message_format(heap, value)?;
+    let mut describe = |value: Value| -> Result<String> {
+        let class = class_name(host, value);
+        let text = in_message_format(host, value)?;
         Ok(format!("{class} with value '{text}'"))
     };
-    Err(Fault::exception(
-        "java.lang.IllegalArgumentException",
-        format!("Cannot compare {} and {}", describe(a)?, describe(b)?),
-    ))
+    let (a, b) = (describe(a)?, describe(b)?);
+    Err(Fault::illegal_argument(format!(
+        "Cannot compare {a} and {b}"
+    )))
+}
+
+/// The order that sorting uses. Values that cannot be compared are in the order
+/// of their hash codes.
+pub fn compare_any(host: &mut dyn Host, a: Value, b: Value) -> Result<i32> {
+    match (a, b) {
+        (Value::Float(x), Value::Float(y)) if x == 0.0 && y == 0.0 => return Ok(0),
+        (Value::Double(x), Value::Double(y)) if x == 0.0 && y == 0.0 => return Ok(0),
+        _ => {}
+    }
+    if let Some(order) = compare_if_possible(host, a, b)? {
+        return Ok(order);
+    }
+    let (x, y) = (java_hash(host, a)?, java_hash(host, b)?);
+    if x == y && java_equals(host, a, b)? {
+        return Ok(0);
+    }
+    Ok(if x > y { 1 } else { -1 })
 }
 
 /// The text of a value in messages that Java formats.
-fn in_message_format(heap: &Heap, value: Value) -> Result<String> {
+fn in_message_format(host: &mut dyn Host, value: Value) -> Result<String> {
+    let heap = host.heap();
     if !value.class(heap).is_some_and(Class::is_number) {
-        return Ok(value.to_text(heap).to_output());
+        return Ok(to_java_text(host, value)?.to_output());
     }
     if let Some(n) = to_double(heap, value)
         && !n.is_finite()
@@ -690,66 +749,87 @@ fn in_message_format(heap: &Heap, value: Value) -> Result<String> {
     Ok(if is_negative_zero { "-0".into() } else { text })
 }
 
-/// `a == b`
-pub fn equal(heap: &Heap, a: Value, b: Value) -> bool {
-    match (a, b) {
+/// Whether two values that are no collections are equal, or `None` if that
+/// depends on the method `equals` of the first one.
+pub(crate) fn equal_simple(host: &mut dyn Host, a: Value, b: Value) -> Result<Option<bool>> {
+    let heap = host.heap();
+    Ok(Some(match (a, b) {
         (Value::Integer(a), Value::Integer(b)) => a == b,
         (Value::Null, _) | (_, Value::Null) => a == b,
         _ if let (Some(a), Some(b)) = (a.as_string(heap), b.as_string(heap)) => a == b,
-        // Classes cannot be compared with anything.
-        (_, Value::Class(_)) => a == b,
-        _ => a == b && !is_fraction(a) || compare_if_possible(heap, a, b) == Some(0),
-    }
+        _ if a == b && !is_fraction(a) => true,
+        _ if a.is(heap, Class::Comparable) => {
+            b.is(heap, Class::Comparable) && compare_if_possible(host, a, b)? == Some(0)
+        }
+        _ => return Ok(None),
+    }))
 }
 
 fn is_fraction(value: Value) -> bool {
     matches!(value, Value::Float(_) | Value::Double(_))
 }
 
-fn compare_if_possible(heap: &Heap, a: Value, b: Value) -> Option<i32> {
-    let sign = |ordering: Ordering| ordering as i32;
+fn compare_if_possible(host: &mut dyn Host, a: Value, b: Value) -> Result<Option<i32>> {
+    let sign = |ordering: Ordering| Ok(Some(ordering as i32));
     match (a, b) {
-        (Value::Null, Value::Null) => return Some(0),
-        (Value::Null, _) => return Some(-1),
-        (_, Value::Null) => return Some(1),
-        (Value::Boolean(a), Value::Boolean(b)) => return Some(sign(a.cmp(&b))),
-        (Value::Class(a), Value::Class(b)) if a == b => return Some(0),
+        (Value::Null, Value::Null) => return Ok(Some(0)),
+        (Value::Null, _) => return Ok(Some(-1)),
+        (_, Value::Null) => return Ok(Some(1)),
+        (Value::Boolean(a), Value::Boolean(b)) => return sign(a.cmp(&b)),
+        (Value::Integer(a), Value::Integer(b)) => return sign(a.cmp(&b)),
+        (Value::Class(a), Value::Class(b)) if a == b => return Ok(Some(0)),
+        (Value::Object(_), Value::Object(_)) if a == b => return Ok(Some(0)),
         _ => {}
     }
-    let a_text = a.is_text(heap).then(|| a.to_text(heap));
-    let b_text = b.is_text(heap).then(|| b.to_text(heap));
+    let text = |host: &mut dyn Host, value: Value| match value.is_text(host.heap()) {
+        true => to_text(host, value).map(Some),
+        false => Ok(None),
+    };
+    let a_text = text(host, a)?;
+    let b_text = text(host, b)?;
     // A string with one character compares to numbers like that character.
     let code = |text: &Text| (text.len() == 1).then(|| Number::Integer(text.unit(0).into()));
     match (&a_text, &b_text) {
-        (Some(a), Some(b)) => return Some(a.java_compare(b).signum()),
+        (Some(a), Some(b)) => return Ok(Some(a.java_compare(b).signum())),
         (Some(text), None) => {
             if let Value::Character(unit) = b {
-                return Some(text.java_compare(&Text::from_units([unit])).signum());
+                let order = text.java_compare(&Text::from_units([unit]));
+                return Ok(Some(order.signum()));
             }
-            if let Some(b) = Number::of(b, heap)
+            if let Some(b) = Number::of(b, host.heap())
                 && let Some(a) = code(text)
             {
-                return Some(sign(compare_numbers(a, b)));
+                return sign(compare_numbers(a, b));
             }
             // GStrings compare themselves with the text of anything.
-            let is_gstring = a.class(heap) == Some(Class::GStringImpl);
-            return is_gstring.then(|| text.java_compare(&b.to_text(heap)).signum());
+            if a.class(host.heap()) == Some(Class::GStringImpl) {
+                let order = text.java_compare(&to_text(host, b)?);
+                return Ok(Some(order.signum()));
+            }
+            return Ok(None);
         }
         (None, Some(text)) => {
             if let Value::Character(unit) = a {
-                return Some(Text::from_units([unit]).java_compare(text).signum());
+                let order = Text::from_units([unit]).java_compare(text);
+                return Ok(Some(order.signum()));
             }
-            let a = Number::of(a, heap)?;
-            return Some(sign(compare_numbers(a, code(text)?)));
+            let numbers = Number::of(a, host.heap()).zip(code(text));
+            return Ok(numbers.map(|(a, b)| compare_numbers(a, b) as i32));
         }
         (None, None) => {}
     }
     if let (Value::Character(a), Value::Character(b)) = (a, b) {
-        return Some(sign(a.cmp(&b)));
+        return sign(a.cmp(&b));
     }
-    let a = Number::or_character(a, heap)?;
-    let b = Number::or_character(b, heap)?;
-    Some(sign(compare_numbers(a, b)))
+    if let (Some(Object::Buffer(a)), Some(Object::Buffer(b))) = (host.object(a), host.object(b))
+        && a.class == b.class
+    {
+        let (a, b) = (a.text.clone().finish(), b.text.clone().finish());
+        return Ok(Some(a.java_compare(&b).signum()));
+    }
+    let heap = host.heap();
+    let numbers = Number::or_character(a, heap).zip(Number::or_character(b, heap));
+    Ok(numbers.map(|(a, b)| compare_numbers(a, b) as i32))
 }
 
 fn compare_numbers(a: Number, b: Number) -> Ordering {

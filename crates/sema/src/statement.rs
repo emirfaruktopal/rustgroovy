@@ -48,6 +48,32 @@ impl Resolver<'_> {
             StmtKind::Empty => return Ok(()),
             StmtKind::Expr(expr) => Stmt::Expr(self.expression(expr)?),
             StmtKind::Declare(declaration) => return self.declaration(declaration, out),
+            StmtKind::DeclareMany { variables, value } => {
+                let value = self.expression(value)?;
+                let mut declared = Vec::new();
+                for variable in variables {
+                    let class = Self::class(variable.ty.as_ref())?;
+                    let is_final = variable.is_final;
+                    let variable = self.declare(&variable.name, class, is_final, variable.span)?;
+                    declared.push((variable, true));
+                }
+                Stmt::AssignMany {
+                    variables: declared,
+                    value,
+                }
+            }
+            StmtKind::AssignMany { targets, value } => {
+                let value = self.expression(value)?;
+                let mut variables = Vec::new();
+                for target in targets {
+                    if !matches!(target.kind, ast::ExprKind::Name(_)) {
+                        let feature = "multiple assignment to this";
+                        return Err(Diagnostic::unsupported(feature, target.span));
+                    }
+                    variables.push((self.target_variable(target)?, false));
+                }
+                Stmt::AssignMany { variables, value }
+            }
             StmtKind::Block(_) => Stmt::Block(self.scoped(statement)?),
             StmtKind::If {
                 condition,
@@ -109,15 +135,18 @@ impl Resolver<'_> {
                     _ => hir::Items::Value(self.expression(iterable)?),
                 };
                 let mark = self.scope.open();
-                let hir::Variable::Local(slot, _) = self.declare(name, class, false, *name_span)?
-                else {
-                    unreachable!("declared variables are local")
+                let variable = self.declare(name, class, false, *name_span)?;
+                let (slot, shared) = match variable {
+                    hir::Variable::Local(slot, _) => (slot, false),
+                    hir::Variable::Shared(slot, _) => (slot, true),
+                    hir::Variable::Global(_) => unreachable!("declared variables are local"),
                 };
                 let body = self.loop_body(body, label)?;
                 self.scope.close(&mark);
                 Stmt::ForIn {
                     slot,
                     class,
+                    shared,
                     items,
                     body,
                 }

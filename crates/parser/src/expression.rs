@@ -1,4 +1,4 @@
-use rustgroovy_ast::{BinaryOp, Expr, ExprKind, Literal, TypeRef, UnaryOp};
+use rustgroovy_ast::{Access, BinaryOp, Expr, ExprKind, Literal, MapEntry, TypeRef, UnaryOp};
 use rustgroovy_diagnostics::{Diagnostic, Span};
 use rustgroovy_lexer::{Keyword, Symbol, TokenKind};
 
@@ -44,6 +44,26 @@ enum Infix {
     Unsupported(&'static str),
 }
 
+/// The arguments of a call.
+#[derive(Default)]
+struct Arguments {
+    named: Vec<MapEntry>,
+    /// Where the named arguments are.
+    span: Option<Span>,
+    others: Vec<Expr>,
+}
+
+impl Arguments {
+    fn finish(self) -> Vec<Expr> {
+        let mut args = self.others;
+        if let Some(span) = self.span {
+            let kind = ExprKind::Map(self.named);
+            args.insert(0, Expr { kind, span });
+        }
+        args
+    }
+}
+
 impl Parser<'_> {
     /// Parses an expression that may be a call without parentheses, such as
     /// `println x`.
@@ -61,17 +81,22 @@ impl Parser<'_> {
             self.tokens[self.at - 1].kind,
             TokenKind::Symbol(Symbol::ParenClose)
         );
-        let (target, name, safe) = match expr.kind {
-            ExprKind::Name(name) if self.at == first + 1 => (None, name, false),
-            ExprKind::Property { object, name, safe } if ends_with_name => {
-                (Some(object), name, safe)
-            }
+        let (target, name, access) = match expr.kind {
+            ExprKind::Name(name) if self.at == first + 1 => (None, name, Access::Plain),
+            ExprKind::Property {
+                object,
+                name,
+                access,
+            } if ends_with_name => (Some(object), name, access),
             _ if is_call => return self.unsupported("chains of calls without parentheses"),
             _ => return self.unsupported("calling the result of an expression"),
         };
-        let mut args = vec![self.argument()?];
-        while self.eat(Symbol::Comma) {
-            args.push(self.argument()?);
+        let mut args = Arguments::default();
+        loop {
+            self.argument(&mut args)?;
+            if !self.eat(Symbol::Comma) {
+                break;
+            }
         }
         if self.argument_starts() {
             return self.unsupported("chains of calls without parentheses");
@@ -80,8 +105,8 @@ impl Parser<'_> {
             kind: ExprKind::Call {
                 target,
                 name,
-                args,
-                safe,
+                args: args.finish(),
+                access,
             },
             span: self.span_since(start),
         })
@@ -279,9 +304,8 @@ impl Parser<'_> {
             Symbol::Identical | Symbol::NotIdentical => {
                 one(Unsupported("`===` and `!==`"), level::EQUALITY)
             }
-            Symbol::RegexFind | Symbol::RegexMatch => {
-                one(Unsupported("regular expressions"), level::REGEX)
-            }
+            Symbol::RegexFind => one(Binary(Op::Find), level::REGEX),
+            Symbol::RegexMatch => one(Binary(Op::Match), level::REGEX),
             Symbol::BitAnd => one(Binary(Op::BitAnd), level::BIT_AND),
             Symbol::Caret => one(Binary(Op::BitXor), level::BIT_XOR),
             Symbol::BitOr => one(Binary(Op::BitOr), level::BIT_OR),
@@ -331,15 +355,7 @@ impl Parser<'_> {
         };
         let kind = match symbol {
             Symbol::Not => self.unary(UnaryOp::Not, level::NOT)?,
-            Symbol::BitNot => {
-                if matches!(
-                    self.ahead(1).kind,
-                    TokenKind::String(_) | TokenKind::GStringStart(_)
-                ) {
-                    return self.unsupported("regular expressions");
-                }
-                self.unary(UnaryOp::BitNot, level::NOT)?
-            }
+            Symbol::BitNot => self.unary(UnaryOp::BitNot, level::NOT)?,
             Symbol::Plus => self.unary(UnaryOp::Plus, level::SIGN)?,
             Symbol::Minus => match self.negative_number()? {
                 Some(literal) => ExprKind::Literal(literal),
@@ -522,13 +538,18 @@ impl Parser<'_> {
             };
             let same_line = !self.token().newline_before;
             let kind = match symbol {
-                Symbol::Dot | Symbol::SafeDot => {
+                Symbol::Dot | Symbol::SafeDot | Symbol::SpreadDot => {
                     self.advance();
-                    self.member(expr, symbol == Symbol::SafeDot)?
+                    let access = match symbol {
+                        Symbol::Dot => Access::Plain,
+                        Symbol::SafeDot => Access::Safe,
+                        _ => Access::Spread,
+                    };
+                    self.member(expr, access)?
                 }
-                Symbol::BracketOpen if same_line => {
+                Symbol::BracketOpen | Symbol::SafeIndex if same_line => {
                     self.advance();
-                    self.index(expr)?
+                    self.index(expr, symbol == Symbol::SafeIndex)?
                 }
                 Symbol::Increment | Symbol::Decrement if same_line => {
                     check_step(&expr)?;
@@ -547,22 +568,45 @@ impl Parser<'_> {
                     ExprKind::Name(name) if name == "await" => {
                         return Err(Diagnostic::unsupported("`await`", expr.span));
                     }
-                    ExprKind::Name(name) if self.span_since(start) == expr.span => ExprKind::Call {
+                    ExprKind::Name(_) | ExprKind::Property { .. }
+                        if self.is_parenthesized(&expr) =>
+                    {
+                        let feature = "calling a name in parentheses";
+                        return Err(Diagnostic::unsupported(feature, expr.span));
+                    }
+                    ExprKind::Name(name) => ExprKind::Call {
                         target: None,
                         name,
                         args: self.arguments()?,
-                        safe: false,
+                        access: Access::Plain,
                     },
-                    _ => return self.unsupported("calling the result of an expression"),
+                    // `'name'()` calls the method with this name.
+                    ExprKind::Literal(Literal::String(name)) => ExprKind::Call {
+                        target: None,
+                        name,
+                        args: self.arguments()?,
+                        access: Access::Plain,
+                    },
+                    _ => ExprKind::CallValue {
+                        callee: Box::new(expr),
+                        args: self.arguments()?,
+                    },
                 },
                 // A closure on the next line still belongs to this expression.
-                Symbol::BraceOpen => return self.unsupported("closures"),
-                Symbol::SpreadDot => return self.unsupported("`*.`"),
+                Symbol::BraceOpen => self.trailing_closure(expr)?,
                 Symbol::SafeChainDot => return self.unsupported("`??.`"),
                 Symbol::MethodPointer | Symbol::MethodReference => {
-                    return self.unsupported("method references");
+                    self.advance();
+                    let name = match self.token().kind.clone() {
+                        TokenKind::Name(name) | TokenKind::String(name) => name,
+                        TokenKind::Keyword(Keyword::New) => {
+                            return self.unsupported("creating objects");
+                        }
+                        _ => return self.unsupported("computed member names"),
+                    };
+                    self.advance();
+                    ExprKind::MethodPointer(Box::new(expr), name)
                 }
-                Symbol::SafeIndex if same_line => return self.unsupported("`?[`"),
                 _ => break,
             };
             expr = Expr {
@@ -574,7 +618,66 @@ impl Parser<'_> {
         Ok(expr)
     }
 
-    fn member(&mut self, object: Expr, safe: bool) -> Result<ExprKind> {
+    /// Adds a closure in braces to the call before it.
+    fn trailing_closure(&mut self, expr: Expr) -> Result<ExprKind> {
+        let first = (0..self.at).rfind(|&at| self.tokens[at].span.start == expr.span.start);
+        let parenthesized = first.is_some_and(|first| {
+            self.tokens[first].kind == TokenKind::Symbol(Symbol::ParenOpen)
+                && self.closing_from(first) == Some(self.at - 1)
+        });
+        let start = self.span();
+        let closure = self.closure()?;
+        let closure = Expr {
+            kind: ExprKind::Closure(closure),
+            span: self.span_since(start),
+        };
+        Ok(match expr.kind {
+            _ if parenthesized => {
+                let feature = "a closure after parentheses";
+                return Err(Diagnostic::unsupported(feature, closure.span));
+            }
+            ExprKind::Name(name) => ExprKind::Call {
+                target: None,
+                name,
+                args: vec![closure],
+                access: Access::Plain,
+            },
+            ExprKind::Property {
+                object,
+                name,
+                access,
+            } => ExprKind::Call {
+                target: Some(object),
+                name,
+                args: vec![closure],
+                access,
+            },
+            ExprKind::Call {
+                target,
+                name,
+                mut args,
+                access,
+            } => {
+                args.push(closure);
+                ExprKind::Call {
+                    target,
+                    name,
+                    args,
+                    access,
+                }
+            }
+            ExprKind::CallValue { callee, mut args } => {
+                args.push(closure);
+                ExprKind::CallValue { callee, args }
+            }
+            _ => ExprKind::CallValue {
+                callee: Box::new(expr),
+                args: vec![closure],
+            },
+        })
+    }
+
+    fn member(&mut self, object: Expr, access: Access) -> Result<ExprKind> {
         let object = Box::new(object);
         let name = match self.token().kind.clone() {
             TokenKind::Name(name) | TokenKind::String(name) => name,
@@ -583,10 +686,13 @@ impl Parser<'_> {
             }
             TokenKind::Symbol(Symbol::At) => return self.unsupported("direct field access"),
             TokenKind::Symbol(Symbol::Less) => return self.unsupported("generic types"),
-            TokenKind::Symbol(Symbol::BraceOpen) => return self.unsupported("closures"),
+            TokenKind::Symbol(Symbol::BraceOpen) => {
+                return self.unsupported("a closure as a member");
+            }
             TokenKind::Keyword(Keyword::New | Keyword::This | Keyword::Super) => {
                 return self.unsupported("classes");
             }
+            TokenKind::Keyword(keyword) => keyword.text().to_owned(),
             _ => return Err(self.unexpected().with_help("expected a name")),
         };
         self.advance();
@@ -597,10 +703,14 @@ impl Parser<'_> {
                 target: Some(object),
                 name,
                 args,
-                safe,
+                access,
             });
         }
-        Ok(ExprKind::Property { object, name, safe })
+        Ok(ExprKind::Property {
+            object,
+            name,
+            access,
+        })
     }
 
     /// Reports `A<B>` where it cannot be a comparison.
@@ -616,55 +726,179 @@ impl Parser<'_> {
         Ok(())
     }
 
-    fn index(&mut self, object: Expr) -> Result<ExprKind> {
+    fn index(&mut self, object: Expr, safe: bool) -> Result<ExprKind> {
         if self.is_symbol(Symbol::BracketClose) || self.is_symbol(Symbol::Colon) {
             return self.unsupported("empty brackets after a value");
         }
-        let index = self.argument()?;
-        if self.is_symbol(Symbol::Comma) {
-            return self.unsupported("several indexes at once");
-        }
+        let start = self.span();
+        let mut index = self.list_items()?;
+        let is_single = index.len() == 1 && !matches!(index[0].kind, ExprKind::Spread(_));
+        let index = match index.pop() {
+            Some(only) if is_single => only,
+            last => {
+                index.extend(last);
+                Expr {
+                    kind: ExprKind::List(index),
+                    span: self.span_since(start),
+                }
+            }
+        };
         self.expect(Symbol::BracketClose)?;
         Ok(ExprKind::Index {
             object: Box::new(object),
             index: Box::new(index),
+            safe,
         })
+    }
+
+    /// Parses values up to a `]`, separated by commas.
+    fn list_items(&mut self) -> Result<Vec<Expr>> {
+        let mut items = Vec::new();
+        loop {
+            let start = self.span();
+            let spread = self.eat(Symbol::Star);
+            let item = self.expression()?;
+            if self.is_symbol(Symbol::Colon) {
+                return self.unsupported("`:` at this place in brackets");
+            }
+            items.push(if spread {
+                Expr {
+                    kind: ExprKind::Spread(Box::new(item)),
+                    span: self.span_since(start),
+                }
+            } else {
+                item
+            });
+            if !self.eat(Symbol::Comma) || self.is_symbol(Symbol::BracketClose) {
+                return Ok(items);
+            }
+        }
+    }
+
+    /// Parses a list or map literal after its `[`.
+    fn list_or_map(&mut self) -> Result<ExprKind> {
+        // `[:]` and `[,]` are empty.
+        for (symbol, empty) in [
+            (Symbol::Colon, ExprKind::Map(Vec::new())),
+            (Symbol::Comma, ExprKind::List(Vec::new())),
+        ] {
+            if self.is_symbol(symbol) && self.is_symbol_ahead(1, Symbol::BracketClose) {
+                self.advance();
+                self.advance();
+                return Ok(empty);
+            }
+        }
+        if self.eat(Symbol::BracketClose) {
+            return Ok(ExprKind::List(Vec::new()));
+        }
+        let kind = if self.map_entry_starts() {
+            let mut entries = Vec::new();
+            loop {
+                if !self.map_entry_starts() {
+                    return Err(self.unexpected().with_help("expected `key: value`"));
+                }
+                entries.push(self.map_entry()?);
+                if !self.eat(Symbol::Comma) || self.is_symbol(Symbol::BracketClose) {
+                    break;
+                }
+            }
+            ExprKind::Map(entries)
+        } else {
+            ExprKind::List(self.list_items()?)
+        };
+        self.expect(Symbol::BracketClose)?;
+        Ok(kind)
+    }
+
+    /// Whether `key:` or `*:` starts here.
+    fn map_entry_starts(&self) -> bool {
+        let end = match &self.token().kind {
+            TokenKind::Symbol(Symbol::ParenOpen | Symbol::BracketOpen | Symbol::BraceOpen) => {
+                self.closing(0)
+            }
+            TokenKind::GStringStart(_) => {
+                let mut open = 0;
+                (0..)
+                    .find_map(|at| {
+                        match self.ahead(at).kind {
+                            TokenKind::GStringStart(_) => open += 1,
+                            TokenKind::GStringEnd(_) => open -= 1,
+                            TokenKind::End => return Some(None),
+                            _ => {}
+                        }
+                        (open == 0).then_some(Some(at))
+                    })
+                    .flatten()
+            }
+            TokenKind::End => None,
+            _ => Some(0),
+        };
+        end.is_some_and(|end| self.is_symbol_ahead(end + 1, Symbol::Colon))
+    }
+
+    fn map_entry(&mut self) -> Result<MapEntry> {
+        if self.eat(Symbol::Star) {
+            self.expect(Symbol::Colon)?;
+            return Ok(MapEntry::Spread(self.expression()?));
+        }
+        let span = self.span();
+        let name = match &self.token().kind {
+            TokenKind::Name(name) => Some(name.clone()),
+            TokenKind::Keyword(keyword) => Some(keyword.text().to_owned()),
+            _ => None,
+        };
+        let key = match name {
+            Some(name) => {
+                self.advance();
+                Expr {
+                    kind: ExprKind::Literal(Literal::String(name)),
+                    span,
+                }
+            }
+            None => self.primary()?,
+        };
+        self.expect(Symbol::Colon)?;
+        Ok(MapEntry::Pair(key, self.expression()?))
     }
 
     fn arguments(&mut self) -> Result<Vec<Expr>> {
         self.expect(Symbol::ParenOpen)?;
-        let mut args = Vec::new();
+        let mut args = Arguments::default();
         if self.eat(Symbol::ParenClose) {
-            return Ok(args);
+            return Ok(args.finish());
         }
         loop {
-            args.push(self.argument()?);
+            self.argument(&mut args)?;
             if self.eat(Symbol::ParenClose) {
-                return Ok(args);
+                return Ok(args.finish());
             }
             self.expect(Symbol::Comma)?;
             // A last comma without an argument is fine.
             if self.eat(Symbol::ParenClose) {
-                return Ok(args);
+                return Ok(args.finish());
             }
         }
     }
 
-    fn argument(&mut self) -> Result<Expr> {
-        if self.is_symbol(Symbol::Star) {
-            return self.unsupported("the spread operator");
+    fn argument(&mut self, args: &mut Arguments) -> Result<()> {
+        let start = self.span();
+        if self.map_entry_starts() {
+            let entry = self.map_entry()?;
+            args.named.push(entry);
+            args.span = Some(args.span.unwrap_or(start).to(self.span_since(start)));
+            return Ok(());
         }
-        if self.is_symbol_ahead(1, Symbol::Colon) && !matches!(self.token().kind, TokenKind::End) {
-            return self.unsupported("named arguments");
-        }
-        let expr = self.expression()?;
-        if self.is_symbol(Symbol::Colon) {
-            return self.unsupported("named arguments");
-        }
-        if self.is_symbol(Symbol::Arrow) {
-            return self.unsupported("closures");
-        }
-        Ok(expr)
+        let spread = self.eat(Symbol::Star);
+        let arg = self.expression()?;
+        args.others.push(if spread {
+            Expr {
+                kind: ExprKind::Spread(Box::new(arg)),
+                span: self.span_since(start),
+            }
+        } else {
+            arg
+        });
+        Ok(())
     }
 
     fn primary(&mut self) -> Result<Expr> {
@@ -681,11 +915,14 @@ impl Parser<'_> {
                 self.advance();
                 return self.gstring(text, token.span);
             }
+            TokenKind::Name(_) if self.is_symbol_ahead(1, Symbol::Arrow) => {
+                let kind = ExprKind::Closure(self.lambda()?);
+                let span = self.span_since(token.span);
+                return Ok(Expr { kind, span });
+            }
             TokenKind::Name(name) => {
                 self.advance();
-                if self.is_symbol(Symbol::Arrow) {
-                    return self.unsupported("closures");
-                }
+                self.use_name(&name);
                 self.reject_type_arguments()?;
                 return Ok(Expr {
                     kind: ExprKind::Name(name),
@@ -697,7 +934,14 @@ impl Parser<'_> {
                 Keyword::True => Literal::Boolean(true),
                 Keyword::False => Literal::Boolean(false),
                 Keyword::New => return self.unsupported("creating objects"),
-                Keyword::This | Keyword::Super => return self.unsupported("`this` and `super`"),
+                Keyword::This => {
+                    self.advance();
+                    return Ok(Expr {
+                        kind: ExprKind::This,
+                        span: token.span,
+                    });
+                }
+                Keyword::Super => return self.unsupported("`super`"),
                 Keyword::Switch => return self.unsupported("switch expressions"),
                 Keyword::As | Keyword::In => return self.unsupported("`as` and `in` as names"),
                 _ if self.at_primitive(0) || keyword == Keyword::Void => {
@@ -707,9 +951,16 @@ impl Parser<'_> {
             },
             TokenKind::Symbol(Symbol::ParenOpen) => return self.parenthesized(),
             TokenKind::Symbol(Symbol::BracketOpen) => {
-                return self.unsupported("list and map literals");
+                self.advance();
+                let kind = self.list_or_map()?;
+                let span = self.span_since(token.span);
+                return Ok(Expr { kind, span });
             }
-            TokenKind::Symbol(Symbol::BraceOpen) => return self.unsupported("closures"),
+            TokenKind::Symbol(Symbol::BraceOpen) => {
+                let kind = ExprKind::Closure(self.closure()?);
+                let span = self.span_since(token.span);
+                return Ok(Expr { kind, span });
+            }
             _ => return Err(self.unexpected()),
         };
         self.advance();
@@ -721,18 +972,20 @@ impl Parser<'_> {
 
     fn parenthesized(&mut self) -> Result<Expr> {
         let start = self.span();
-        self.advance();
-        if self.is_symbol(Symbol::ParenClose) && self.is_symbol_ahead(1, Symbol::Arrow) {
-            return self.unsupported("closures");
+        if self
+            .closing(0)
+            .is_some_and(|end| self.is_symbol_ahead(end + 1, Symbol::Arrow))
+        {
+            let kind = ExprKind::Closure(self.lambda()?);
+            let span = self.span_since(start);
+            return Ok(Expr { kind, span });
         }
+        self.advance();
         let inner = self.statement_expression()?;
         if self.is_symbol(Symbol::Comma) {
-            return self.unsupported("lambdas and multiple assignment");
+            return self.unsupported("multiple assignment at this place");
         }
         self.expect(Symbol::ParenClose)?;
-        if self.is_symbol(Symbol::Arrow) {
-            return self.unsupported("closures");
-        }
         if matches!(inner.kind, ExprKind::Binary(BinaryOp::BitAnd, ..)) && self.argument_starts() {
             return self.unsupported("casts to several types");
         }

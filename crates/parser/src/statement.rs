@@ -1,14 +1,15 @@
 use rustgroovy_ast::{
-    Case, Declaration, Expr, ExprKind, Function, Param, Script, Stmt, StmtKind, TypeRef, Variable,
+    Case, Closure, Declaration, Expr, ExprKind, Function, Param, Script, Stmt, StmtKind, TypeRef,
+    Variable,
 };
 use rustgroovy_diagnostics::Diagnostic;
 use rustgroovy_lexer::{Keyword, Symbol, TokenKind};
 
-use crate::{Parser, RECURSION, Result};
+use crate::{Names, Parser, RECURSION, Result};
 
 /// What can be declared with a type, `def` or a modifier.
 enum Declared {
-    Variables(Declaration),
+    Variables(StmtKind),
     Function(Function),
 }
 
@@ -17,6 +18,7 @@ impl Parser<'_> {
         let mut script = Script {
             statements: Vec::new(),
             functions: Vec::new(),
+            captured: Default::default(),
         };
         while self.token().kind != TokenKind::End {
             if self.eat(Symbol::Semicolon) {
@@ -25,14 +27,15 @@ impl Parser<'_> {
             let start = self.span();
             match self.declaration()? {
                 Some(Declared::Function(function)) => script.functions.push(function),
-                Some(Declared::Variables(declaration)) => script.statements.push(Stmt {
-                    kind: StmtKind::Declare(declaration),
+                Some(Declared::Variables(kind)) => script.statements.push(Stmt {
+                    kind,
                     span: self.span_since(start),
                 }),
                 None => script.statements.push(self.statement()?),
             }
             self.end_statement()?;
         }
+        script.captured = self.names.pop().unwrap_or_default().captured;
         Ok(script)
     }
 
@@ -66,12 +69,9 @@ impl Parser<'_> {
             if done {
                 return Ok(statements);
             }
-            if self.is_symbol(Symbol::Arrow) {
-                return self.unsupported("closures");
-            }
             statements.push(self.statement()?);
             if self.is_symbol(Symbol::Arrow) {
-                return self.unsupported("closures");
+                return self.unsupported("this kind of closure parameters");
             }
             self.end_statement()?;
         }
@@ -96,7 +96,7 @@ impl Parser<'_> {
     fn statement_kind(&mut self) -> Result<StmtKind> {
         let start = self.span();
         match self.declaration()? {
-            Some(Declared::Variables(declaration)) => return Ok(StmtKind::Declare(declaration)),
+            Some(Declared::Variables(kind)) => return Ok(kind),
             Some(Declared::Function(function)) => {
                 return Err(Diagnostic::invalid(
                     "methods can only be declared at the top level",
@@ -108,7 +108,15 @@ impl Parser<'_> {
         let keyword = match self.token().kind {
             TokenKind::Keyword(keyword) => keyword,
             TokenKind::Symbol(Symbol::BraceOpen) if self.is_closure() => {
-                return self.unsupported("closures");
+                return self.expression_statement();
+            }
+            TokenKind::Symbol(Symbol::ParenOpen) if self.assigns_many() => {
+                self.advance();
+                let targets = self.expressions()?;
+                self.expect(Symbol::ParenClose)?;
+                self.expect(Symbol::Assign)?;
+                let value = self.statement_expression()?;
+                return Ok(StmtKind::AssignMany { targets, value });
             }
             TokenKind::Symbol(Symbol::BraceOpen) => return Ok(StmtKind::Block(self.block()?)),
             TokenKind::Symbol(Symbol::Semicolon) => {
@@ -196,20 +204,149 @@ impl Parser<'_> {
         Ok(StmtKind::Expr(expr))
     }
 
-    /// Whether the `{` here has closure parameters after it.
+    /// The offset of the bracket that closes the one at `offset`.
+    pub(crate) fn closing(&self, offset: usize) -> Option<usize> {
+        self.closing_from(self.at + offset).map(|at| at - self.at)
+    }
+
+    /// The index of the bracket that closes the one at `index`.
+    pub(crate) fn closing_from(&self, index: usize) -> Option<usize> {
+        let mut open = 0;
+        for at in index.. {
+            match self.tokens.get(at)?.kind {
+                TokenKind::Symbol(
+                    Symbol::ParenOpen | Symbol::BracketOpen | Symbol::SafeIndex | Symbol::BraceOpen,
+                ) => open += 1,
+                TokenKind::Symbol(
+                    Symbol::ParenClose | Symbol::BracketClose | Symbol::BraceClose,
+                ) => {
+                    open -= 1;
+                    if open == 0 {
+                        return Some(at);
+                    }
+                }
+                TokenKind::End => return None,
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// Whether the `{` here starts a closure: it has parameters, or it is
+    /// called or asked for a member right away.
     fn is_closure(&self) -> bool {
-        (1..)
-            .map(|offset| self.ahead(offset))
-            .take_while(|token| {
-                !matches!(
-                    token.kind,
-                    TokenKind::End
-                        | TokenKind::Symbol(
-                            Symbol::BraceOpen | Symbol::BraceClose | Symbol::Semicolon
-                        )
-                )
-            })
-            .any(|token| token.kind == TokenKind::Symbol(Symbol::Arrow))
+        if self.closure_has_params() {
+            return true;
+        }
+        self.closing(0).is_some_and(|end| {
+            !self.ahead(end + 1).newline_before
+                && (self.is_symbol_ahead(end + 1, Symbol::ParenOpen)
+                    || self.is_symbol_ahead(end + 1, Symbol::Dot))
+        })
+    }
+
+    /// Whether there are closure parameters after the `{` here.
+    fn closure_has_params(&self) -> bool {
+        let mut at = 1;
+        loop {
+            let token = self.ahead(at);
+            match token.kind {
+                TokenKind::Symbol(Symbol::Arrow) => return true,
+                TokenKind::End | TokenKind::Symbol(Symbol::BraceClose | Symbol::Semicolon) => {
+                    return false;
+                }
+                TokenKind::Symbol(Symbol::ParenOpen | Symbol::BracketOpen | Symbol::BraceOpen) => {
+                    match self.closing(at) {
+                        Some(end) => at = end,
+                        None => return false,
+                    }
+                }
+                _ if at > 1
+                    && token.newline_before
+                    && !self.is_symbol_ahead(at - 1, Symbol::Comma)
+                    && !self.is_symbol_ahead(at - 1, Symbol::Assign) =>
+                {
+                    return false;
+                }
+                _ => {}
+            }
+            at += 1;
+        }
+    }
+
+    /// Parses a closure from its `{` on.
+    pub(crate) fn closure(&mut self) -> Result<Closure> {
+        let has_params = self.closure_has_params();
+        self.names.push(Names::default());
+        self.expect(Symbol::BraceOpen)?;
+        let params = if has_params {
+            let mut params = Vec::new();
+            while !self.eat(Symbol::Arrow) {
+                if !params.is_empty() {
+                    self.expect(Symbol::Comma)?;
+                }
+                params.push(self.param()?);
+            }
+            Some(params)
+        } else {
+            None
+        };
+        let body = self.statements()?;
+        self.expect(Symbol::BraceClose)?;
+        Ok(self.finish_closure(params, body))
+    }
+
+    /// Parses `x -> ...` or `(x, y) -> ...`.
+    pub(crate) fn lambda(&mut self) -> Result<Closure> {
+        self.names.push(Names::default());
+        let mut params = Vec::new();
+        if self.eat(Symbol::ParenOpen) {
+            while !self.eat(Symbol::ParenClose) {
+                if !params.is_empty() {
+                    self.expect(Symbol::Comma)?;
+                }
+                params.push(self.param()?);
+            }
+        } else {
+            params.push(self.param()?);
+        }
+        self.expect(Symbol::Arrow)?;
+        let body = if self.is_symbol(Symbol::BraceOpen) {
+            self.block()?
+        } else {
+            let expr = self.expression()?;
+            let span = expr.span;
+            let kind = StmtKind::Expr(expr);
+            vec![Stmt { kind, span }]
+        };
+        Ok(self.finish_closure(Some(params), body))
+    }
+
+    /// Passes the names of a closure on to the code around it.
+    fn finish_closure(&mut self, params: Option<Vec<Param>>, body: Vec<Stmt>) -> Closure {
+        let Names { mut used, captured } = self.names.pop().unwrap_or_default();
+        used.extend(captured.iter().cloned());
+        if params.is_none() {
+            // This is always the closure's own parameter.
+            used.remove("it");
+        }
+        if let Some(outer) = self.names.last_mut() {
+            outer.captured.extend(used.iter().cloned());
+        }
+        Closure {
+            params,
+            body,
+            names: used,
+            captured,
+        }
+    }
+
+    /// Whether this is `(a, b) = ...`.
+    fn assigns_many(&self) -> bool {
+        self.closing(0).is_some_and(|end| {
+            self.is_symbol_ahead(end + 1, Symbol::Assign)
+                && (1..end).any(|at| self.is_symbol_ahead(at, Symbol::Comma))
+        })
     }
 
     fn label(&mut self) -> Option<String> {
@@ -271,11 +408,10 @@ impl Parser<'_> {
         if !self.is_symbol(Symbol::Semicolon) {
             let start = self.span();
             if let Some(declared) = self.declaration()? {
-                let Declared::Variables(declaration) = declared else {
+                let Declared::Variables(kind) = declared else {
                     return Err(self.unexpected());
                 };
                 let span = self.span_since(start);
-                let kind = StmtKind::Declare(declaration);
                 init.push(Stmt { kind, span });
             } else {
                 for expr in self.expressions()? {
@@ -339,6 +475,7 @@ impl Parser<'_> {
             self.is_keyword_ahead(1, Keyword::In) || self.is_symbol_ahead(1, Symbol::Colon);
         if self.name_ahead(0).is_some() && follows {
             let (name, span) = self.expect_name()?;
+            self.use_name(&name);
             self.advance();
             return Ok(Some((ty, name, span)));
         }
@@ -366,6 +503,9 @@ impl Parser<'_> {
                 return Err(Diagnostic::invalid("`default` must be the last case", span));
             }
             let value = if self.eat_keyword(Keyword::Case) {
+                if self.case_has_arrow() {
+                    return self.unsupported("switch with arrows");
+                }
                 Some(self.expression()?)
             } else if self.eat_keyword(Keyword::Default) {
                 default = Some(start);
@@ -381,6 +521,27 @@ impl Parser<'_> {
             cases.push(Case { value, body });
         }
         Ok(StmtKind::Switch { subject, cases })
+    }
+
+    /// Whether `->` instead of `:` follows the value of a `case`.
+    fn case_has_arrow(&self) -> bool {
+        let mut at = 0;
+        loop {
+            match self.ahead(at).kind {
+                TokenKind::Symbol(Symbol::Arrow) => return true,
+                TokenKind::End | TokenKind::Symbol(Symbol::Colon | Symbol::Semicolon) => {
+                    return false;
+                }
+                TokenKind::Symbol(Symbol::ParenOpen | Symbol::BracketOpen | Symbol::BraceOpen) => {
+                    match self.closing(at) {
+                        Some(end) => at = end,
+                        None => return false,
+                    }
+                }
+                _ => {}
+            }
+            at += 1;
+        }
     }
 
     /// Parses a declaration, or takes nothing if none starts here.
@@ -415,7 +576,9 @@ impl Parser<'_> {
             false
         };
         if untyped && self.is_symbol(Symbol::ParenOpen) {
-            return self.unsupported("multiple assignment");
+            return self
+                .declare_many(is_final)
+                .map(|kind| Some(Declared::Variables(kind)));
         }
         let modified = self.at > start;
         if modified && self.is_symbol(Symbol::Less) {
@@ -450,6 +613,7 @@ impl Parser<'_> {
         let mut variables = Vec::new();
         let (mut name, mut span) = (name, name_span);
         loop {
+            self.use_name(&name);
             let value = if self.eat(Symbol::Assign) {
                 Some(self.statement_expression()?)
             } else {
@@ -464,11 +628,35 @@ impl Parser<'_> {
             }
             (name, span) = self.expect_name()?;
         }
-        Ok(Some(Declared::Variables(Declaration {
+        Ok(Some(Declared::Variables(StmtKind::Declare(Declaration {
             ty,
             is_final,
             variables,
-        })))
+        }))))
+    }
+
+    /// Parses `(a, int b) = value`.
+    fn declare_many(&mut self, is_final: bool) -> Result<StmtKind> {
+        self.expect(Symbol::ParenOpen)?;
+        let mut variables = Vec::new();
+        loop {
+            if self.is_symbol(Symbol::Star) {
+                return self.unsupported("a variable for the rest of a list");
+            }
+            let mut variable = self.param()?;
+            if variable.default.is_some() {
+                return Err(Diagnostic::invalid("expected a name", variable.span));
+            }
+            variable.is_final |= is_final;
+            variables.push(variable);
+            if self.eat(Symbol::ParenClose) {
+                break;
+            }
+            self.expect(Symbol::Comma)?;
+        }
+        self.expect(Symbol::Assign)?;
+        let value = self.statement_expression()?;
+        Ok(StmtKind::DeclareMany { variables, value })
     }
 
     fn reject_unsupported_declarations(&self) -> Result<()> {
@@ -528,7 +716,7 @@ impl Parser<'_> {
             return false;
         }
         let next = self.ahead(length);
-        // `Type[] name` and `Type<...> name`, which `type_ref` reports.
+        // `Type[] name`, which `type_ref` reports, and `Type<...> name`.
         let array = self.is_symbol_ahead(length, Symbol::BracketOpen)
             && self.is_symbol_ahead(length + 1, Symbol::BracketClose);
         let capitalized = self
@@ -592,6 +780,7 @@ impl Parser<'_> {
         name_span: rustgroovy_diagnostics::Span,
         return_type: Option<TypeRef>,
     ) -> Result<Function> {
+        self.names.push(Names::default());
         self.expect(Symbol::ParenOpen)?;
         let mut params = Vec::new();
         while !self.eat(Symbol::ParenClose) {
@@ -613,6 +802,7 @@ impl Parser<'_> {
             params,
             return_type,
             body,
+            captured: self.names.pop().unwrap_or_default().captured,
         })
     }
 
@@ -643,6 +833,7 @@ impl Parser<'_> {
             return self.unsupported("variable numbers of arguments");
         }
         let (name, span) = self.expect_name()?;
+        self.use_name(&name);
         let default = if self.eat(Symbol::Assign) {
             Some(self.expression()?)
         } else {

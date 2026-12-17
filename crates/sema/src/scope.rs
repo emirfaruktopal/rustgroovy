@@ -1,11 +1,14 @@
+use std::collections::BTreeSet;
+
 use rustgroovy_runtime::Class;
+
+use crate::hir::Variable;
 
 /// A local variable while its scope is open.
 #[derive(Debug, Clone)]
 pub(crate) struct Local {
     name: String,
-    pub(crate) slot: usize,
-    pub(crate) class: Class,
+    pub(crate) variable: Variable,
     /// Whether it cannot be assigned again.
     pub(crate) is_final: bool,
 }
@@ -18,19 +21,44 @@ struct Breakable {
 }
 
 /// The local variables and loops around the code that is being resolved.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct Scope {
     locals: Vec<Local>,
     breakables: Vec<Breakable>,
     slots: usize,
+    /// The names that closures inside of this code use.
+    captured: BTreeSet<String>,
+    /// Whether later code can use the variables outside of inner scopes. They
+    /// can then be declared again, and all of them are shared, because later
+    /// closures may need them.
+    keeps_variables: bool,
+    /// The number of open inner scopes.
+    depth: usize,
 }
 
 /// Marks where an inner scope starts.
 pub(crate) struct Mark(usize);
 
 impl Scope {
-    pub(crate) fn new() -> Self {
-        Self::default()
+    pub(crate) fn new(captured: &BTreeSet<String>) -> Self {
+        Self {
+            captured: captured.clone(),
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn keep_variables(&mut self) {
+        self.keeps_variables = true;
+    }
+
+    /// Sets the names that closures in the next code use.
+    pub(crate) fn expect_captured(&mut self, captured: &BTreeSet<String>) {
+        self.captured.clone_from(captured);
+    }
+
+    /// The number of variables that are visible now.
+    pub(crate) fn len(&self) -> usize {
+        self.locals.len()
     }
 
     /// The number of variables that can be in use at the same time.
@@ -38,34 +66,58 @@ impl Scope {
         self.slots
     }
 
-    pub(crate) fn open(&self) -> Mark {
+    pub(crate) fn open(&mut self) -> Mark {
+        self.depth += 1;
         Mark(self.locals.len())
     }
 
     /// Forgets the variables of an inner scope, so that their slots are free.
     pub(crate) fn close(&mut self, mark: &Mark) {
         self.locals.truncate(mark.0);
+        self.depth -= 1;
     }
 
-    /// Adds a variable and returns its slot, or `None` if the name is in use.
-    /// Groovy does not allow that in an inner scope either.
-    pub(crate) fn declare(&mut self, name: &str, class: Class, is_final: bool) -> Option<usize> {
-        if self.find(name).is_some() {
+    /// Adds a variable, or returns `None` if the name is in use. Groovy does
+    /// not allow that in an inner scope either.
+    pub(crate) fn declare(&mut self, name: &str, class: Class, is_final: bool) -> Option<Variable> {
+        let stays = self.keeps_variables && self.depth == 0;
+        if !stays && self.find(name).is_some() {
             return None;
         }
+        let shared = stays || self.captured.contains(name);
+        Some(self.add(name, class, is_final, shared))
+    }
+
+    /// Adds a variable even if the name is in use, and hides the other one.
+    pub(crate) fn add(
+        &mut self,
+        name: &str,
+        class: Class,
+        is_final: bool,
+        shared: bool,
+    ) -> Variable {
         let slot = self.locals.len();
+        let variable = if shared {
+            Variable::Shared(slot, class)
+        } else {
+            Variable::Local(slot, class)
+        };
         self.locals.push(Local {
             name: name.to_owned(),
-            slot,
-            class,
+            variable,
             is_final,
         });
         self.slots = self.slots.max(self.locals.len());
-        Some(slot)
+        variable
+    }
+
+    /// Whether closures inside of this code use the name.
+    pub(crate) fn is_captured(&self, name: &str) -> bool {
+        self.captured.contains(name)
     }
 
     pub(crate) fn find(&self, name: &str) -> Option<&Local> {
-        self.locals.iter().find(|local| local.name == name)
+        self.locals.iter().rev().find(|local| local.name == name)
     }
 
     /// The name of the variable that has this slot now.

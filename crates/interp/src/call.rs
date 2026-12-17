@@ -1,0 +1,603 @@
+//! Calls of methods and closures.
+//!
+//! The arguments of a call are on top of the stack, from `start` on. A call
+//! leaves the stack in an unspecified state, so that the caller cuts it off.
+
+use rustgroovy_runtime::{
+    Choice, Class, ClosureKind, Fault, Heap, Host, Object, Result, Signature, Value, cast,
+    cast_argument, choose, has_method, map_get, map_put, missing_call, missing_function,
+    missing_method, script_accepts_call, to_text,
+};
+use rustgroovy_sema::hir::{self, Expr, ExprKind};
+use rustgroovy_stdlib::call_method;
+
+use crate::{Interpreter, LINE_END, at, default_value};
+
+/// A method or closure and the parameters that receive the arguments.
+type Target<'a> = (&'a hir::Function, &'a [usize]);
+
+impl<'a> Interpreter<'a> {
+    /// Calls something with these arguments and cleans up.
+    pub(crate) fn with_args<T>(
+        &mut self,
+        args: &[Value],
+        call: impl FnOnce(&mut Self, usize) -> Result<T>,
+    ) -> Result<T> {
+        let start = self.stack.len();
+        let kept = self.kept.len();
+        self.stack.extend_from_slice(args);
+        let result = call(self, start)?;
+        self.stack.truncate(start);
+        self.kept.truncate(kept);
+        Ok(result)
+    }
+
+    /// The arguments of a call, for functions that also need the interpreter.
+    pub(crate) fn args(&self, start: usize) -> Vec<Value> {
+        self.stack[start..].to_vec()
+    }
+
+    /// Calls `name(args)` in the code that runs.
+    pub(crate) fn call_name(
+        &mut self,
+        name: &str,
+        functions: &[usize],
+        arg_exprs: &[Expr],
+        start: usize,
+    ) -> Result<Value> {
+        let closure = self.closure;
+        let named;
+        let functions = if self.program.kept.is_some() {
+            named = self.functions_named(name);
+            &named
+        } else {
+            functions
+        };
+        let result = if self.has_plain_scope(closure) {
+            self.call_script(name, functions, arg_exprs, start)?
+        } else {
+            self.call_in_closure(closure, name, start)?
+        };
+        match result {
+            Some(value) => Ok(value),
+            None => Err(self.missing_name(closure, name, start)),
+        }
+    }
+
+    /// Calls a method of the script, or a closure in one of its variables.
+    /// Returns `None` if there is neither.
+    fn call_script(
+        &mut self,
+        name: &str,
+        functions: &[usize],
+        arg_exprs: &[Expr],
+        start: usize,
+    ) -> Result<Option<Value>> {
+        if !functions.is_empty()
+            && let Some((function, used)) = self.choose_function(functions, arg_exprs, start)?
+        {
+            let args = &self.stack[start..];
+            if script_accepts_call(&self.state.heap, name, args) {
+                let feature = format!("overloading the built-in method {name}()");
+                return Err(Fault::unsupported(feature));
+            }
+            return self.run(function, used, start, Value::Null).map(Some);
+        }
+        if let Some(result) = self.print_call(name, start)? {
+            return Ok(Some(result));
+        }
+        let global = self.state.names.iter().position(|global| global == name);
+        if let Some(value) = global.and_then(|index| self.state.globals[index])
+            && value.as_closure(&self.state.heap).is_some()
+            && !script_accepts_call(&self.state.heap, name, &self.stack[start..])
+        {
+            return self.call_closure(value, start, "doCall").map(Some);
+        }
+        Ok(None)
+    }
+
+    /// `print` and `println`, which every value has.
+    fn print_call(&mut self, name: &str, start: usize) -> Result<Option<Value>> {
+        let mut text = match (name, &self.stack[start..]) {
+            ("print" | "println", &[value]) => to_text(self, value)?.to_output(),
+            ("println", []) => String::new(),
+            _ => return Ok(None),
+        };
+        if name == "println" {
+            text.push_str(LINE_END);
+        }
+        self.print(&text);
+        Ok(Some(Value::Null))
+    }
+
+    /// Finds the method for a call without a receiver.
+    fn choose_function(
+        &mut self,
+        functions: &[usize],
+        arg_exprs: &[Expr],
+        start: usize,
+    ) -> Result<Option<Target<'a>>> {
+        let program = self.program;
+        let args = self.stack.len() - start;
+        // Most methods are not overloaded and accept anything.
+        if let [index] = functions
+            && let function = &program.functions[*index]
+            && let [used] = &function.overloads[..]
+            && used.len() == args
+            && function
+                .params
+                .iter()
+                .all(|param| param.class == Class::Object)
+        {
+            return Ok(Some((function, used)));
+        }
+        let overloads: Vec<Target<'a>> = functions
+            .iter()
+            .flat_map(|&index| {
+                let function = &program.functions[index];
+                function
+                    .overloads
+                    .iter()
+                    .map(move |used| (function, &used[..]))
+            })
+            .collect();
+        let params: Vec<_> = overloads.iter().map(param_classes).collect();
+        let params: Vec<&[Class]> = params.iter().map(|params| &params[..]).collect();
+        let is_spread = |arg: &Expr| matches!(arg.kind, ExprKind::Spread(_));
+        let arg_exprs = match arg_exprs.iter().any(is_spread) {
+            true => &[],
+            false => arg_exprs,
+        };
+        let mut classes = Vec::with_capacity(args);
+        for (index, arg) in self.stack[start..].iter().enumerate() {
+            let class = arg.class(&self.state.heap);
+            let Some(cast) = arg_exprs.get(index).and_then(cast_class) else {
+                classes.push(class);
+                continue;
+            };
+            // Groovy looks for a method for the class of the cast.
+            let accepts = |class| {
+                params
+                    .iter()
+                    .any(|params| params.get(index) == Some(&class))
+            };
+            let decides = if cast.is_primitive() {
+                accepts(cast) && accepts(cast.boxed())
+            } else {
+                cast.is_abstract() && params.len() > 1
+            };
+            if decides {
+                return self.refuse("a cast that chooses between several methods");
+            }
+            classes.push(class.or(Some(cast).filter(|cast| !cast.is_abstract())));
+        }
+        match choose(&params, &classes) {
+            Choice::Method(index) => Ok(Some(overloads[index])),
+            Choice::None => Ok(None),
+            Choice::Ambiguous => self.refuse("calls that several methods accept equally well"),
+        }
+    }
+
+    pub(crate) fn refuse<T>(&self, feature: &str) -> Result<T> {
+        Err(Fault::unsupported(feature))
+    }
+
+    /// Runs the code of a method or closure.
+    fn run(
+        &mut self,
+        function: &'a hir::Function,
+        used: &[usize],
+        start: usize,
+        closure: Value,
+    ) -> Result<Value> {
+        self.check_stack()?;
+        let args = self.stack.len() - start;
+        let caller = (self.base, self.closure);
+        // The variables that hold the closure can change while it runs.
+        self.stack.push(closure);
+        self.safepoint();
+        self.enter(function.body.slots);
+        self.closure = closure;
+        if let Some(code) = closure.as_closure(&self.state.heap)
+            && let ClosureKind::Code { captured, .. } = &code.kind
+        {
+            self.stack[self.base..][..captured.len()].copy_from_slice(captured);
+        }
+        for (index, param) in function.params.iter().enumerate() {
+            let value = match used.iter().position(|&used| used == index) {
+                Some(arg) if arg < args => {
+                    let value = self.stack[start + arg];
+                    cast_argument(self, value, param.class)?
+                }
+                // A missing argument is null.
+                Some(_) => cast_argument(self, Value::Null, param.class)?,
+                None => Value::Null,
+            };
+            self.declare(param.slot, param.shared, value);
+        }
+        for (index, param) in function.params.iter().enumerate() {
+            if !used.contains(&index)
+                && let Some(default) = &param.default
+            {
+                let value = self.eval(default)?;
+                let value = cast(self, value, param.class).map_err(at(default.span))?;
+                self.store(param.slot, param.shared, value);
+            }
+        }
+        let returned = self.body(&function.body.statements)?;
+        (self.base, self.closure) = caller;
+        Ok(match (function.returns, returned) {
+            (hir::Returns::Void, _) => Value::Null,
+            (hir::Returns::Value(Class::Object), Some((value, _))) => value,
+            (hir::Returns::Value(class), Some((value, span))) => {
+                cast(self, value, class).map_err(at(span))?
+            }
+            (hir::Returns::Value(class), None) => default_value(class),
+        })
+    }
+
+    /// Calls a closure. `name` is what the script calls, for the message.
+    pub(crate) fn call_closure(&mut self, value: Value, start: usize, name: &str) -> Result<Value> {
+        let Some(closure) = value.as_closure(&self.state.heap) else {
+            let args = self.args(start);
+            return Err(missing_method(self, value, name, &args));
+        };
+        if let ClosureKind::Code { index, .. } = closure.kind {
+            let function = &self.program.closures[index].function;
+            return self.call_code(value, function, start, name);
+        }
+        self.check_stack()?;
+        self.stack.push(value);
+        let args = self.stack[start..self.stack.len() - 1].to_vec();
+        match closure_kind(self, value) {
+            ClosureKind::Code { .. } => unreachable!("handled above"),
+            ClosureKind::Curried {
+                closure,
+                args: curried,
+                at,
+            } => {
+                let inner = closure.as_closure(&self.state.heap);
+                let count = curried.len() + args.len();
+                let index = match usize::try_from(at) {
+                    Ok(index) if args.len() < index => {
+                        return Err(Fault::illegal_argument(format!(
+                            "When currying expected at least {index} argument(s) to be supplied \
+                             before known curried arguments but found {}",
+                            args.len()
+                        )));
+                    }
+                    Ok(index) => index,
+                    Err(_) => inner
+                        .map_or(0, |inner| inner.max_params)
+                        .saturating_sub(at.unsigned_abs() as usize),
+                };
+                let index = index.min(count.saturating_sub(1)).min(args.len());
+                let mut all = args[..index].to_vec();
+                all.extend(curried);
+                all.extend(&args[index..]);
+                self.call(closure, &all)
+            }
+            ClosureKind::Composed(first, second) => {
+                let between = self.call(first, &args)?;
+                self.stack.push(between);
+                self.call(second, &[between])
+            }
+            ClosureKind::Memoized(closure, results) => {
+                let key = self.state.heap.list(args.clone());
+                self.stack.push(key);
+                if let Some(known) = map_get(self, results, key)? {
+                    return Ok(known);
+                }
+                let result = self.call(closure, &args)?;
+                self.stack.push(result);
+                map_put(self, results, key, result)?;
+                Ok(result)
+            }
+            ClosureKind::Trampoline(closure) => {
+                let mut result = self.call(closure, &args)?;
+                while let Some(next) = result.as_closure(&self.state.heap)
+                    && let ClosureKind::Trampoline(next) = next.kind
+                {
+                    result = self.call(next, &[])?;
+                }
+                Ok(result)
+            }
+            ClosureKind::Method(owner, method) => self.with_args(&args, |this, start| {
+                if let Value::Class(class) = owner
+                    && let [object, rest @ ..] = &args[..]
+                    && object.is(&this.state.heap, class)
+                    && has_method(&this.state.heap, *object, &method, rest)
+                {
+                    // A static method goes first.
+                    return match call_method(this, owner, &method, &args) {
+                        Err(fault) if !matches!(*fault, Fault::Located(_)) => {
+                            this.invoke(*object, &method, rest)
+                        }
+                        result => result,
+                    };
+                }
+                this.call_value(owner, &method, start)
+            }),
+        }
+    }
+
+    /// Runs the code of a closure.
+    fn call_code(
+        &mut self,
+        closure: Value,
+        function: &'a hir::Function,
+        start: usize,
+        name: &str,
+    ) -> Result<Value> {
+        let args = self.stack.len() - start;
+        let used = &function.overloads[0];
+        let mut params = function.params.iter();
+        if (args == used.len() || (args == 0 && used.len() == 1))
+            && params.all(|param| param.class == Class::Object)
+        {
+            // Null stands for a missing argument.
+            let used = match &function.overloads[..] {
+                [_, rest @ ..]
+                    if args == 0
+                        && function.params.first().is_some_and(|p| p.default.is_some()) =>
+                {
+                    rest.last().unwrap_or(used)
+                }
+                _ => used,
+            };
+            return self.run(function, used, start, closure);
+        }
+        if let Some(used) = self.choose_params(function, start)? {
+            return self.run(function, used, start, closure);
+        }
+        if let [list] = self.stack[start..]
+            && list.is(&self.state.heap, Class::List)
+        {
+            // The items of a single list can be the arguments.
+            let items = rustgroovy_runtime::items_of(self, list)?;
+            let start = self.stack.len();
+            self.stack.extend(items);
+            if let Some(used) = self.choose_params(function, start)? {
+                let mut given = used.iter().zip(&self.stack[start..]);
+                if !given.all(|(param, arg)| {
+                    fits_in_java(&self.state.heap, *arg, function.params[*param].class)
+                }) {
+                    return Err(Fault::illegal_argument("argument type mismatch"));
+                }
+                return self.run(function, used, start, closure);
+            }
+            self.stack.truncate(start);
+        }
+        if self.stack[start..] == [Value::Null] {
+            return Err(Fault::bare("java.lang.NullPointerException"));
+        }
+        let own: Vec<_> = signatures(function).collect();
+        let args = self.args(start);
+        Err(missing_call(self, closure, &own, name, &args))
+    }
+
+    fn choose_params(
+        &self,
+        function: &'a hir::Function,
+        start: usize,
+    ) -> Result<Option<&'a [usize]>> {
+        let overloads: Vec<Target<'a>> = function
+            .overloads
+            .iter()
+            .map(|used| (function, &used[..]))
+            .collect();
+        let params: Vec<_> = overloads.iter().map(param_classes).collect();
+        let params: Vec<&[Class]> = params.iter().map(|params| &params[..]).collect();
+        let args = self.stack[start..].iter();
+        let classes: Vec<_> = args.map(|arg| arg.class(&self.state.heap)).collect();
+        match choose(&params, &classes) {
+            Choice::Method(index) => Ok(Some(overloads[index].1)),
+            Choice::None => Ok(None),
+            Choice::Ambiguous => self.refuse("calls that several closures accept equally well"),
+        }
+    }
+
+    /// Calls `receiver.name(args)`.
+    pub(crate) fn call_value(
+        &mut self,
+        receiver: Value,
+        name: &str,
+        start: usize,
+    ) -> Result<Value> {
+        match self.state.heap.object(receiver) {
+            _ if receiver == Value::Script => {
+                if let ("is", &[other]) = (name, &self.stack[start..]) {
+                    return Ok(Value::Boolean(other == Value::Script));
+                }
+                let functions = self.functions_named(name);
+                return match self.call_script(name, &functions, &[], start)? {
+                    Some(value) => Ok(value),
+                    None => Err(self.missing_name(Value::Null, name, start)),
+                };
+            }
+            Some(Object::Closure(_)) if matches!(name, "call" | "doCall") => {
+                return self.call_closure(receiver, start, name);
+            }
+            Some(Object::Closure(_))
+                if !has_method(&self.state.heap, receiver, name, &self.stack[start..]) =>
+            {
+                return match self.call_in_closure(receiver, name, start)? {
+                    Some(value) => Ok(value),
+                    None => Err(self.missing_name(receiver, name, start)),
+                };
+            }
+            Some(Object::Map(_) | Object::MapWithDefault { .. }) => {
+                if let Some(closure) = self.closure_in_map(receiver, name, start)? {
+                    return self.call_closure(closure, start, "doCall");
+                }
+            }
+            _ => {}
+        }
+        let args = self.args(start);
+        call_method(self, receiver, name, &args)
+    }
+
+    /// The closure in a map that acts as a method.
+    fn closure_in_map(&mut self, map: Value, name: &str, start: usize) -> Result<Option<Value>> {
+        if has_method(&self.state.heap, map, name, &self.stack[start..]) {
+            return Ok(None);
+        }
+        let key = self.state.heap.string(name);
+        let value = map_get(self, map, key)?;
+        Ok(value.filter(|value| value.as_closure(&self.state.heap).is_some()))
+    }
+
+    fn functions_named(&self, name: &str) -> Vec<usize> {
+        let functions = self.program.functions.iter().enumerate();
+        let named = functions.filter(|(_, function)| function.name == name);
+        named.map(|(index, _)| index).collect()
+    }
+
+    /// Calls a method that a closure finds through its owner or delegate.
+    fn call_in_closure(
+        &mut self,
+        closure: Value,
+        name: &str,
+        start: usize,
+    ) -> Result<Option<Value>> {
+        if closure == Value::Null {
+            let functions = self.functions_named(name);
+            return self.call_script(name, &functions, &[], start);
+        }
+        self.check_stack()?;
+        let args = self.args(start);
+        let [first, second] = self.targets(closure);
+        let only_delegate = self.strategy(closure) == 3;
+        for target in [first, second] {
+            if target == Value::Null || target == closure {
+                continue;
+            }
+            let found = self.with_args(&args, |this, start| {
+                this.try_call(target, name, start, only_delegate)
+            })?;
+            if found.is_some() {
+                return Ok(found);
+            }
+        }
+        Ok(None)
+    }
+
+    /// Calls a method of an owner or delegate if it has one. Closures in a map
+    /// count unless it is the only place to look.
+    fn try_call(
+        &mut self,
+        target: Value,
+        name: &str,
+        start: usize,
+        only_delegate: bool,
+    ) -> Result<Option<Value>> {
+        if target == Value::Script {
+            let functions = self.functions_named(name);
+            if let Some(value) = self.call_script(name, &functions, &[], start)? {
+                return Ok(Some(value));
+            }
+            if script_accepts_call(&self.state.heap, name, &self.stack[start..]) {
+                return Err(Fault::unsupported(format!(
+                    "the method {name}() of scripts"
+                )));
+            }
+            return Ok(None);
+        }
+        if target.as_closure(&self.state.heap).is_some() {
+            return self.call_in_closure(target, name, start);
+        }
+        if let Some(value) = self.print_call(name, start)? {
+            return Ok(Some(value));
+        }
+        if has_method(&self.state.heap, target, name, &self.stack[start..]) {
+            return self.call_value(target, name, start).map(Some);
+        }
+        if !only_delegate
+            && target.is(&self.state.heap, Class::Map)
+            && let Some(closure) = self.closure_in_map(target, name, start)?
+        {
+            return self.call_closure(closure, start, "doCall").map(Some);
+        }
+        Ok(None)
+    }
+
+    /// The fault for a method that a closure, or the script for null, cannot
+    /// find.
+    fn missing_name(&mut self, closure: Value, name: &str, start: usize) -> Box<Fault> {
+        let args = self.args(start);
+        if let Some(code) = closure.as_closure(&self.state.heap) {
+            let only_delegate = code.strategy == 3;
+            let [first, second] = self.targets(closure);
+            let target = if first == Value::Null { second } else { first };
+            if target == Value::Script {
+                return self.missing_name(Value::Null, name, start);
+            }
+            if target == Value::Null
+                || target == closure
+                || (only_delegate && target.as_closure(&self.state.heap).is_none())
+            {
+                return missing_call(self, closure, &[], name, &args);
+            }
+            if target.as_closure(&self.state.heap).is_some() {
+                return self.missing_name(target, name, start);
+            }
+            return missing_method(self, target, name, &args);
+        }
+        let own: Vec<_> = self.program.functions.iter().flat_map(signatures).collect();
+        let class = self.options.class.clone();
+        missing_function(self, &class, &own, name, &args)
+    }
+}
+
+fn closure_kind(host: &dyn Host, value: Value) -> ClosureKind {
+    let closure = value.as_closure(host.heap());
+    closure.expect("a closure").kind.clone()
+}
+
+fn param_classes((function, used): &Target<'_>) -> Vec<Class> {
+    let params = used.iter().map(|&param| function.params[param].class);
+    params.collect()
+}
+
+/// The signatures of a method and of the variants with fewer parameters.
+fn signatures(function: &hir::Function) -> impl Iterator<Item = Signature<'_>> {
+    function.overloads.iter().map(|used| Signature {
+        name: &function.name,
+        params: used
+            .iter()
+            .map(|&param| function.params[param].class.name())
+            .collect(),
+    })
+}
+
+/// The class of an argument that is written as a cast.
+fn cast_class(arg: &Expr) -> Option<Class> {
+    match &arg.kind {
+        ExprKind::Cast(class, _) | ExprKind::As(class, _) => Some(*class),
+        _ => None,
+    }
+}
+
+/// Whether Java itself accepts the argument for a parameter of this class.
+/// Groovy does not convert the items of a list that stands for the arguments.
+fn fits_in_java(heap: &Heap, arg: Value, class: Class) -> bool {
+    use Class::{PrimitiveDouble, PrimitiveFloat, PrimitiveInt, PrimitiveLong, PrimitiveShort};
+    let Some(own) = arg.class(heap) else {
+        return true;
+    };
+    own.extends(class.boxed())
+        || match arg {
+            Value::Byte(_) => matches!(
+                class,
+                PrimitiveShort | PrimitiveInt | PrimitiveLong | PrimitiveFloat | PrimitiveDouble
+            ),
+            Value::Short(_) | Value::Character(_) => matches!(
+                class,
+                PrimitiveInt | PrimitiveLong | PrimitiveFloat | PrimitiveDouble
+            ),
+            Value::Integer(_) => matches!(class, PrimitiveLong | PrimitiveFloat | PrimitiveDouble),
+            Value::Long(_) => matches!(class, PrimitiveFloat | PrimitiveDouble),
+            Value::Float(_) => class == PrimitiveDouble,
+            _ => false,
+        }
+}

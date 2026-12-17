@@ -5,12 +5,12 @@
 
 use std::rc::Rc;
 
-use rustgroovy_ast::Literal;
+use rustgroovy_ast::{Access, Literal};
 use rustgroovy_diagnostics::Span;
 use rustgroovy_runtime::{Class, Operator, Text};
 
 /// A whole script.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Program {
     /// Literals that live on the heap. Each is created once.
     pub constants: Vec<Literal>,
@@ -18,12 +18,17 @@ pub struct Program {
     pub globals: Vec<String>,
     /// The methods of the script.
     pub functions: Vec<Function>,
+    /// The closures of the script.
+    pub closures: Vec<Closure>,
     /// The statements outside of methods.
     pub main: Body,
+    /// The number of local variables that stay when the statements are done, if
+    /// more code can follow. Methods are then looked up when they are called.
+    pub kept: Option<usize>,
 }
 
 /// Code with its own local variables.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Body {
     /// The number of local variables, parameters included.
     pub slots: usize,
@@ -36,7 +41,7 @@ pub struct Body {
 pub struct Function {
     /// The method's name.
     pub name: String,
-    /// The parameters. They are in the first local variables.
+    /// The parameters.
     pub params: Vec<Param>,
     /// The parameters that receive the arguments, for each number of arguments
     /// that the method accepts.
@@ -45,6 +50,18 @@ pub struct Function {
     pub returns: Returns,
     /// The code. A last expression is already a [`Stmt::Return`].
     pub body: Body,
+}
+
+/// The code of a closure.
+#[derive(Debug, Clone)]
+pub struct Closure {
+    /// What its class is called after the name of the script's class.
+    pub class: String,
+    /// The local variables of the code around it that it shares. They become
+    /// its first local variables.
+    pub captures: Vec<usize>,
+    /// The code. The parameters follow the shared variables.
+    pub function: Function,
 }
 
 /// What a method returns.
@@ -59,6 +76,10 @@ pub enum Returns {
 /// A parameter of a method.
 #[derive(Debug, Clone)]
 pub struct Param {
+    /// The local variable.
+    pub slot: usize,
+    /// Whether closures share the variable.
+    pub shared: bool,
     /// The type, `Object` if none is given.
     pub class: Class,
     /// The value when the argument is left out. It can use the parameters
@@ -71,6 +92,13 @@ pub struct Param {
 pub enum Stmt {
     /// An expression whose value is not used.
     Expr(Expr),
+    /// `def (a, b) = value` and `(a, b) = value`
+    AssignMany {
+        /// The variables and whether they are declared here.
+        variables: Vec<(Variable, bool)>,
+        /// The list with the values.
+        value: Expr,
+    },
     /// Several statements.
     Block(Vec<Stmt>),
     /// `if`
@@ -99,6 +127,8 @@ pub enum Stmt {
         slot: usize,
         /// The type of the variable.
         class: Class,
+        /// Whether closures share the variable, each round with a new one.
+        shared: bool,
         /// What to loop over.
         items: Items,
         /// The loop body.
@@ -172,8 +202,30 @@ pub struct Expr {
 pub enum Variable {
     /// A local variable. Assigned values are converted to the class.
     Local(usize, Class),
-    /// A variable that all methods share. It may not exist yet.
+    /// A local variable that closures share. The slot refers to it.
+    Shared(usize, Class),
+    /// A variable that all methods share, or in a closure whatever its owner
+    /// or delegate has with this name. It may not exist yet.
     Global(usize),
+}
+
+impl Variable {
+    /// The declared type of a local variable.
+    pub fn class(self) -> Option<Class> {
+        match self {
+            Self::Local(_, class) | Self::Shared(_, class) => Some(class),
+            Self::Global(_) => None,
+        }
+    }
+}
+
+/// A property or item that an operator changes.
+#[derive(Debug, Clone)]
+pub enum Place {
+    /// `object.name`
+    Property(Expr, String),
+    /// `object[index]`
+    Index(Expr, Expr),
 }
 
 /// The kinds of expressions.
@@ -219,14 +271,45 @@ pub enum ExprKind {
         /// Whether it is `++`.
         increment: bool,
     },
+    /// `place op= value`
+    UpdatePlace(Box<Place>, Operator, Box<Expr>),
+    /// `place++` and the like.
+    StepPlace {
+        /// What changes.
+        place: Box<Place>,
+        /// Whether the new value is the result.
+        prefix: bool,
+        /// Whether it is `++`.
+        increment: bool,
+    },
+    /// `[a, b]`
+    List(Vec<Expr>),
+    /// `[a: 1, *: b]`. An entry without a key is a map whose entries are added.
+    Map(Vec<(Option<Expr>, Expr)>),
+    /// `*value` in a list or in arguments.
+    Spread(Box<Expr>),
+    /// `from..to`
+    Range(Box<Range>),
+    /// A closure, as an index into [`Program::closures`].
+    Closure(usize),
+    /// `this`
+    This,
+    /// The closure whose code this is.
+    ThisClosure,
+    /// `object.&name`
+    MethodPointer(Box<Expr>, String),
+    /// `text =~ pattern`
+    Find(Box<Expr>, Box<Expr>),
+    /// `text ==~ pattern`
+    Match(Box<Expr>, Box<Expr>),
     /// `object.name`
     Property {
         /// The object.
         object: Box<Expr>,
         /// The property's name.
         name: String,
-        /// Whether a null object gives null.
-        safe: bool,
+        /// Which operator is used.
+        access: Access,
     },
     /// `object.name = value`
     SetProperty {
@@ -236,11 +319,29 @@ pub enum ExprKind {
         name: String,
         /// The new value.
         value: Box<Expr>,
+        /// Whether a null object is left alone.
+        safe: bool,
     },
     /// `object[index]`
-    Index(Box<Expr>, Box<Expr>),
-    /// `object[from..to]`
-    Slice(Box<Expr>, Box<Range>),
+    Index {
+        /// The object.
+        object: Box<Expr>,
+        /// The index.
+        index: Box<Expr>,
+        /// Whether a null object gives null.
+        safe: bool,
+    },
+    /// `object[index] = value`
+    SetIndex {
+        /// The object.
+        object: Box<Expr>,
+        /// The index.
+        index: Box<Expr>,
+        /// The new value.
+        value: Box<Expr>,
+        /// Whether a null object is left alone.
+        safe: bool,
+    },
     /// `name(args)`
     Call {
         /// The method's name.
@@ -258,8 +359,8 @@ pub enum ExprKind {
         name: String,
         /// The arguments.
         args: Vec<Expr>,
-        /// Whether a null object gives null.
-        safe: bool,
+        /// Which operator is used.
+        access: Access,
     },
     /// An operator that calls a method.
     Operate(Operator, Box<Expr>, Box<Expr>),

@@ -1,0 +1,245 @@
+//! Properties and variables, with the rules by which closures find them.
+
+use rustgroovy_runtime::{
+    Class, Closure, ClosureKind, Fault, Object, Result, Value, class_name, missing_property,
+    missing_variable, script_has_property,
+};
+use rustgroovy_sema::hir::Variable;
+use rustgroovy_stdlib::{closure_property, get_property, set_closure_property, set_property};
+
+use crate::Interpreter;
+
+impl Interpreter<'_> {
+    /// Sets a new local variable. Closures share it through an object.
+    pub(crate) fn declare(&mut self, slot: usize, shared: bool, value: Value) {
+        let value = match shared {
+            true => self.state.heap.allocate(Object::Variable(value)),
+            false => value,
+        };
+        self.stack[self.base + slot] = value;
+    }
+
+    /// Changes a local variable.
+    pub(crate) fn store(&mut self, slot: usize, shared: bool, value: Value) {
+        let place = &mut self.stack[self.base + slot];
+        if !shared {
+            *place = value;
+        } else if let Some(Object::Variable(old)) = self.state.heap.object_mut(*place) {
+            *old = value;
+        }
+    }
+
+    pub(crate) fn read(&mut self, variable: Variable) -> Result<Value> {
+        match variable {
+            Variable::Local(slot, _) => Ok(self.stack[self.base + slot]),
+            Variable::Shared(slot, _) => {
+                match self.state.heap.object(self.stack[self.base + slot]) {
+                    Some(Object::Variable(value)) => Ok(*value),
+                    _ => unreachable!("shared variables are objects"),
+                }
+            }
+            Variable::Global(index) => {
+                if self.has_plain_scope(self.closure) {
+                    if let Some(value) = self.state.globals[index] {
+                        return Ok(value);
+                    }
+                    let name = &self.program.globals[index];
+                    return Err(missing_variable(&self.options.class, name));
+                }
+                let program = self.program;
+                self.read_in_closure(self.closure, &program.globals[index])
+            }
+        }
+    }
+
+    pub(crate) fn write(&mut self, variable: Variable, value: Value) -> Result<()> {
+        match variable {
+            Variable::Local(slot, Class::Object) => self.stack[self.base + slot] = value,
+            Variable::Local(slot, class) | Variable::Shared(slot, class) => {
+                let shared = matches!(variable, Variable::Shared(..));
+                let value = rustgroovy_runtime::cast(self, value, class)?;
+                self.store(slot, shared, value);
+            }
+            Variable::Global(index) => {
+                if self.has_plain_scope(self.closure) {
+                    self.state.globals[index] = Some(value);
+                } else {
+                    let program = self.program;
+                    let name = &program.globals[index];
+                    self.write_in_closure(self.closure, name, value)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the code of a closure, or of a method for null, finds nothing
+    /// but the members of the script.
+    pub(crate) fn has_plain_scope(&self, mut closure: Value) -> bool {
+        while let Some(code) = closure.as_closure(&self.state.heap) {
+            // `Closure.TO_SELF` does not look at the owner.
+            if code.delegate != code.owner || code.strategy > 3 {
+                return false;
+            }
+            closure = code.owner;
+        }
+        matches!(closure, Value::Null | Value::Script)
+    }
+
+    /// Where a closure looks for names, in order.
+    pub(crate) fn targets(&self, closure: Value) -> [Value; 2] {
+        let Some(Closure {
+            owner,
+            delegate,
+            strategy,
+            ..
+        }) = closure.as_closure(&self.state.heap)
+        else {
+            return [Value::Null; 2];
+        };
+        let (owner, delegate) = (*owner, *delegate);
+        let targets = match strategy {
+            1 => [delegate, owner],
+            2 => [owner, Value::Null],
+            3 => [delegate, Value::Null],
+            4 => return [Value::Null; 2],
+            _ => [owner, delegate],
+        };
+        match targets {
+            [first, second] if first == second => [first, Value::Null],
+            targets => targets,
+        }
+    }
+
+    /// Reads a property of any value.
+    pub(crate) fn read_property(&mut self, receiver: Value, name: &str) -> Result<Value> {
+        if receiver == Value::Script {
+            return self.read_script_property(name);
+        }
+        if let Some(Closure { kind, .. }) = receiver.as_closure(&self.state.heap) {
+            let is_method = matches!(kind, ClosureKind::Method(..));
+            if let Some(value) = closure_property(self, receiver, name)? {
+                return Ok(value);
+            }
+            if is_method {
+                return self.refuse("looking for names in a method closure");
+            }
+            return self.read_in_closure(receiver, name);
+        }
+        get_property(self, receiver, name)
+    }
+
+    fn read_script_property(&mut self, name: &str) -> Result<Value> {
+        let index = self.state.names.iter().position(|global| global == name);
+        if let Some(value) = index.and_then(|index| self.state.globals[index]) {
+            return Ok(value);
+        }
+        self.check_script_property(name)?;
+        Err(missing_variable(&self.options.class, name))
+    }
+
+    /// Refuses properties that are not variables.
+    fn check_script_property(&self, name: &str) -> Result<()> {
+        let is_accessor = |method: &str| {
+            let prefixes = ["get", "set", "is"].into_iter();
+            let mut properties = prefixes.filter_map(|prefix| method.strip_prefix(prefix));
+            properties.any(|property| property.eq_ignore_ascii_case(name))
+        };
+        let mut functions = self.program.functions.iter();
+        if script_has_property(name) || functions.any(|function| is_accessor(&function.name)) {
+            return Err(Fault::unsupported(format!("`{name}`")));
+        }
+        Ok(())
+    }
+
+    /// Reads a name that a closure finds through its owner or delegate.
+    pub(crate) fn read_in_closure(&mut self, closure: Value, name: &str) -> Result<Value> {
+        let [first, second] = self.targets(closure);
+        let (first, second) = match (first, second) {
+            (Value::Null, second) if self.strategy(closure) == 1 => (second, Value::Null),
+            targets => targets,
+        };
+        if self.strategy(closure) == 4 {
+            let class = class_name(self, closure);
+            let mut fault = missing_property(Class::Closure, name);
+            if let Fault::Exception {
+                message: Some(message),
+                ..
+            } = &mut *fault
+            {
+                *message = message.replace(Class::Closure.name(), &class);
+            }
+            return Err(fault);
+        }
+        match self.read_property(first, name) {
+            Err(fault) if is_missing_property(&fault) && second != Value::Null => self
+                .read_property(second, name)
+                .map_err(|other| match is_missing_property(&other) {
+                    true => fault,
+                    false => other,
+                }),
+            result => result,
+        }
+    }
+
+    pub(crate) fn strategy(&self, closure: Value) -> i32 {
+        let closure = closure.as_closure(&self.state.heap);
+        closure.map_or(0, |closure| closure.strategy)
+    }
+
+    /// Writes a property of any value.
+    pub(crate) fn write_property(
+        &mut self,
+        receiver: Value,
+        name: &str,
+        value: Value,
+    ) -> Result<()> {
+        if receiver == Value::Script {
+            let index = self.state.names.iter().position(|global| global == name);
+            let index = match index {
+                Some(index) => index,
+                None => {
+                    self.check_script_property(name)?;
+                    self.state.names.push(name.to_owned());
+                    self.state.globals.push(None);
+                    self.state.names.len() - 1
+                }
+            };
+            self.state.globals[index] = Some(value);
+            return Ok(());
+        }
+        if receiver.as_closure(&self.state.heap).is_some() {
+            if set_closure_property(self, receiver, name, value)? {
+                return Ok(());
+            }
+            return self.write_in_closure(receiver, name, value);
+        }
+        set_property(self, receiver, name, value)
+    }
+
+    fn write_in_closure(&mut self, closure: Value, name: &str, value: Value) -> Result<()> {
+        if self.strategy(closure) == 4 {
+            return self.refuse("setting a variable that a closure does not find");
+        }
+        let [first, second] = self.targets(closure);
+        match self.write_property(first, name, value) {
+            Err(fault) if is_missing_property(&fault) && second != Value::Null => self
+                .write_property(second, name, value)
+                .map_err(|other| match is_missing_property(&other) {
+                    true => fault,
+                    false => other,
+                }),
+            result => result,
+        }
+    }
+}
+
+fn is_missing_property(fault: &Fault) -> bool {
+    matches!(
+        fault,
+        Fault::Exception {
+            class: "groovy.lang.MissingPropertyException",
+            ..
+        }
+    )
+}

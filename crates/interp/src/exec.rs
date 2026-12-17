@@ -1,9 +1,10 @@
 use rustgroovy_diagnostics::{Diagnostic, Span};
-use rustgroovy_runtime::{Class, Value, cast, is_case};
-use rustgroovy_sema::hir::{Case, Expr, Items, Stmt};
+use rustgroovy_runtime::{Class, Cursor, Object, RangeItems, Value, cast, is_case, to_text};
+use rustgroovy_sema::hir::{Case, Expr, Items, Stmt, Variable};
 
-use crate::range::RangeItems;
-use crate::{Interpreter, Result, at};
+use rustgroovy_stdlib::get_at;
+
+use crate::{Interpreter, Result, at, default_value};
 
 /// What to do after a statement.
 enum Flow {
@@ -33,8 +34,11 @@ impl Interpreter<'_> {
     }
 
     fn block(&mut self, statements: &[Stmt]) -> Result<Flow> {
+        let kept = self.kept.len();
         for statement in statements {
-            match self.statement(statement)? {
+            let flow = self.statement(statement)?;
+            self.kept.truncate(kept);
+            match flow {
                 Flow::Next => {}
                 flow => return Ok(flow),
             }
@@ -43,6 +47,7 @@ impl Interpreter<'_> {
     }
 
     fn statement(&mut self, statement: &Stmt) -> Result<Flow> {
+        let kept = self.kept.len();
         match statement {
             Stmt::Expr(expr) => {
                 self.eval(expr)?;
@@ -71,7 +76,7 @@ impl Interpreter<'_> {
                 {
                     break;
                 }
-                if let Round::Leave(flow) = self.round(body)? {
+                if let Round::Leave(flow) = self.round(body, kept)? {
                     return Ok(flow);
                 }
                 for expr in update {
@@ -86,9 +91,11 @@ impl Interpreter<'_> {
             Stmt::ForIn {
                 slot,
                 class,
+                shared,
                 items,
                 body,
-            } => return self.for_in(*slot, *class, items, body),
+            } => return self.for_in((*slot, *class, *shared), items, body),
+            Stmt::AssignMany { variables, value } => self.assign_many(variables, value)?,
             Stmt::Switch { subject, cases } => return self.switch(subject, cases),
             Stmt::Break(level) => return Ok(Flow::Break(*level)),
             Stmt::Continue(level) => return Ok(Flow::Continue(*level)),
@@ -106,8 +113,9 @@ impl Interpreter<'_> {
         Ok(Flow::Next)
     }
 
-    /// Runs the body of a loop once.
-    fn round(&mut self, body: &[Stmt]) -> Result<Round> {
+    /// Runs the body of a loop once, after forgetting all but `kept` values.
+    fn round(&mut self, body: &[Stmt], kept: usize) -> Result<Round> {
+        self.kept.truncate(kept);
         self.safepoint();
         Ok(match self.block(body)? {
             Flow::Next | Flow::Continue(0) => Round::Next,
@@ -118,43 +126,41 @@ impl Interpreter<'_> {
         })
     }
 
-    fn for_in(&mut self, slot: usize, class: Class, items: &Items, body: &[Stmt]) -> Result<Flow> {
-        let (expr, range) = match items {
-            Items::Value(expr) => (expr, None),
-            Items::Range(range) => (&range.from, Some(range)),
-        };
+    fn for_in(
+        &mut self,
+        (slot, class, shared): (usize, Class, bool),
+        items: &Items,
+        body: &[Stmt],
+    ) -> Result<Flow> {
         let top = self.stack.len();
-        let mut items = match range {
-            Some(range) => {
+        let kept = self.kept.len();
+        let (mut items, span) = match items {
+            Items::Range(range) => {
                 let span = range.from.span.to(range.to.span);
                 let (from, to) = self.bounds(range)?;
                 // The range keeps its bounds.
                 self.stack.extend([from, to]);
                 let exclude = (range.exclude_from, range.exclude_to);
-                Iter::Range(RangeItems::new(&mut self.heap, from, to, exclude).map_err(at(span))?)
+                let items = RangeItems::new(self, from, to, exclude).map_err(at(span))?;
+                (Iter::Range(items), span)
             }
-            None => {
+            Items::Value(expr) => {
                 let value = self.eval(expr)?;
-                if value == Value::Null {
-                    Iter::Once(None)
-                } else if value.is_text(&self.heap) {
-                    Iter::Text(value.to_text(&self.heap), 0)
+                self.stack.push(value);
+                let cursor = if let Some(Object::GString(_)) = self.state.heap.object(value) {
+                    Cursor::of_text(to_text(self, value).map_err(at(expr.span))?)
                 } else {
-                    Iter::Once(Some(value))
-                }
+                    Cursor::new(self, value).map_err(at(expr.span))?
+                };
+                (Iter::Value(cursor), expr.span)
             }
         };
         let flow = loop {
             let item = match &mut items {
-                Iter::Once(item) => item.take(),
-                Iter::Text(text, at) if *at < text.len() => {
-                    *at += 1;
-                    Some(self.heap.string(text.slice(*at - 1, *at)))
-                }
-                Iter::Text(..) => None,
-                Iter::Range(range) => range.next(&mut self.heap).map_err(at(expr.span))?,
+                Iter::Value(cursor) => cursor.next(self),
+                Iter::Range(range) => range.next(self),
             };
-            let Some(item) = item else {
+            let Some(item) = item.map_err(at(span))? else {
                 break Flow::Next;
             };
             if let Iter::Range(_) = items {
@@ -162,14 +168,59 @@ impl Interpreter<'_> {
                 self.stack.truncate(top + 2);
                 self.stack.push(item);
             }
-            let item = cast(&mut self.heap, item, class).map_err(at(expr.span))?;
-            self.stack[self.base + slot] = item;
-            if let Round::Leave(flow) = self.round(body)? {
+            let item = cast(self, item, class).map_err(at(span))?;
+            self.declare(slot, shared, item);
+            if let Round::Leave(flow) = self.round(body, kept)? {
                 break flow;
             }
         };
         self.stack.truncate(top);
         Ok(flow)
+    }
+
+    /// `(a, b) = value`
+    fn assign_many(&mut self, variables: &[(Variable, bool)], expr: &Expr) -> Result<()> {
+        let top = self.stack.len();
+        let value = self.eval(expr)?;
+        self.stack.push(value);
+        if value.is(&self.state.heap, Class::Map) || value.is(&self.state.heap, Class::Set) {
+            let feature = "multiple assignment from this value";
+            return Err(Box::new(Diagnostic::unsupported(feature, expr.span)));
+        }
+        for (index, (variable, declare)) in variables.iter().enumerate() {
+            let index = Value::Integer(index as i32);
+            let item = get_at(self, value, index).map_err(at(expr.span))?;
+            if *declare {
+                self.declare_variable(*variable, Some(item))
+            } else {
+                self.write(*variable, item)
+            }
+            .map_err(at(expr.span))?;
+        }
+        self.stack.truncate(top);
+        Ok(())
+    }
+
+    /// Gives a new variable its first value.
+    pub(crate) fn declare_variable(
+        &mut self,
+        variable: Variable,
+        value: Option<Value>,
+    ) -> rustgroovy_runtime::Result<()> {
+        let (slot, class, shared) = match variable {
+            Variable::Local(slot, class) => (slot, class, false),
+            Variable::Shared(slot, class) => (slot, class, true),
+            Variable::Global(index) => {
+                self.state.globals[index] = Some(value.unwrap_or(Value::Null));
+                return Ok(());
+            }
+        };
+        let value = match value {
+            Some(value) => cast(self, value, class)?,
+            None => default_value(class),
+        };
+        self.declare(slot, shared, value);
+        Ok(())
     }
 
     fn switch(&mut self, subject: &Expr, cases: &[Case]) -> Result<Flow> {
@@ -179,8 +230,9 @@ impl Interpreter<'_> {
         let mut start = None;
         for (index, case) in cases.iter().enumerate() {
             if let Some(value) = &case.value {
+                let case_span = value.span;
                 let value = self.eval(value)?;
-                if is_case(&self.heap, value, subject) {
+                if is_case(self, value, subject).map_err(at(case_span))? {
                     start = Some(index);
                     break;
                 }
@@ -206,7 +258,6 @@ impl Interpreter<'_> {
 
 /// The items that a `for` loop goes through.
 enum Iter {
-    Once(Option<Value>),
-    Text(rustgroovy_runtime::Text, usize),
+    Value(Cursor),
     Range(RangeItems),
 }

@@ -121,16 +121,15 @@ fn distance(param: Class, arg: Option<Class>) -> u64 {
     if arg == Some(param) {
         return 0;
     }
-    let is_interface = matches!(param, Class::CharSequence | Class::Comparable);
     let Some(arg) = arg else {
         return match param {
-            _ if is_interface => 2,
+            _ if param.is_interface() => 2,
             Class::Object => 1,
             _ => (2 * superclasses(param)) << OBJECT_SHIFT,
         };
     };
-    if is_interface {
-        return if arg == Class::GStringImpl { 2 } else { 1 };
+    if param.is_interface() {
+        return interface_distance(arg, param);
     }
     if let Some((_, row)) = DISTANCES.iter().find(|(class, _)| *class == arg)
         && let Some(column) = CLASSES.iter().position(|class| *class == param)
@@ -139,9 +138,42 @@ fn distance(param: Class, arg: Option<Class>) -> u64 {
     }
     let steps = match (arg, param) {
         (Class::GStringImpl, Class::String) => 3 + 2,
+        (Class::ObjectArray | Class::StringArray, Class::Object) => 3 + 4,
         _ => 3 * (superclasses(arg) - superclasses(param)),
     };
     (CLASSES.len() as u64 + 1 + steps) << OBJECT_SHIFT
+}
+
+/// The length of the longest way from a class to an interface that it implements.
+fn interface_distance(class: Class, interface: Class) -> u64 {
+    use Class::{
+        ArrayList, CharSequence, Collection, EmptyRange, EntrySet, GStringImpl, HashMap, HashSet,
+        IntRange, Iterable, KeySet, LinkedHashMap, LinkedHashSet, List, Map, MapEntry, NumberRange,
+        ObjectRange, Range, Set, StringBuffer, StringBuilder, TreeMap, Values,
+    };
+    match (class, interface) {
+        (ArrayList | IntRange | NumberRange | ObjectRange | EmptyRange, _) => match interface {
+            Iterable => 5,
+            Collection => 4,
+            List => 2,
+            _ => 1,
+        },
+        (LinkedHashSet, Iterable) => 5,
+        (LinkedHashSet, Collection) => 4,
+        (LinkedHashSet, Set) => 3,
+        (HashSet | KeySet | EntrySet, Iterable) => 4,
+        (HashSet | KeySet | EntrySet, Collection) => 3,
+        (HashSet | KeySet | EntrySet, Set) => 2,
+        (Values, Iterable) => 3,
+        (Values, _) => 2,
+        (LinkedHashMap, Map) => 3,
+        (HashMap, Map) => 2,
+        (TreeMap, Map) => 4,
+        (MapEntry, _) | (GStringImpl, _) => 2,
+        (StringBuffer | StringBuilder, CharSequence) => 2,
+        (_, Range) => 1,
+        _ => 1,
+    }
 }
 
 /// How many classes are above this one.
@@ -149,8 +181,12 @@ fn superclasses(class: Class) -> u64 {
     match class.boxed() {
         Class::Object => 0,
         // Between these and Object is `GroovyObjectSupport`.
-        Class::GStringImpl => 3,
-        Class::GString => 2,
+        Class::GStringImpl | Class::ArrayList | Class::LinkedHashMap => 3,
+        Class::HashSet | Class::KeySet | Class::EntrySet => 3,
+        Class::IntRange | Class::NumberRange | Class::ObjectRange | Class::EmptyRange => 3,
+        Class::LinkedHashSet => 4,
+        Class::GString | Class::HashMap | Class::TreeMap | Class::Values | Class::MapEntry => 2,
+        Class::StringBuffer | Class::StringBuilder | Class::Closure => 2,
         class if class.is_number() && class != Class::Number => 2,
         _ => 1,
     }

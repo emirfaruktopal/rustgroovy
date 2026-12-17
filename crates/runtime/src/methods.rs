@@ -9,7 +9,8 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use crate::{Class, Fault, Heap, TextBuilder, Value};
+use crate::format::write_limited;
+use crate::{Class, Fault, Heap, Host, Result, TextBuilder, Value, class_name, items_of};
 
 /// The name and parameter types of a method.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,6 +28,14 @@ struct Members {
     own: Vec<Signature<'static>>,
     /// Methods that Groovy adds.
     added: Vec<Signature<'static>>,
+    /// Methods that can be called but that Groovy never suggests.
+    hidden: Vec<Signature<'static>>,
+}
+
+impl Members {
+    fn all<'a>(&'a self) -> impl Iterator<Item = &'a Signature<'a>> {
+        self.own.iter().chain(&self.added).chain(&self.hidden)
+    }
 }
 
 static MEMBERS: LazyLock<HashMap<&'static str, Members>> =
@@ -35,25 +44,25 @@ static MEMBERS: LazyLock<HashMap<&'static str, Members>> =
 fn read(text: &'static str) -> HashMap<&'static str, Members> {
     let mut classes: HashMap<&str, Members> = HashMap::new();
     let mut class = "";
-    let mut added = false;
+    let mut part = "";
     for line in text.lines() {
         if let Some(name) = line.strip_prefix("# ") {
             class = name;
-            added = false;
+            part = "";
             continue;
         }
         let members = classes.entry(class).or_default();
         if let Some(names) = line.strip_prefix("@ ") {
             members.properties = names.split(' ').collect();
-        } else if line == "-" {
-            added = true;
+        } else if matches!(line, "-" | "+") {
+            part = line;
         } else if let Some((name, params)) = line.split_once('(') {
             let params = params.trim_end_matches(')').split(',');
             let params = params.filter(|param| !param.is_empty()).collect();
-            let list = if added {
-                &mut members.added
-            } else {
-                &mut members.own
+            let list = match part {
+                "-" => &mut members.added,
+                "+" => &mut members.hidden,
+                _ => &mut members.own,
             };
             list.push(Signature { name, params });
         }
@@ -67,7 +76,18 @@ const SCRIPT: &str = "groovy.lang.Script";
 pub fn has_property(class: Class, name: &str) -> bool {
     MEMBERS
         .get(class.name())
-        .is_none_or(|members| members.properties.contains(&name))
+        .is_none_or(|members| members.properties.contains(&name) || has_getter(members, name))
+}
+
+/// Whether a method that Groovy adds makes a property, such as `getChars()`.
+fn has_getter(members: &Members, name: &str) -> bool {
+    members.added.iter().any(|method| {
+        let getter = method.name.strip_prefix("get");
+        let mut letters = getter.unwrap_or("").chars();
+        let first = letters.next().map(|letter| letter.to_ascii_lowercase());
+        let property = first.into_iter().chain(letters);
+        method.params.is_empty() && first.is_some() && property.eq(name.chars())
+    })
 }
 
 /// Whether Groovy has a property with this name on every script.
@@ -78,13 +98,19 @@ pub fn script_has_property(name: &str) -> bool {
 /// Whether Groovy has a method with this name on every script.
 pub fn script_has_method(name: &str) -> bool {
     let script = &MEMBERS[SCRIPT];
-    let mut methods = script.own.iter().chain(&script.added);
+    let mut methods = script.all();
     methods.any(|method| method.name == name)
 }
 
 /// The fault for calling a method that is not implemented: an exception if
 /// Groovy does not have it either.
-pub fn missing_method(heap: &Heap, receiver: Value, name: &str, args: &[Value]) -> Box<Fault> {
+pub fn missing_method(
+    host: &mut dyn Host,
+    receiver: Value,
+    name: &str,
+    args: &[Value],
+) -> Box<Fault> {
+    let heap = host.heap();
     let Some(class) = receiver.class(heap) else {
         // Null has the methods that Groovy adds to everything.
         let classes = classes(heap, args);
@@ -110,7 +136,29 @@ pub fn missing_method(heap: &Heap, receiver: Value, name: &str, args: &[Value]) 
     if !MEMBERS.contains_key(class.name()) || accepts_call(class.name(), &[], heap, name, args) {
         return not_implemented(class, name);
     }
-    no_such_method(heap, class.name(), class.name(), &[], name, args)
+    // Groovy also tries the items of a list as the arguments.
+    if let [list] = args
+        && list.is(heap, Class::List)
+    {
+        let items = match items_of(host, *list) {
+            Ok(items) => items,
+            Err(fault) => return fault,
+        };
+        // Operators of numbers do something with any number of items.
+        let bits = matches!(
+            name,
+            "and" | "or" | "xor" | "leftShift" | "rightShift" | "rightShiftUnsigned"
+        );
+        let bits = bits && items.len() > 1 && receiver.is(host.heap(), Class::Number);
+        if bits || accepts_call(class.name(), &[], host.heap(), name, &items) {
+            return Fault::unsupported("a list as the arguments of a method");
+        }
+    }
+    let shown = match class {
+        Class::String => class.name().to_owned(),
+        _ => class_name(host, receiver),
+    };
+    no_such_method(host, &shown, class.name(), &[], name, args)
 }
 
 fn not_implemented(class: Class, name: &str) -> Box<Fault> {
@@ -120,38 +168,83 @@ fn not_implemented(class: Class, name: &str) -> Box<Fault> {
 /// The same as [`missing_method`] for a call without a receiver. `own` lists
 /// the methods that the script declares.
 pub fn missing_function(
-    heap: &Heap,
+    host: &mut dyn Host,
     script: &str,
     own: &[Signature<'_>],
     name: &str,
     args: &[Value],
 ) -> Box<Fault> {
-    if accepts_call(SCRIPT, &[], heap, name, args) {
+    if accepts_call(SCRIPT, &[], host.heap(), name, args) {
         return Fault::unsupported(format!("the method {name}() of scripts"));
     }
-    no_such_method(heap, script, SCRIPT, own, name, args)
+    no_such_method(host, script, SCRIPT, own, name, args)
 }
 
 fn no_such_method(
-    heap: &Heap,
+    host: &mut dyn Host,
     shown_class: &str,
     class: &'static str,
     own: &[Signature<'_>],
     name: &str,
     args: &[Value],
 ) -> Box<Fault> {
+    let values = match value_list(host, args) {
+        Ok(values) => values,
+        Err(fault) => return fault,
+    };
+    // Every closure has a class of its own, which no method expects.
+    let classes: Vec<_> = args.iter().map(|arg| class_name(host, *arg)).collect();
     let message = format!(
         "No signature of method: {name} for class: {shown_class} is applicable for argument \
          types: ({}) values: {}{}",
-        type_list(heap, args),
-        value_list(heap, args),
-        suggestions(class, own, name, &classes(heap, args)),
+        type_list(host, args),
+        values,
+        suggestions(class, own, name, &classes),
     );
     Fault::exception("groovy.lang.MissingMethodException", message)
 }
 
 fn classes(heap: &Heap, args: &[Value]) -> Vec<Option<Class>> {
     args.iter().map(|arg| arg.class(heap)).collect()
+}
+
+/// Whether Groovy has a method for a call on a value.
+pub fn has_method(heap: &Heap, receiver: Value, name: &str, args: &[Value]) -> bool {
+    receiver.class(heap).is_some_and(|class| {
+        !MEMBERS.contains_key(class.name()) || accepts_call(class.name(), &[], heap, name, args)
+    })
+}
+
+/// The most parameters that a method with this name has, for `value.&name`.
+pub fn method_params(heap: &Heap, receiver: Value, name: &str) -> usize {
+    // shortcut: counts static methods as methods of an object, which matters
+    // once a library method asks such a closure for its number of parameters.
+    let (class, more) = match receiver {
+        Value::Class(class) => (Some(class), 1),
+        _ => (receiver.class(heap), 0),
+    };
+    let Some(members) = class.and_then(|class| MEMBERS.get(class.name())) else {
+        return 0;
+    };
+    let methods = members.all();
+    let counts = methods.filter(|method| method.name == name);
+    counts
+        .map(|method| method.params.len() + more)
+        .max()
+        .unwrap_or(0)
+}
+
+/// The same as [`missing_method`] for calling a closure whose parameter types
+/// do not fit.
+pub fn missing_call(
+    host: &mut dyn Host,
+    closure: Value,
+    own: &[Signature<'_>],
+    name: &str,
+    args: &[Value],
+) -> Box<Fault> {
+    let shown = class_name(host, closure);
+    no_such_method(host, &shown, Class::Closure.name(), own, name, args)
 }
 
 /// Whether a script's built-in methods accept a call.
@@ -169,25 +262,24 @@ fn accepts_call(
 ) -> bool {
     let args = classes(heap, args);
     let members = &MEMBERS[class];
-    let mut methods = members.own.iter().chain(&members.added).chain(own);
+    let mut methods = members.all().chain(own);
     methods.any(|method| method.name == name && accepts(&method.params, &args))
 }
 
 fn accepts(params: &[&str], args: &[Option<Class>]) -> bool {
+    if let ([], [_, last]) = (args, params)
+        && last.starts_with('[')
+    {
+        // Groovy fails in other ways when only the array is left.
+        return true;
+    }
     if args.is_empty() && params.len() == 1 {
         // Groovy passes null for a single parameter.
-        return Class::find(params[0]).is_none_or(|class| !class.is_primitive());
+        return class_of(params[0]).is_none_or(|class| !class.is_primitive());
     }
-    let matches = |param: &str, arg: &Option<Class>| match Class::find(param) {
+    let matches = |param: &str, arg: &Option<Class>| match class_of(param) {
         Some(param) => is_assignable(param, *arg),
-        // No value that exists here has any other class.
-        None => {
-            arg.is_none()
-                || matches!(
-                    param,
-                    "java.io.Serializable" | "java.lang.constant.Constable"
-                )
-        }
+        None => arg.is_none() || !is_unrelated(param),
     };
     let Some((last, fixed)) = params.split_last() else {
         return args.is_empty();
@@ -199,7 +291,48 @@ fn accepts(params: &[&str], args: &[Option<Class>]) -> bool {
         return fixed.iter().zip(args).all(|(p, a)| matches(p, a))
             && rest.iter().all(|arg| matches(element, arg));
     }
+    if let Some(element) = last.strip_prefix('[')
+        && element.len() == 1
+        && args.len() > fixed.len()
+    {
+        // An array of numbers also takes single ones.
+        let (args, rest) = args.split_at(fixed.len());
+        return fixed.iter().zip(args).all(|(p, a)| matches(p, a))
+            && rest.iter().flatten().all(|arg| arg.is_number());
+    }
     params.len() == args.len() && params.iter().zip(args).all(|(p, a)| matches(p, a))
+}
+
+/// The class behind the name of a parameter type.
+fn class_of(param: &str) -> Option<Class> {
+    Class::named(param).or_else(|| Class::find(param).filter(|class| class.is_primitive()))
+}
+
+/// Whether no value that exists here can be an argument of this type. Closures
+/// also count as any interface with a single method.
+fn is_unrelated(param: &str) -> bool {
+    const UNRELATED: &[&str] = &[
+        "java.io.File",
+        "java.io.InputStream",
+        "java.io.OutputStream",
+        "java.io.Reader",
+        "java.io.Writer",
+        "java.math.MathContext",
+        "java.math.RoundingMode",
+        "java.net.URL",
+        "java.nio.charset.Charset",
+        "java.nio.file.Path",
+        "java.util.Calendar",
+        "java.util.Date",
+        "java.util.Locale",
+        "java.util.Random",
+        "java.lang.reflect.Method",
+        "java.lang.StackTraceElement",
+        "groovy.lang.MetaClass",
+        "groovy.lang.MetaMethod",
+        "groovy.lang.Binding",
+    ];
+    UNRELATED.contains(&param) || (param.starts_with('[') && param.len() == 2)
 }
 
 /// Whether a method with a parameter of type `param` accepts an argument.
@@ -228,15 +361,17 @@ pub fn is_assignable(param: Class, arg: Option<Class>) -> bool {
 
 const MAX_SHOWN: usize = 80;
 
-fn type_list(heap: &Heap, args: &[Value]) -> String {
+pub(crate) fn type_list(host: &dyn Host, args: &[Value]) -> String {
     let mut plain = String::new();
     let mut short = String::new();
-    for (index, class) in classes(heap, args).into_iter().enumerate() {
-        // GStringImpl is the only class that scripts must import.
-        let name = match class {
-            None => "null",
-            Some(Class::GStringImpl) => Class::GStringImpl.name(),
-            Some(class) => class.simple_name(),
+    for (index, arg) in args.iter().enumerate() {
+        // GStringImpl and arrays are shown in full.
+        let full = class_name(host, *arg);
+        let name = match arg.class(host.heap()) {
+            Some(Class::GStringImpl | Class::ObjectArray | Class::StringArray) | None => &full,
+            // The simple name of a nested class has no outer class.
+            Some(Class::MapEntry) => "Entry",
+            Some(_) => &full[full.rfind('.').map_or(0, |dot| dot + 1)..],
         };
         let separator = if index > 0 { ", " } else { "" };
         if plain.len() < MAX_SHOWN {
@@ -265,7 +400,7 @@ fn type_list(heap: &Heap, args: &[Value]) -> String {
     }
 }
 
-fn value_list(heap: &Heap, args: &[Value]) -> String {
+fn value_list(host: &mut dyn Host, args: &[Value]) -> Result<String> {
     let mut out = TextBuilder::new();
     out.push_str("[");
     for (index, arg) in args.iter().enumerate() {
@@ -276,10 +411,11 @@ fn value_list(heap: &Heap, args: &[Value]) -> String {
             out.push_str("...");
             break;
         }
-        arg.write_to(heap, &mut out);
+        let limit = MAX_SHOWN.saturating_sub(out.len());
+        write_limited(host, *arg, &mut out, limit)?;
     }
     out.push_str("]");
-    out.finish().to_output()
+    Ok(out.finish().to_output())
 }
 
 /// The exception for a property that a value of this class does not have.
@@ -317,20 +453,12 @@ const MAX_PROPERTY_SCORE: u32 = 30;
 const MAX_SUGGESTIONS: usize = 6;
 const MAX_SCORE: u32 = 50;
 
-fn suggestions(
-    class: &'static str,
-    own: &[Signature<'_>],
-    name: &str,
-    args: &[Option<Class>],
-) -> String {
+fn suggestions(class: &'static str, own: &[Signature<'_>], name: &str, args: &[String]) -> String {
     let members = &MEMBERS[class];
     let mut own: Vec<_> = own.iter().collect();
     own.sort_by_key(|method| method.name);
     let methods = members.own.iter().chain(own).chain(&members.added);
-    let args: Vec<_> = args
-        .iter()
-        .map(|arg| arg.map_or("null", Class::name))
-        .collect();
+    let args: Vec<_> = args.iter().map(String::as_str).collect();
     let mut ranked: Vec<_> = methods
         .map(|method| {
             let params: Vec<_> = method
@@ -356,7 +484,7 @@ fn suggestions(
 }
 
 fn boxed_name(param: &str) -> &str {
-    match Class::find(param) {
+    match class_of(param) {
         Some(class) if class.is_primitive() => class.boxed().name(),
         _ => param,
     }
@@ -438,27 +566,29 @@ fn edit_distance<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::host::Plain;
 
     fn message(fault: &Fault) -> String {
         match fault {
             Fault::Exception { message, .. } => message.clone().expect("a message"),
             Fault::Unsupported(feature) => format!("unsupported: {feature}"),
+            Fault::Located(diagnostic) => format!("{diagnostic:?}"),
         }
     }
 
     #[test]
     fn suggests_the_same_methods_as_groovy() {
-        let mut heap = Heap::new();
-        let x = heap.string("x");
+        let host: &mut dyn Host = &mut Plain::default();
+        let x = host.string("x");
         assert_eq!(
-            message(&missing_method(&heap, x, "lenght", &[])),
+            message(&missing_method(host, x, "lenght", &[])),
             "No signature of method: lenght for class: java.lang.String is applicable for \
              argument types: () values: []\nPossible solutions: length(), next(), next(int), \
              lines(), concat(java.lang.String), repeat(int)"
         );
         let args = [Value::Integer(1)];
         assert_eq!(
-            message(&missing_method(&heap, x, "toUpperCase", &args)),
+            message(&missing_method(host, x, "toUpperCase", &args)),
             "No signature of method: toUpperCase for class: java.lang.String is applicable for \
              argument types: (Integer) values: [1]\nPossible solutions: toUpperCase(), \
              toUpperCase(java.util.Locale), toLowerCase(), toLowerCase(java.util.Locale)"
@@ -471,7 +601,7 @@ mod tests {
         ]
         .map(|(name, params)| Signature { name, params });
         assert_eq!(
-            message(&missing_function(&heap, "Script1", &own, "fop", &args)),
+            message(&missing_function(host, "Script1", &own, "fop", &args)),
             "No signature of method: fop for class: Script1 is applicable for argument types: \
              (Integer) values: [1]\nPossible solutions: f(int), \
              fo(java.lang.String, int), foo(java.lang.Object), fooo(java.lang.Integer), tap(groovy.lang.Closure), run()"
@@ -480,16 +610,16 @@ mod tests {
 
     #[test]
     fn shortens_long_argument_lists() {
-        let mut heap = Heap::new();
-        let long = heap.string("a".repeat(100));
+        let host: &mut dyn Host = &mut Plain::default();
+        let long = host.string("a".repeat(100));
         let args = [long, Value::Integer(2)];
-        assert!(message(&missing_method(&heap, Value::Integer(5), "foo", &args)).contains(
+        assert!(message(&missing_method(host, Value::Integer(5), "foo", &args)).contains(
             "types: (String, Integer) values: [aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\
              aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, ...]"
         ));
         let args = [Value::Integer(1); 20];
         assert!(
-            message(&missing_method(&heap, Value::Integer(5), "foo", &args)).contains(
+            message(&missing_method(host, Value::Integer(5), "foo", &args)).contains(
                 "(Integer, Integer, Integer, Integer, Integer, Integer, Integer, Integer, \
                  Integer, Integer...)"
             )
@@ -498,9 +628,9 @@ mod tests {
 
     #[test]
     fn methods_that_groovy_has_are_unsupported() {
-        let mut heap = Heap::new();
-        let x = heap.string("x");
-        let fault = missing_method(&heap, x, "toUpperCase", &[]);
+        let host: &mut dyn Host = &mut Plain::default();
+        let x = host.string("x");
+        let fault = missing_method(host, x, "toUpperCase", &[]);
         assert_eq!(
             message(&fault),
             "unsupported: the method String.toUpperCase()"

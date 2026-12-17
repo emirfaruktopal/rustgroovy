@@ -1,15 +1,17 @@
-use rustgroovy_ast::{self as ast, BinaryOp, Literal, UnaryOp};
+use rustgroovy_ast::{self as ast, Access, BinaryOp, Literal, UnaryOp};
 use rustgroovy_diagnostics::{Diagnostic, Span};
 use rustgroovy_runtime::{Class, Operator, Text, script_has_property};
 
 use crate::hir::{self, Comparison, Expr, ExprKind, Variable};
-use crate::{Resolver, Result};
+use crate::{Parent, Resolver, Result};
 
 impl Resolver<'_> {
     /// Checks for null where a conversion to a primitive type unboxes its value.
     pub(crate) fn converted(&self, value: Expr, to: Class) -> Expr {
         let name = match &value.kind {
-            ExprKind::Read(Variable::Local(slot, _)) => self.scope.name(*slot),
+            ExprKind::Read(Variable::Local(slot, _) | Variable::Shared(slot, _)) => {
+                self.scope.name(*slot)
+            }
             _ => None,
         };
         unboxed(value, to, name)
@@ -34,7 +36,11 @@ impl Resolver<'_> {
                 values: self.expressions(values)?,
             },
             E::Name(name) => self.name(name, span)?,
-            E::Property { object, name, safe } => {
+            E::Property {
+                object,
+                name,
+                access,
+            } => {
                 if let Some(class) = self.qualified_class(expr) {
                     ExprKind::Class(class)
                 } else if let Some(class) = self.qualified_class(object)
@@ -45,27 +51,55 @@ impl Resolver<'_> {
                     ExprKind::Property {
                         object: self.boxed(object)?,
                         name: name.clone(),
-                        safe: *safe,
+                        access: *access,
                     }
                 }
             }
-            E::Index { object, index } => {
+            E::Index {
+                object,
+                index,
+                safe,
+            } => {
                 let object = self.boxed(object)?;
-                match &index.kind {
-                    E::Range { .. } => ExprKind::Slice(object, Box::new(self.range(index)?)),
-                    _ => {
-                        let index = self.boxed(index)?;
-                        check_argument(&index)?;
-                        ExprKind::Index(object, index)
-                    }
+                let index = self.boxed(index)?;
+                check_argument(&index)?;
+                ExprKind::Index {
+                    object,
+                    index,
+                    safe: *safe,
                 }
             }
+            E::CallValue { callee, args } => ExprKind::CallMethod {
+                object: self.boxed(callee)?,
+                name: "call".into(),
+                args: check_arguments(self.expressions(args)?)?,
+                access: Access::Plain,
+            },
+            E::MethodPointer(object, name) => {
+                ExprKind::MethodPointer(self.boxed(object)?, name.clone())
+            }
+            E::List(items) => ExprKind::List(self.expressions(items)?),
+            E::Map(entries) => {
+                let mut resolved = Vec::new();
+                for entry in entries {
+                    resolved.push(match entry {
+                        ast::MapEntry::Pair(key, value) => {
+                            (Some(self.expression(key)?), self.expression(value)?)
+                        }
+                        ast::MapEntry::Spread(map) => (None, self.expression(map)?),
+                    });
+                }
+                ExprKind::Map(resolved)
+            }
+            E::Spread(value) => ExprKind::Spread(self.boxed(value)?),
+            E::Closure(closure) => ExprKind::Closure(self.closure(closure)?),
+            E::This => ExprKind::This,
             E::Call {
                 target,
                 name,
                 args,
-                safe,
-            } => self.call(target.as_deref(), name, args, *safe, span)?,
+                access,
+            } => self.call(target.as_deref(), name, args, *access, span)?,
             E::Unary(UnaryOp::Plus, value)
                 if matches!(value.kind, E::Literal(Literal::Null | Literal::Boolean(_))) =>
             {
@@ -97,10 +131,17 @@ impl Resolver<'_> {
                 prefix,
                 increment,
                 target,
-            } => ExprKind::Step {
-                variable: self.target_variable(target)?,
-                prefix: *prefix,
-                increment: *increment,
+            } => match self.place(target)? {
+                Some(place) => ExprKind::StepPlace {
+                    place: Box::new(place),
+                    prefix: *prefix,
+                    increment: *increment,
+                },
+                None => ExprKind::Step {
+                    variable: self.target_variable(target)?,
+                    prefix: *prefix,
+                    increment: *increment,
+                },
             },
             E::Cast(ty, value) => {
                 let class = Self::class(Some(ty))?;
@@ -125,7 +166,7 @@ impl Resolver<'_> {
                     test
                 }
             }
-            E::Range { .. } => return Err(Diagnostic::unsupported("ranges as values", span)),
+            E::Range { .. } => ExprKind::Range(Box::new(self.range(expr)?)),
         };
         Ok(Expr { kind, span })
     }
@@ -168,7 +209,17 @@ impl Resolver<'_> {
 
     fn name(&mut self, name: &str, span: Span) -> Result<ExprKind> {
         if let Some(local) = self.scope.find(name) {
-            return Ok(ExprKind::Read(Variable::Local(local.slot, local.class)));
+            return Ok(ExprKind::Read(local.variable));
+        }
+        if matches!(self.current, Parent::Closure(_)) && CLOSURE_PROPERTIES.contains(&name) {
+            return Ok(ExprKind::Property {
+                object: Box::new(Expr {
+                    kind: ExprKind::ThisClosure,
+                    span,
+                }),
+                name: name.to_owned(),
+                access: Access::Plain,
+            });
         }
         if let Some(class) = Class::find(name) {
             return Ok(ExprKind::Class(class));
@@ -183,13 +234,13 @@ impl Resolver<'_> {
         if script_has_property(name) || name == "args" || is_package {
             return Err(Diagnostic::unsupported(format!("`{name}`"), span));
         }
-        let is_accessor = |function: &ast::Function| {
+        let is_accessor = |function: &String| {
             ["get", "set", "is"].iter().any(|prefix| {
-                let property = function.name.strip_prefix(prefix);
+                let property = function.strip_prefix(prefix);
                 property.is_some_and(|property| property.eq_ignore_ascii_case(name))
             })
         };
-        if self.functions.iter().any(is_accessor) {
+        if self.names.iter().any(is_accessor) {
             let feature = "methods that act as a property";
             return Err(Diagnostic::unsupported(feature, span));
         }
@@ -208,7 +259,7 @@ impl Resolver<'_> {
                 ast::ExprKind::Property {
                     object,
                     name,
-                    safe: false,
+                    access: Access::Plain,
                 } => Some(format!("{}.{name}", path(object)?)),
                 _ => None,
             }
@@ -226,30 +277,41 @@ impl Resolver<'_> {
         target: Option<&ast::Expr>,
         name: &str,
         args: &[ast::Expr],
-        safe: bool,
+        access: Access,
         span: Span,
     ) -> Result<ExprKind> {
-        let args = self.expressions(args)?;
         if let Some(target) = target {
+            // The target comes first, so that closures get their numbers in
+            // the order of the source.
             return Ok(ExprKind::CallMethod {
                 object: self.boxed(target)?,
                 name: name.to_owned(),
-                args: check_arguments(args)?,
-                safe,
+                args: check_arguments(self.expressions(args)?)?,
+                access,
             });
         }
+        let args = self.expressions(args)?;
         if let Some(local) = self.scope.find(name) {
             // `name(args)` calls the value of a local variable.
-            let kind = ExprKind::Read(Variable::Local(local.slot, local.class));
+            let kind = ExprKind::Read(local.variable);
             return Ok(ExprKind::CallMethod {
                 object: Box::new(Expr { kind, span }),
                 name: "call".into(),
                 args,
-                safe: false,
+                access: Access::Plain,
             });
         }
-        let functions = (0..self.functions.len())
-            .filter(|&index| self.functions[index].name == name)
+        if matches!(self.current, Parent::Closure(_)) && CLOSURE_METHODS.contains(&name) {
+            let kind = ExprKind::ThisClosure;
+            return Ok(ExprKind::CallMethod {
+                object: Box::new(Expr { kind, span }),
+                name: name.to_owned(),
+                args,
+                access: Access::Plain,
+            });
+        }
+        let functions = (0..self.names.len())
+            .filter(|&index| self.names[index] == name)
             .collect();
         Ok(ExprKind::Call {
             name: name.to_owned(),
@@ -265,6 +327,8 @@ impl Resolver<'_> {
             return Ok(ExprKind::Operate(op, left, right));
         }
         let op = match op {
+            BinaryOp::Find => return Ok(ExprKind::Find(left, right)),
+            BinaryOp::Match => return Ok(ExprKind::Match(left, right)),
             BinaryOp::In => return Ok(ExprKind::In(left, right)),
             BinaryOp::NotIn => {
                 let span = left.span.to(right.span);
@@ -300,28 +364,46 @@ impl Resolver<'_> {
     ) -> Result<ExprKind> {
         use ast::ExprKind as E;
 
-        if let (
-            None,
-            E::Property {
-                object,
-                name,
-                safe: false,
-            },
-        ) = (op, &target.kind)
+        if let Some(op) = op.and_then(operator) {
+            if let Some(place) = self.place(target)? {
+                let value = self.boxed(value)?;
+                return Ok(ExprKind::UpdatePlace(Box::new(place), op, value));
+            }
+        } else if let E::Property {
+            object,
+            name,
+            access: access @ (Access::Plain | Access::Safe),
+        } = &target.kind
         {
             return Ok(ExprKind::SetProperty {
                 object: self.boxed(object)?,
                 name: name.clone(),
                 value: self.boxed(value)?,
+                safe: *access == Access::Safe,
             });
-        }
-        if let (None, E::Index { object, index }) = (op, &target.kind)
-            && !matches!(index.kind, E::Range { .. })
+        } else if let E::Index {
+            object,
+            index,
+            safe,
+        } = &target.kind
         {
-            return Ok(ExprKind::CallMethod {
+            return Ok(ExprKind::SetIndex {
                 object: self.boxed(object)?,
-                name: "putAt".into(),
-                args: vec![self.expression(index)?, self.expression(value)?],
+                index: self.boxed(index)?,
+                value: self.boxed(value)?,
+                safe: *safe,
+            });
+        } else if let E::Name(name) = &target.kind
+            && matches!(self.current, Parent::Closure(_))
+            && CLOSURE_PROPERTIES.contains(&name.as_str())
+            && self.scope.find(name).is_none()
+        {
+            let kind = ExprKind::ThisClosure;
+            let span = target.span;
+            return Ok(ExprKind::SetProperty {
+                object: Box::new(Expr { kind, span }),
+                name: name.clone(),
+                value: self.boxed(value)?,
                 safe: false,
             });
         }
@@ -330,20 +412,43 @@ impl Resolver<'_> {
         Ok(match op.and_then(operator) {
             Some(op) => ExprKind::Update(variable, op, value),
             None => {
-                let value = match variable {
-                    Variable::Local(_, class) => Box::new(self.converted(*value, class)),
-                    Variable::Global(_) => value,
+                let value = match variable.class() {
+                    Some(class) => Box::new(self.converted(*value, class)),
+                    None => value,
                 };
                 ExprKind::Assign(variable, value)
             }
         })
     }
 
+    /// The property or item that an assignment or `++` changes, or `None` for
+    /// a variable.
+    fn place(&mut self, target: &ast::Expr) -> Result<Option<hir::Place>> {
+        use ast::ExprKind as E;
+
+        Ok(match &target.kind {
+            E::Property {
+                object,
+                name,
+                access: Access::Plain,
+            } => Some(hir::Place::Property(self.expression(object)?, name.clone())),
+            E::Index {
+                object,
+                index,
+                safe: false,
+            } => Some(hir::Place::Index(
+                self.expression(object)?,
+                self.expression(index)?,
+            )),
+            _ => None,
+        })
+    }
+
     /// The variable that an assignment or `++` changes.
-    fn target_variable(&mut self, target: &ast::Expr) -> Result<Variable> {
+    pub(crate) fn target_variable(&mut self, target: &ast::Expr) -> Result<Variable> {
         let ast::ExprKind::Name(name) = &target.kind else {
             return Err(Diagnostic::unsupported(
-                "changing a property or item in place",
+                "changing this in place",
                 target.span,
             ));
         };
@@ -352,7 +457,7 @@ impl Resolver<'_> {
                 let message = format!("the final variable {name} cannot be changed");
                 return Err(Diagnostic::invalid(message, target.span));
             }
-            return Ok(Variable::Local(local.slot, local.class));
+            return Ok(local.variable);
         }
         if Class::find(name).is_some() {
             let message = format!("{name} is a class, not a variable");
@@ -362,6 +467,60 @@ impl Resolver<'_> {
         Ok(Variable::Global(self.global(name)))
     }
 }
+
+/// The properties of a closure that its code finds before all others.
+const CLOSURE_PROPERTIES: &[&str] = &[
+    "class",
+    "delegate",
+    "directive",
+    "maximumNumberOfParameters",
+    "metaClass",
+    "owner",
+    "parameterTypes",
+    "resolveStrategy",
+    "thisObject",
+];
+
+/// The methods of a closure that its code finds before all others.
+const CLOSURE_METHODS: &[&str] = &[
+    "andThen",
+    "andThenSelf",
+    "asWritable",
+    "call",
+    "clone",
+    "compose",
+    "composeSelf",
+    "curry",
+    "dehydrate",
+    "doCall",
+    "getDelegate",
+    "getDirective",
+    "getMaximumNumberOfParameters",
+    "getMetaClass",
+    "getOwner",
+    "getParameterTypes",
+    "getProperty",
+    "getResolveStrategy",
+    "getThisObject",
+    "invokeMethod",
+    "isCase",
+    "leftShift",
+    "memoize",
+    "memoizeAtLeast",
+    "memoizeAtMost",
+    "memoizeBetween",
+    "ncurry",
+    "rcurry",
+    "rehydrate",
+    "rightShift",
+    "run",
+    "setDelegate",
+    "setDirective",
+    "setMetaClass",
+    "setProperty",
+    "setResolveStrategy",
+    "trampoline",
+];
 
 fn operator(op: BinaryOp) -> Option<Operator> {
     Some(match op {
@@ -440,9 +599,8 @@ fn check_operand(op: Operator, left: &Expr, right: Box<Expr>) -> Result<Box<Expr
 pub(crate) fn unboxed(value: Expr, class: Class, name: Option<String>) -> Expr {
     let known = static_class(&value);
     let is_character = match value.kind {
-        ExprKind::Read(Variable::Local(_, class)) | ExprKind::Cast(class, _) => {
-            class == Class::Character
-        }
+        ExprKind::Read(variable) => variable.class() == Some(Class::Character),
+        ExprKind::Cast(class, _) => class == Class::Character,
         _ => false,
     };
     let known = known.or(is_character.then_some(Class::Character));
@@ -506,7 +664,7 @@ fn width(class: Class) -> Option<usize> {
 /// type or its class. It does not know the type of most operators and calls.
 fn static_class(expr: &Expr) -> Option<Class> {
     match &expr.kind {
-        ExprKind::Read(Variable::Local(_, class)) => width(*class).map(|_| *class),
+        ExprKind::Read(variable) => variable.class().filter(|class| width(*class).is_some()),
         ExprKind::Unbox { value, .. } => static_class(value),
         _ => inner_class(expr),
     }
@@ -521,11 +679,7 @@ fn inner_class(expr: &Expr) -> Option<Class> {
         ExprKind::Float(_) => Class::PrimitiveFloat,
         ExprKind::Double(_) => Class::PrimitiveDouble,
         ExprKind::Cast(class, _) | ExprKind::As(class, _) => *class,
-        ExprKind::Read(Variable::Local(_, class))
-        | ExprKind::Step {
-            variable: Variable::Local(_, class),
-            ..
-        } => class.boxed(),
+        ExprKind::Read(variable) | ExprKind::Step { variable, .. } => variable.class()?.boxed(),
         ExprKind::Widen(_, value)
         | ExprKind::Unbox { value, .. }
         | ExprKind::Negate(value)

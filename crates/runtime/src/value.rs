@@ -1,10 +1,9 @@
 use std::rc::Rc;
 
 use num_bigint::BigInt;
+use rustgroovy_regex::Regex;
 
-use crate::{
-    BigDecimal, Class, Handle, Heap, Text, TextBuilder, double_to_string, float_to_string,
-};
+use crate::{BigDecimal, Class, Handle, Heap, Table, Text, TextBuilder};
 
 /// A Groovy value. Everything that Java keeps in an object with an identity or
 /// of variable size is on the [`Heap`].
@@ -21,6 +20,8 @@ pub enum Value {
     Float(f32),
     Double(f64),
     Class(Class),
+    /// The script that runs.
+    Script,
     Object(Handle),
 }
 
@@ -35,6 +36,37 @@ pub enum Object {
     BigInteger(BigInt),
     /// A `BigDecimal`.
     BigDecimal(BigDecimal),
+    /// An `ArrayList`.
+    List(List),
+    /// A map.
+    Map(Map),
+    /// What `map.withDefault { ... }` returns.
+    MapWithDefault {
+        /// The map with the entries.
+        map: Value,
+        /// The closure that computes missing values.
+        default: Value,
+    },
+    /// A set.
+    Set(Set),
+    /// The keys, values or entries of a map.
+    View(View),
+    /// An entry of a map.
+    Entry(Entry),
+    /// A range.
+    Range(Range),
+    /// An array of objects.
+    Array(Array),
+    /// A `StringBuffer` or `StringBuilder`.
+    Buffer(Buffer),
+    /// A `Pattern`.
+    Pattern(Rc<Regex>),
+    /// A `Matcher`.
+    Matcher(Box<Matcher>),
+    /// A closure.
+    Closure(Box<Closure>),
+    /// A local variable that closures share with the code around them.
+    Variable(Value),
 }
 
 /// A string with embedded values. There is one more text than there are
@@ -47,12 +79,239 @@ pub struct GString {
     pub values: Vec<Value>,
 }
 
+/// An `ArrayList` or a list that cannot change.
+#[derive(Debug, Clone)]
+pub struct List {
+    /// `ArrayList`, `Tuple2` or `UnmodifiableList`.
+    pub class: Class,
+    /// The items.
+    pub items: Vec<Value>,
+    /// Counts how often items were added or removed.
+    pub changes: u32,
+}
+
+/// A map.
+#[derive(Debug, Clone)]
+pub struct Map {
+    /// Which kind of map this is.
+    pub class: Class,
+    /// The entries.
+    pub table: Table,
+}
+
+/// A set.
+#[derive(Debug, Clone)]
+pub struct Set {
+    /// Which kind of set this is.
+    pub class: Class,
+    /// The items as keys.
+    pub table: Table,
+}
+
+/// A part of a map that changes together with it.
+#[derive(Debug, Clone, Copy)]
+pub struct View {
+    /// The map.
+    pub map: Value,
+    /// `KeySet`, `Values` or `EntrySet`.
+    pub class: Class,
+}
+
+/// An entry of a map.
+#[derive(Debug, Clone, Copy)]
+pub struct Entry {
+    /// The map.
+    pub map: Value,
+    /// Finds the entry in the map.
+    pub id: u64,
+    /// The key.
+    pub key: Value,
+    /// The value, for the time after the entry is removed from the map.
+    pub value: Value,
+}
+
+/// A range.
+#[derive(Debug, Clone)]
+pub struct Range {
+    /// `IntRange`, `NumberRange`, `ObjectRange` or `EmptyRange`.
+    pub class: Class,
+    /// The first bound as written.
+    pub from: Value,
+    /// The second bound as written.
+    pub to: Value,
+    /// Whether the first bound is left out.
+    pub exclude_from: bool,
+    /// Whether the second bound is left out.
+    pub exclude_to: bool,
+    /// The items, except for an `IntRange`, which computes them.
+    pub items: Vec<Value>,
+}
+
+impl Range {
+    /// The first and last item of an `IntRange`, and whether it counts down.
+    /// Without items the first one is above the last one.
+    pub fn integers(&self) -> Option<(i32, i32, bool)> {
+        let (Value::Integer(from), Value::Integer(to), Class::IntRange) =
+            (self.from, self.to, self.class)
+        else {
+            return None;
+        };
+        let (skip_from, skip_to) = (i32::from(self.exclude_from), i32::from(self.exclude_to));
+        Some(if from <= to {
+            (
+                from.wrapping_add(skip_from),
+                to.wrapping_sub(skip_to),
+                false,
+            )
+        } else {
+            (to.wrapping_add(skip_to), from.wrapping_sub(skip_from), true)
+        })
+    }
+
+    /// The number of items.
+    pub fn len(&self) -> usize {
+        match self.integers() {
+            Some((low, high, _)) => {
+                usize::try_from(i64::from(high) - i64::from(low) + 1).unwrap_or(0)
+            }
+            None => self.items.len(),
+        }
+    }
+
+    /// Whether there are no items.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// An item.
+    pub fn get(&self, index: usize) -> Option<Value> {
+        if index >= self.len() {
+            return None;
+        }
+        match self.integers() {
+            Some((_, high, true)) => Some(Value::Integer(high - index as i32)),
+            Some((low, ..)) => Some(Value::Integer(low + index as i32)),
+            None => self.items.get(index).copied(),
+        }
+    }
+}
+
+/// An array of objects.
+#[derive(Debug, Clone)]
+pub struct Array {
+    /// `ObjectArray` or `StringArray`.
+    pub class: Class,
+    /// The items.
+    pub items: Vec<Value>,
+}
+
+/// A string that can change.
+#[derive(Debug, Clone)]
+pub struct Buffer {
+    /// `StringBuffer` or `StringBuilder`.
+    pub class: Class,
+    /// The text.
+    pub text: TextBuilder,
+}
+
+/// A `Matcher`.
+#[derive(Debug, Clone)]
+pub struct Matcher {
+    /// The pattern.
+    pub pattern: Rc<Regex>,
+    /// The text that is searched.
+    pub text: Text,
+    /// The last match: the start and end of each group.
+    pub groups: Option<Vec<Option<(usize, usize)>>>,
+    /// Where the next search starts, or `None` after the last match.
+    pub next: Option<usize>,
+    /// Where the last match ended.
+    pub last: usize,
+}
+
+/// A closure.
+#[derive(Debug, Clone)]
+pub struct Closure {
+    /// What it does.
+    pub kind: ClosureKind,
+    /// The closure or script around it.
+    pub owner: Value,
+    /// Where else names are looked up.
+    pub delegate: Value,
+    /// Where names are looked up first.
+    pub strategy: i32,
+    /// How many arguments it accepts at most.
+    pub max_params: usize,
+}
+
+/// What a closure does.
+#[derive(Debug, Clone)]
+pub enum ClosureKind {
+    /// Runs code of the script.
+    Code {
+        /// The code in the list of all closures.
+        index: usize,
+        /// The variables that it shares with the code around it.
+        captured: Rc<[Value]>,
+    },
+    /// Calls another closure with more arguments.
+    Curried {
+        /// The other closure.
+        closure: Value,
+        /// The additional arguments.
+        args: Vec<Value>,
+        /// Where they are inserted. Counts from the end if it is negative.
+        at: i32,
+    },
+    /// Calls two closures one after the other.
+    Composed(Value, Value),
+    /// Calls a method.
+    Method(Value, Rc<str>),
+    /// Remembers the results of another closure in a map.
+    Memoized(Value, Value),
+    /// Calls another closure until the result is not such a closure.
+    Trampoline(Value),
+}
+
 impl Object {
-    /// The values this object keeps alive.
-    pub(crate) fn references(&self) -> &[Value] {
+    /// Adds the values that this object keeps alive to `out`.
+    pub(crate) fn references(&self, out: &mut Vec<Value>) {
         match self {
-            Self::GString(string) => &string.values,
-            Self::String(_) | Self::BigInteger(_) | Self::BigDecimal(_) => &[],
+            Self::String(_)
+            | Self::BigInteger(_)
+            | Self::BigDecimal(_)
+            | Self::Buffer(_)
+            | Self::Pattern(_)
+            | Self::Matcher(_) => {}
+            Self::GString(string) => out.extend(&string.values),
+            Self::List(list) => out.extend(&list.items),
+            Self::Array(array) => out.extend(&array.items),
+            Self::Map(map) => out.extend(map.table.values()),
+            Self::Set(set) => out.extend(set.table.values()),
+            Self::MapWithDefault { map, default } => out.extend([*map, *default]),
+            Self::View(view) => out.push(view.map),
+            Self::Entry(entry) => out.extend([entry.map, entry.key, entry.value]),
+            Self::Range(range) => {
+                out.extend([range.from, range.to]);
+                out.extend(&range.items);
+            }
+            Self::Variable(value) => out.push(*value),
+            Self::Closure(closure) => {
+                out.extend([closure.owner, closure.delegate]);
+                match &closure.kind {
+                    ClosureKind::Code { captured, .. } => out.extend(captured.iter()),
+                    ClosureKind::Curried { closure, args, .. } => {
+                        out.push(*closure);
+                        out.extend(args);
+                    }
+                    ClosureKind::Composed(a, b) | ClosureKind::Memoized(a, b) => {
+                        out.extend([*a, *b]);
+                    }
+                    ClosureKind::Method(value, _) | ClosureKind::Trampoline(value) => {
+                        out.push(*value);
+                    }
+                }
+            }
         }
     }
 
@@ -60,9 +319,22 @@ impl Object {
     pub(crate) fn size(&self) -> usize {
         match self {
             Self::String(text) => text.len(),
-            Self::GString(string) => string.values.len() * size_of::<Value>(),
+            Self::GString(string) => size_of_val(&string.values[..]),
             Self::BigInteger(n) => n.bits() as usize / 8,
             Self::BigDecimal(n) => n.unscaled().bits() as usize / 8,
+            Self::List(list) => size_of_val(&list.items[..]),
+            Self::Array(array) => size_of_val(&array.items[..]),
+            Self::Range(range) => size_of_val(&range.items[..]),
+            Self::Map(map) => map.table.size(),
+            Self::Set(set) => set.table.size(),
+            Self::Buffer(buffer) => buffer.text.len(),
+            Self::Matcher(matcher) => size_of::<Matcher>() + matcher.text.len(),
+            Self::Closure(_) => size_of::<Closure>(),
+            Self::MapWithDefault { .. }
+            | Self::View(_)
+            | Self::Entry(_)
+            | Self::Pattern(_)
+            | Self::Variable(_) => 0,
         }
     }
 }
@@ -81,95 +353,55 @@ impl Value {
             Self::Float(_) => Class::Float,
             Self::Double(_) => Class::Double,
             Self::Class(_) => Class::Class,
+            Self::Script => Class::Script,
             Self::Object(handle) => match heap.get(handle) {
                 Object::String(_) => Class::String,
                 Object::GString(_) => Class::GStringImpl,
                 Object::BigInteger(_) => Class::BigInteger,
                 Object::BigDecimal(_) => Class::BigDecimal,
+                Object::List(list) => list.class,
+                Object::Map(map) => map.class,
+                Object::MapWithDefault { .. } => Class::MapWithDefault,
+                Object::Set(set) => set.class,
+                Object::View(view) => view.class,
+                Object::Entry(_) => Class::MapEntry,
+                Object::Range(range) => range.class,
+                Object::Array(array) => array.class,
+                Object::Buffer(buffer) => buffer.class,
+                Object::Pattern(_) => Class::Pattern,
+                Object::Matcher(_) => Class::Matcher,
+                Object::Closure(_) => Class::Closure,
+                Object::Variable(value) => return value.class(heap),
             },
         })
     }
 
+    /// Whether the value is of this class or one below it.
+    pub fn is(self, heap: &Heap, class: Class) -> bool {
+        self.class(heap).is_some_and(|own| own.extends(class))
+    }
+
     /// The text of a `String`, but not of a `GString`.
     pub fn as_string(self, heap: &Heap) -> Option<&Text> {
-        match self {
-            Self::Object(handle) => match heap.get(handle) {
-                Object::String(text) => Some(text),
-                _ => None,
-            },
+        match heap.object(self) {
+            Some(Object::String(text)) => Some(text),
+            _ => None,
+        }
+    }
+
+    /// The closure behind a value.
+    pub fn as_closure(self, heap: &Heap) -> Option<&Closure> {
+        match heap.object(self) {
+            Some(Object::Closure(closure)) => Some(closure),
             _ => None,
         }
     }
 
     /// Whether this is a `String` or a `GString`.
     pub fn is_text(self, heap: &Heap) -> bool {
-        matches!(self.class(heap), Some(Class::String | Class::GStringImpl))
-    }
-
-    /// What `println` prints.
-    pub fn to_text(self, heap: &Heap) -> Text {
-        if let Some(text) = self.as_string(heap) {
-            return text.clone();
-        }
-        let mut builder = TextBuilder::new();
-        self.write_to(heap, &mut builder);
-        builder.finish()
-    }
-
-    /// Adds what `println` prints to `out`.
-    pub fn write_to(self, heap: &Heap, out: &mut TextBuilder) {
-        match self {
-            Self::Null => out.push_str("null"),
-            Self::Boolean(value) => out.push_str(if value { "true" } else { "false" }),
-            Self::Character(unit) => out.push_unit(unit),
-            Self::Byte(n) => out.push_str(&n.to_string()),
-            Self::Short(n) => out.push_str(&n.to_string()),
-            Self::Integer(n) => out.push_str(&n.to_string()),
-            Self::Long(n) => out.push_str(&n.to_string()),
-            Self::Float(n) => out.push_str(&float_to_string(n)),
-            Self::Double(n) => out.push_str(&double_to_string(n)),
-            Self::Class(class) => {
-                if matches!(class, Class::CharSequence | Class::Comparable) {
-                    out.push_str("interface ");
-                } else if !class.is_primitive() {
-                    out.push_str("class ");
-                }
-                out.push_str(class.name());
-            }
-            Self::Object(handle) => match heap.get(handle) {
-                Object::String(text) => out.push_text(text),
-                Object::GString(string) => {
-                    out.push_text(&string.texts[0]);
-                    for (value, text) in string.values.iter().zip(&string.texts[1..]) {
-                        value.write_to(heap, out);
-                        out.push_text(text);
-                    }
-                }
-                Object::BigInteger(n) => out.push_str(&n.to_string()),
-                Object::BigDecimal(n) => out.push_str(&n.to_string()),
-            },
-        }
-    }
-
-    /// Whether the value counts as true in a condition.
-    pub fn is_true(self, heap: &Heap) -> bool {
-        match self {
-            Self::Null => false,
-            Self::Boolean(value) => value,
-            Self::Character(unit) => unit != 0,
-            Self::Byte(n) => n != 0,
-            Self::Short(n) => n != 0,
-            Self::Integer(n) => n != 0,
-            Self::Long(n) => n != 0,
-            Self::Float(n) => n != 0.0 && !n.is_nan(),
-            Self::Double(n) => n != 0.0 && !n.is_nan(),
-            Self::Class(_) => true,
-            Self::Object(handle) => match heap.get(handle) {
-                Object::String(text) => !text.is_empty(),
-                Object::GString(_) => !self.to_text(heap).is_empty(),
-                Object::BigInteger(n) => *n != BigInt::ZERO,
-                Object::BigDecimal(n) => n.signum() != 0,
-            },
-        }
+        matches!(
+            heap.object(self),
+            Some(Object::String(_) | Object::GString(_))
+        )
     }
 }

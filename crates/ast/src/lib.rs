@@ -2,6 +2,8 @@
 //!
 //! It mirrors the source: names are not resolved and nothing is simplified.
 
+use std::collections::BTreeSet;
+
 use rustgroovy_diagnostics::Span;
 
 /// A whole source file.
@@ -11,6 +13,8 @@ pub struct Script {
     pub statements: Vec<Stmt>,
     /// Methods declared at the top level.
     pub functions: Vec<Function>,
+    /// The names that closures in the statements use.
+    pub captured: BTreeSet<String>,
 }
 
 /// A method declared in a script.
@@ -26,6 +30,21 @@ pub struct Function {
     pub return_type: Option<TypeRef>,
     /// The statements of the body.
     pub body: Vec<Stmt>,
+    /// The names that closures in the method use.
+    pub captured: BTreeSet<String>,
+}
+
+/// A closure or lambda expression.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Closure {
+    /// The parameters, or `None` if there is only the implicit `it`.
+    pub params: Option<Vec<Param>>,
+    /// The statements of the body.
+    pub body: Vec<Stmt>,
+    /// The names that the closure uses or declares, with those of `captured`.
+    pub names: BTreeSet<String>,
+    /// The names that closures inside of this one use.
+    pub captured: BTreeSet<String>,
 }
 
 /// A method parameter.
@@ -43,7 +62,8 @@ pub struct Param {
     pub default: Option<Expr>,
 }
 
-/// A type as written, such as `int` or `java.math.BigDecimal`.
+/// A type as written, such as `int` or `java.math.BigDecimal`. Type arguments
+/// are left out because they have no effect.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TypeRef {
     /// The name, with dots if it is qualified.
@@ -68,6 +88,20 @@ pub enum StmtKind {
     Expr(Expr),
     /// `def a = 1, b`
     Declare(Declaration),
+    /// `def (a, b) = value`. No parameter has a default value.
+    DeclareMany {
+        /// The variables.
+        variables: Vec<Param>,
+        /// The list with their values.
+        value: Expr,
+    },
+    /// `(a, b) = value`
+    AssignMany {
+        /// The variables.
+        targets: Vec<Expr>,
+        /// The list with their new values.
+        value: Expr,
+    },
     /// `{ ... }`
     Block(Vec<Stmt>),
     /// `if (condition) then else otherwise`
@@ -203,15 +237,17 @@ pub enum ExprKind {
         object: Box<Expr>,
         /// The property's name.
         name: String,
-        /// Whether `?.` was used.
-        safe: bool,
+        /// Which operator was used.
+        access: Access,
     },
     /// `object[index]`
     Index {
         /// The object.
         object: Box<Expr>,
-        /// The index.
+        /// The index. Several indexes are a list.
         index: Box<Expr>,
+        /// Whether `?[` was used.
+        safe: bool,
     },
     /// `target.name(args)` or `name(args)`
     Call {
@@ -219,11 +255,30 @@ pub enum ExprKind {
         target: Option<Box<Expr>>,
         /// The method's name.
         name: String,
+        /// The arguments. Named arguments are a map in front of the others.
+        args: Vec<Expr>,
+        /// Which operator was used.
+        access: Access,
+    },
+    /// `value(args)`
+    CallValue {
+        /// What is called.
+        callee: Box<Expr>,
         /// The arguments.
         args: Vec<Expr>,
-        /// Whether `?.` was used.
-        safe: bool,
     },
+    /// `object.&name` or `object::name`
+    MethodPointer(Box<Expr>, String),
+    /// `[a, b]`
+    List(Vec<Expr>),
+    /// `[a: 1, b: 2]`
+    Map(Vec<MapEntry>),
+    /// `*value` in a list or in arguments.
+    Spread(Box<Expr>),
+    /// `{ ... }` or `x -> ...`
+    Closure(Closure),
+    /// `this`
+    This,
     /// An operator before its operand.
     Unary(UnaryOp, Box<Expr>),
     /// An operator between two operands that evaluates both.
@@ -278,6 +333,26 @@ pub enum ExprKind {
         /// Whether the second bound is left out (`..<`).
         exclude_to: bool,
     },
+}
+
+/// How a member of an object is accessed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    /// `.`
+    Plain,
+    /// `?.`
+    Safe,
+    /// `*.`
+    Spread,
+}
+
+/// A part of a map literal.
+#[derive(Debug, Clone, PartialEq)]
+pub enum MapEntry {
+    /// `key: value`. A name as the key is a string.
+    Pair(Expr, Expr),
+    /// `*: map`
+    Spread(Expr),
 }
 
 /// A literal value.
@@ -341,4 +416,8 @@ pub enum BinaryOp {
     Compare,
     In,
     NotIn,
+    /// `=~`
+    Find,
+    /// `==~`
+    Match,
 }

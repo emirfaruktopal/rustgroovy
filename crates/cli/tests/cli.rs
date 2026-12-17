@@ -1,7 +1,8 @@
 //! Runs the built binary.
 
 use std::fs;
-use std::process::{Command, Output};
+use std::io::Write;
+use std::process::{Command, Output, Stdio};
 
 fn rustgroovy(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_rustgroovy"))
@@ -23,10 +24,10 @@ fn prints_its_version() {
 
 #[test]
 fn unsupported_scripts_exit_with_3_and_print_nothing_to_stdout() {
-    let output = rustgroovy(&["-e", "println 1; def list = [1]"]);
+    let output = rustgroovy(&["-e", "println 1; new Date()"]);
     assert_eq!(output.status.code(), Some(3));
     assert!(output.stdout.is_empty());
-    assert!(stderr(&output).contains("not supported yet: list and map literals"));
+    assert!(stderr(&output).contains("not supported yet: creating objects"));
 }
 
 #[test]
@@ -80,9 +81,9 @@ fn check_does_not_run_the_script() {
         stderr(&output)
     );
 
-    let output = check("def list = [1, 2]\n");
+    let output = check("new Date()\n");
     assert_eq!(output.status.code(), Some(3));
-    assert!(stderr(&output).contains("not supported yet: list and map literals"));
+    assert!(stderr(&output).contains("not supported yet: creating objects"));
 }
 
 #[test]
@@ -114,4 +115,97 @@ fn missing_files_are_reported() {
 fn unknown_options_are_usage_errors() {
     let output = rustgroovy(&["--nope"]);
     assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+}
+
+/// Types lines into the REPL and returns what it shows.
+fn repl(lines: &str) -> (String, String) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rustgroovy"))
+        .args(["repl", "--always-collect"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the binary starts");
+    let mut stdin = child.stdin.take().expect("a pipe");
+    stdin.write_all(lines.as_bytes()).expect("it reads");
+    drop(stdin);
+    let output = child.wait_with_output().expect("it ends");
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let stdout = String::from_utf8(output.stdout.clone()).expect("UTF-8");
+    (stdout.replace("\r\n", "\n"), stderr(&output))
+}
+
+#[test]
+fn the_repl_keeps_variables_and_methods() {
+    let (stdout, stderr) = repl(
+        "int x = 5
+x = 2.7; x
+def next = { -> x++ }; 0
+next()
+x
+y = 'g'
+def f(a) {
+  g(a)
+}
+def g(a) { y + a }
+f(1)
+def g(a) { a }
+f(1)
+def x = 'new'
+next()
+x
+println 'out'
+this.z = 8
+z + 1
+:quit
+99
+",
+    );
+    let expected = "===> 5
+===> 2
+===> 0
+===> 2
+===> 3
+===> g
+===> g1
+===> 1
+===> new
+===> 3
+===> new
+out
+===> null
+===> 8
+===> 9
+";
+    assert_eq!(stdout, expected);
+    assert_eq!(stderr, "");
+}
+
+#[test]
+fn the_repl_goes_on_after_errors() {
+    let (stdout, stderr) = repl(
+        "def a = 1 / 0
+a
+)
+def f = { ->
+  nope
+}; 1
+'''x
+y'''
+f()
+[1,
+
+
+2
+",
+    );
+    assert_eq!(stdout, "===> null\n===> 1\n===> x\ny\n===> 2\n");
+    for message in [
+        "java.lang.ArithmeticException: Division by zero\n --> repl:1:9",
+        "unexpected `)`\n --> repl:3:1",
+        "No such property: nope for class: repl\n --> repl:4:3",
+        "unexpected end of input",
+    ] {
+        assert!(stderr.contains(message), "{message}\n{stderr}");
+    }
 }

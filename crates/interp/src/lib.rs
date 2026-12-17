@@ -1,18 +1,16 @@
 //! Runs resolved scripts by walking their tree.
 
+mod call;
 mod eval;
 mod exec;
-mod range;
+mod names;
 
 use std::io::Write;
 
 use rustgroovy_ast::Literal;
 use rustgroovy_diagnostics::{Diagnostic, Span};
-use rustgroovy_runtime::{
-    BigDecimal, Choice, Class, Fault, Heap, Signature, Value, cast, cast_argument, choose,
-    missing_function, script_accepts_call,
-};
-use rustgroovy_sema::hir::{self, Expr, ExprKind};
+use rustgroovy_runtime::{BigDecimal, Class, Fault, Heap, Host, Object, Text, Value};
+use rustgroovy_sema::hir;
 
 type Result<T> = std::result::Result<T, Box<Diagnostic>>;
 
@@ -27,37 +25,85 @@ pub struct Options {
     pub always_collect: bool,
 }
 
+/// What stays when a script ends, so that another one can go on with it.
+#[derive(Debug, Default)]
+pub struct State {
+    heap: Heap,
+    constants: Vec<Value>,
+    /// The names of the variables that all methods share.
+    names: Vec<String>,
+    /// Their values. `None` until a variable is assigned.
+    globals: Vec<Option<Value>>,
+    /// The local variables outside of methods, if later code can use them.
+    locals: Vec<Value>,
+}
+
 /// Runs a script that prints to `out`.
 pub fn run(
     program: &hir::Program,
     options: &Options,
     out: &mut dyn Write,
 ) -> std::result::Result<(), Diagnostic> {
-    let mut heap = Heap::new();
-    if options.always_collect {
-        heap.always_collect();
+    State::default().run(program, options, out).map(drop)
+}
+
+impl State {
+    /// The names of the variables that exist or were mentioned. A script that
+    /// goes on with them is resolved with these names first.
+    pub fn names(&self) -> &[String] {
+        &self.names
     }
-    let constants = program
-        .constants
-        .iter()
-        .map(|literal| constant(&mut heap, literal))
-        .collect();
-    let mut interpreter = Interpreter {
-        program,
-        options,
-        out,
-        heap,
-        constants,
-        globals: vec![None; program.globals.len()],
-        stack: Vec::new(),
-        base: 0,
-        stack_start: address_of_stack(),
-    };
-    interpreter.enter(program.main.slots);
-    interpreter
-        .body(&program.main.statements)
-        .map(drop)
-        .map_err(|fault| *fault)
+
+    /// Runs a script with the variables of the ones before. Its constants,
+    /// methods and closures must start with theirs. If more code can follow,
+    /// this returns the value of the last expression as text.
+    pub fn run(
+        &mut self,
+        program: &hir::Program,
+        options: &Options,
+        out: &mut dyn Write,
+    ) -> std::result::Result<Option<Text>, Diagnostic> {
+        if options.always_collect {
+            self.heap.always_collect();
+        }
+        for literal in &program.constants[self.constants.len()..] {
+            let value = constant(&mut self.heap, literal);
+            self.constants.push(value);
+        }
+        for name in &program.globals[self.names.len()..] {
+            self.names.push(name.clone());
+        }
+        self.globals.resize(self.names.len(), None);
+        let mut interpreter = Interpreter {
+            program,
+            options,
+            out,
+            state: self,
+            stack: Vec::new(),
+            base: 0,
+            closure: Value::Null,
+            kept: Vec::new(),
+            stack_start: address_of_stack(),
+        };
+        interpreter.enter(program.main.slots);
+        let old = interpreter.state.locals.len();
+        let (stack, state) = (&mut interpreter.stack, &interpreter.state);
+        stack[..old].copy_from_slice(&state.locals);
+        let result = interpreter.main(program);
+        if let Some(kept) = program.kept {
+            let mut locals = interpreter.stack[..kept].to_vec();
+            if result.is_err() {
+                // The code may not have reached some of the new variables.
+                for local in &mut locals[old..] {
+                    *local = interpreter
+                        .heap_mut()
+                        .allocate(Object::Variable(Value::Null));
+                }
+            }
+            interpreter.state.locals = locals;
+        }
+        result.map_err(|diagnostic| *diagnostic)
+    }
 }
 
 /// Creates the value of a literal.
@@ -85,29 +131,44 @@ struct Interpreter<'a> {
     program: &'a hir::Program,
     options: &'a Options,
     out: &'a mut dyn Write,
-    heap: Heap,
-    constants: Vec<Value>,
-    /// `None` until a variable is assigned.
-    globals: Vec<Option<Value>>,
+    state: &'a mut State,
     /// The local variables of all running methods, each followed by values
     /// that are in use while something else is evaluated.
     stack: Vec<Value>,
     /// Where the local variables of the current method start.
     base: usize,
+    /// The closure whose code runs, or null in a method.
+    closure: Value,
+    /// Values that library methods still need.
+    kept: Vec<Value>,
     stack_start: usize,
 }
 
-/// Adds the place to a fault.
+/// Adds the place to a fault that has none yet.
 fn at(span: Span) -> impl Fn(Box<Fault>) -> Box<Diagnostic> {
-    move |fault| {
-        Box::new(match *fault {
-            Fault::Exception { class, message } => Diagnostic::exception(class, message, span),
-            Fault::Unsupported(feature) => Diagnostic::unsupported(feature, span),
-        })
+    move |fault| match *fault {
+        Fault::Exception { class, message } => {
+            Box::new(Diagnostic::exception(class, message, span))
+        }
+        Fault::Unsupported(feature) => Box::new(Diagnostic::unsupported(feature, span)),
+        Fault::Located(diagnostic) => diagnostic,
     }
 }
 
-impl<'a> Interpreter<'a> {
+impl Interpreter<'_> {
+    /// Runs the statements outside of methods. Returns the text of their value.
+    fn main(&mut self, program: &hir::Program) -> Result<Option<Text>> {
+        let Some((value, span)) = self.body(&program.main.statements)? else {
+            return Ok(None);
+        };
+        if program.kept.is_none() {
+            return Ok(None);
+        }
+        self.stack.push(value);
+        let text = rustgroovy_runtime::to_text(self, value).map_err(at(span))?;
+        Ok(Some(text))
+    }
+
     /// Makes room for the local variables of a method.
     fn enter(&mut self, slots: usize) {
         self.base = self.stack.len();
@@ -115,183 +176,87 @@ impl<'a> Interpreter<'a> {
     }
 
     /// Collects garbage if it is worth it. Every value that is still in use
-    /// must be on the stack or in a variable.
+    /// must be on the stack, in a variable or kept.
     fn safepoint(&mut self) {
-        if self.heap.should_collect() {
-            let globals = self.globals.iter().flatten();
-            let roots = self.stack.iter().chain(&self.constants).chain(globals);
-            self.heap.collect(roots.copied());
+        if self.state.heap.should_collect() {
+            let globals = self.state.globals.iter().flatten();
+            let roots = self.stack.iter().chain(&self.state.constants);
+            let roots = roots.chain(globals).chain(&self.kept);
+            self.state.heap.collect(roots.copied());
         }
     }
+}
 
-    /// Calls `name(args)`. The arguments are on top of the stack, which this
-    /// leaves in an unspecified state.
-    fn call(
+impl Host for Interpreter<'_> {
+    fn heap(&self) -> &Heap {
+        &self.state.heap
+    }
+
+    fn heap_mut(&mut self) -> &mut Heap {
+        &mut self.state.heap
+    }
+
+    fn call(&mut self, closure: Value, args: &[Value]) -> rustgroovy_runtime::Result<Value> {
+        self.with_args(args, |this, start| {
+            this.call_closure(closure, start, "doCall")
+        })
+    }
+
+    fn invoke(
         &mut self,
+        receiver: Value,
         name: &str,
-        functions: &[usize],
-        arg_exprs: &[Expr],
-        span: Span,
-    ) -> Result<Value> {
-        let program = self.program;
-        let args = arg_exprs.len();
-        let args_start = self.stack.len() - args;
-        if functions.is_empty() {
-            return self.built_in(name, args_start, span);
-        }
+        args: &[Value],
+    ) -> rustgroovy_runtime::Result<Value> {
+        self.with_args(args, |this, start| this.call_value(receiver, name, start))
+    }
 
-        // Most methods are not overloaded and accept anything.
-        let mut choice = None;
-        if let [index] = functions
-            && let [params] = &program.functions[*index].overloads[..]
-            && params.len() == args
-            && program.functions[*index]
-                .params
-                .iter()
-                .all(|param| param.class == Class::Object)
-        {
-            choice = Some((*index, &params[..]));
-        }
-        let (index, used) = match choice {
-            Some(choice) => choice,
-            None => {
-                let overloads: Vec<(usize, &[usize])> = functions
-                    .iter()
-                    .flat_map(|&index| {
-                        let overloads = program.functions[index].overloads.iter();
-                        overloads.map(move |used| (index, &used[..]))
-                    })
-                    .collect();
-                let params: Vec<Vec<Class>> = overloads
-                    .iter()
-                    .map(|(index, used)| {
-                        let params = &program.functions[*index].params;
-                        used.iter().map(|&param| params[param].class).collect()
-                    })
-                    .collect();
-                let params: Vec<&[Class]> = params.iter().map(|params| &params[..]).collect();
-                let mut classes = Vec::with_capacity(args);
-                for (index, arg) in self.stack[args_start..].iter().enumerate() {
-                    let class = arg.class(&self.heap);
-                    let Some(cast) = cast_class(&arg_exprs[index]) else {
-                        classes.push(class);
-                        continue;
-                    };
-                    // Groovy looks for a method for the class of the cast.
-                    let accepts = |class| {
-                        params
-                            .iter()
-                            .any(|params| params.get(index) == Some(&class))
-                    };
-                    let decides = if cast.is_primitive() {
-                        accepts(cast) && accepts(cast.boxed())
-                    } else {
-                        cast.is_abstract() && params.len() > 1
-                    };
-                    if decides {
-                        let feature = "a cast that chooses between several methods";
-                        return Err(Box::new(Diagnostic::unsupported(feature, span)));
-                    }
-                    classes.push(class.or(Some(cast).filter(|cast| !cast.is_abstract())));
-                }
-                match choose(&params, &classes) {
-                    Choice::Method(index) => overloads[index],
-                    Choice::None => return self.built_in(name, args_start, span),
-                    Choice::Ambiguous => {
-                        let feature = "calls that several methods accept equally well";
-                        return Err(Box::new(Diagnostic::unsupported(feature, span)));
-                    }
-                }
-            }
-        };
-        if script_accepts_call(&self.heap, name, &self.stack[args_start..]) {
-            let feature = format!("overloading the built-in method {name}()");
-            return Err(Box::new(Diagnostic::unsupported(feature, span)));
-        }
+    fn property(&mut self, receiver: Value, name: &str) -> rustgroovy_runtime::Result<Value> {
+        self.read_property(receiver, name)
+    }
 
-        let here = address_of_stack();
-        if self.stack_start.abs_diff(here) > self.options.stack {
-            return Err(Box::new(Diagnostic::exception(
-                "java.lang.StackOverflowError",
-                None,
-                span,
-            )));
-        }
-
-        self.safepoint();
-        let function = &program.functions[index];
-        let caller = self.base;
-        self.enter(function.body.slots);
-        for (arg, &param) in used.iter().enumerate() {
-            // A missing argument is null.
-            let value = if arg < args {
-                self.stack[args_start + arg]
-            } else {
-                Value::Null
-            };
-            let class = function.params[param].class;
-            let value = cast_argument(&mut self.heap, value, class).map_err(at(span))?;
-            self.stack[self.base + param] = value;
-        }
-        for (index, param) in function.params.iter().enumerate() {
-            if !used.contains(&index)
-                && let Some(default) = &param.default
-            {
-                let value = self.eval(default)?;
-                let value = cast(&mut self.heap, value, param.class).map_err(at(default.span))?;
-                self.stack[self.base + index] = value;
-            }
-        }
-        let returned = self.body(&function.body.statements)?;
-        self.base = caller;
-        match (function.returns, returned) {
-            (hir::Returns::Void, _) => Ok(Value::Null),
-            (hir::Returns::Value(class), Some((value, span))) => {
-                cast(&mut self.heap, value, class).map_err(at(span))
-            }
-            (hir::Returns::Value(class), None) => Ok(default_value(class)),
+    fn keep(&mut self, value: Value) {
+        if let Value::Object(_) = value {
+            self.kept.push(value);
         }
     }
 
-    /// Calls a method that every script has.
-    fn built_in(&mut self, name: &str, args_start: usize, span: Span) -> Result<Value> {
-        let args = &self.stack[args_start..];
-        match (name, args) {
-            ("print" | "println", [_]) | ("println", []) => {
-                let mut text = match args {
-                    [value] => value.to_text(&self.heap).to_output(),
-                    _ => String::new(),
-                };
-                if name == "println" {
-                    text.push_str(LINE_END);
-                }
-                // Java ignores errors when printing as well.
-                let _ = self.out.write_all(text.as_bytes());
-                Ok(Value::Null)
-            }
-            _ => {
-                let own: Vec<_> = self.program.functions.iter().flat_map(signatures).collect();
-                let class = &self.options.class;
-                Err(at(span)(missing_function(
-                    &self.heap, class, &own, name, args,
-                )))
-            }
+    fn kept(&self) -> usize {
+        self.kept.len()
+    }
+
+    fn release(&mut self, count: usize) {
+        self.kept.truncate(count);
+    }
+
+    fn check_stack(&self) -> rustgroovy_runtime::Result<()> {
+        if self.stack_start.abs_diff(address_of_stack()) > self.options.stack {
+            return Err(Box::new(Fault::Exception {
+                class: "java.lang.StackOverflowError",
+                message: None,
+            }));
         }
+        Ok(())
+    }
+
+    fn print(&mut self, text: &str) {
+        // Java ignores errors when printing as well.
+        let _ = self.out.write_all(text.as_bytes());
+    }
+
+    fn script_class(&self) -> &str {
+        &self.options.class
+    }
+
+    fn closure_class(&self, index: usize) -> String {
+        format!(
+            "{}{}",
+            self.options.class, self.program.closures[index].class
+        )
     }
 }
 
 const LINE_END: &str = if cfg!(windows) { "\r\n" } else { "\n" };
-
-/// The signatures of a method and of the variants with fewer parameters.
-fn signatures(function: &hir::Function) -> impl Iterator<Item = Signature<'_>> {
-    function.overloads.iter().map(|used| Signature {
-        name: &function.name,
-        params: used
-            .iter()
-            .map(|&param| function.params[param].class.name())
-            .collect(),
-    })
-}
 
 /// What a variable or method without a value gives.
 fn default_value(class: Class) -> Value {
@@ -305,13 +270,5 @@ fn default_value(class: Class) -> Value {
         Class::PrimitiveFloat => Value::Float(0.0),
         Class::PrimitiveDouble => Value::Double(0.0),
         _ => Value::Null,
-    }
-}
-
-/// The class of an argument that is written as a cast.
-fn cast_class(arg: &Expr) -> Option<Class> {
-    match &arg.kind {
-        ExprKind::Cast(class, _) | ExprKind::As(class, _) => Some(*class),
-        _ => None,
     }
 }

@@ -1,16 +1,16 @@
 use rustgroovy_runtime::{
-    Choice, Class, Fault, Heap, Result, Value, choose, compare, java_equals, java_power,
-    parse_number,
+    Choice, Class, Fault, Host, Result, Value, choose, compare, java_equals, java_power,
+    parse_number, to_java_text, to_text,
 };
 
 use crate::cast_all;
 use crate::number::{absolute, round_double, round_float};
 
 /// `Class.name`
-pub(crate) fn static_property(heap: &mut Heap, class: Class, name: &str) -> Result<Value> {
+pub(crate) fn static_property(host: &mut dyn Host, class: Class, name: &str) -> Result<Value> {
     Ok(match (class, name) {
-        (_, "name") => heap.string(class.name()),
-        (_, "simpleName") => heap.string(class.simple_name()),
+        (_, "name") => host.string(class.name()),
+        (_, "simpleName") => host.string(class.simple_name()),
         (Class::Byte, "MAX_VALUE") => Value::Byte(i8::MAX),
         (Class::Byte, "MIN_VALUE") => Value::Byte(i8::MIN),
         (Class::Short, "MAX_VALUE") => Value::Short(i16::MAX),
@@ -39,11 +39,16 @@ pub(crate) fn static_property(heap: &mut Heap, class: Class, name: &str) -> Resu
                 _ => 10,
             };
             if class == Class::BigInteger {
-                heap.big_integer(n.into())
+                host.heap_mut().big_integer(n.into())
             } else {
-                heap.big_decimal(n.into())
+                host.heap_mut().big_decimal(n.into())
             }
         }
+        (Class::Closure, "OWNER_FIRST") => Value::Integer(0),
+        (Class::Closure, "DELEGATE_FIRST") => Value::Integer(1),
+        (Class::Closure, "OWNER_ONLY") => Value::Integer(2),
+        (Class::Closure, "DELEGATE_ONLY") => Value::Integer(3),
+        (Class::Closure, "TO_SELF") => Value::Integer(4),
         (Class::Math, "PI") => Value::Double(std::f64::consts::PI),
         (Class::Math, "E") => Value::Double(std::f64::consts::E),
         _ => {
@@ -55,29 +60,56 @@ pub(crate) fn static_property(heap: &mut Heap, class: Class, name: &str) -> Resu
 
 /// `Class.name(args)`
 pub(crate) fn call_static(
-    heap: &mut Heap,
+    host: &mut dyn Host,
     class: Class,
     name: &str,
     args: &[Value],
 ) -> Result<Value> {
     let result = match (name, args) {
-        ("getName", []) => Some(heap.string(class.name())),
-        ("getSimpleName", []) => Some(heap.string(class.simple_name())),
+        ("getName", []) => Some(host.string(class.name())),
+        ("getSimpleName", []) => Some(host.string(class.simple_name())),
         ("toString", []) => {
-            let text = Value::Class(class).to_text(heap);
-            Some(heap.string(text))
+            let text = to_text(host, Value::Class(class))?;
+            Some(host.string(text))
         }
         ("getClass", []) => Some(Value::Class(Class::Class)),
         ("equals", [other]) => {
-            let equal = java_equals(heap, Value::Class(class), *other);
+            let equal = java_equals(host, Value::Class(class), *other)?;
             Some(Value::Boolean(equal))
         }
         ("isInstance", [value]) => {
-            let from = value.class(heap);
+            let from = value.class(host.heap());
             Some(Value::Boolean(from.is_some_and(|from| from.extends(class))))
         }
-        _ if class == Class::Math => call_math(heap, name, args)?,
-        _ if class.is_number() => call_on_number_class(heap, class, name, args)?,
+        ("isCase", [value]) => {
+            let found = rustgroovy_runtime::is_case(host, Value::Class(class), *value)?;
+            Some(Value::Boolean(found))
+        }
+        ("valueOf", [value]) if class == Class::String => {
+            let text = to_java_text(host, *value)?;
+            Some(host.string(text))
+        }
+        ("join", [separator, items])
+            if class == Class::String
+                && separator.is_text(host.heap())
+                && items.is(host.heap(), Class::Iterable) =>
+        {
+            Some(host.invoke(*items, "join", &[*separator])?)
+        }
+        ("compile", [text]) if class == Class::Pattern && text.is_text(host.heap()) => {
+            Some(crate::pattern::new_pattern(host, *text)?)
+        }
+        ("matches", [regex, text])
+            if class == Class::Pattern
+                && regex.is_text(host.heap())
+                && text.is_text(host.heap()) =>
+        {
+            Some(Value::Boolean(crate::pattern::matches(
+                host, *text, *regex,
+            )?))
+        }
+        _ if class == Class::Math => call_math(host, name, args)?,
+        _ if class.is_number() => call_on_number_class(host, class, name, args)?,
         _ => None,
     };
     result.ok_or_else(|| {
@@ -87,54 +119,56 @@ pub(crate) fn call_static(
 }
 
 fn call_on_number_class(
-    heap: &mut Heap,
+    host: &mut dyn Host,
     class: Class,
     name: &str,
     args: &[Value],
 ) -> Result<Option<Value>> {
-    let same_class = args.iter().all(|arg| arg.class(heap) == Some(class));
+    let same_class = args.iter().all(|arg| arg.class(host.heap()) == Some(class));
     Ok(Some(match (name, args) {
         ("parseInt" | "valueOf", [text]) | ("parseLong" | "valueOf", [text])
-            if text.is_text(heap)
+            if text.is_text(host.heap())
                 && matches!(
                     (class, name),
                     (Class::Integer, "parseInt" | "valueOf")
                         | (Class::Long, "parseLong" | "valueOf")
                 ) =>
         {
-            let text = text.to_text(heap);
+            let text = to_text(host, *text)?;
             // Unlike `toInteger`, these do not accept spaces.
             if text.units().any(|unit| unit <= 0x20) {
                 let message = format!("For input string: \"{}\"", text.to_output());
                 return Err(Fault::number_format(message));
             }
-            parse_number(heap, &text, class)?
+            parse_number(host.heap_mut(), &text, class)?
         }
-        ("parseDouble" | "valueOf", [text]) if class == Class::Double && text.is_text(heap) => {
-            let text = text.to_text(heap);
-            parse_number(heap, &text, class)?
+        ("parseDouble" | "valueOf", [text])
+            if class == Class::Double && text.is_text(host.heap()) =>
+        {
+            let text = to_text(host, *text)?;
+            parse_number(host.heap_mut(), &text, class)?
         }
         ("valueOf", [value]) if same_class => *value,
-        ("compare", [a, b]) if same_class => Value::Integer(compare(heap, *a, *b)?),
+        ("compare", [a, b]) if same_class => Value::Integer(compare(host, *a, *b)?),
         ("toString", [value]) if same_class => {
-            let text = value.to_text(heap);
-            heap.string(text)
+            let text = to_text(host, *value)?;
+            host.string(text)
         }
         ("toBinaryString", [Value::Integer(n)]) if class == Class::Integer => {
-            heap.string(format!("{n:b}"))
+            host.string(format!("{n:b}"))
         }
         ("toHexString", [Value::Integer(n)]) if class == Class::Integer => {
-            heap.string(format!("{n:x}"))
+            host.string(format!("{n:x}"))
         }
         ("toOctalString", [Value::Integer(n)]) if class == Class::Integer => {
-            heap.string(format!("{n:o}"))
+            host.string(format!("{n:o}"))
         }
         ("isNaN", [Value::Double(n)]) if class == Class::Double => Value::Boolean(n.is_nan()),
         _ => return Ok(None),
     }))
 }
 
-fn call_math(heap: &mut Heap, name: &str, args: &[Value]) -> Result<Option<Value>> {
+fn call_math(host: &mut dyn Host, name: &str, args: &[Value]) -> Result<Option<Value>> {
     use Class::{PrimitiveDouble, PrimitiveFloat, PrimitiveInt, PrimitiveLong};
 
     const ONE: [&[Class]; 4] = [
@@ -157,13 +191,13 @@ fn call_math(heap: &mut Heap, name: &str, args: &[Value]) -> Result<Option<Value
         "pow" => &TWO[3..],
         _ => return Ok(None),
     };
-    let classes: Vec<_> = args.iter().map(|arg| arg.class(heap)).collect();
+    let classes: Vec<_> = args.iter().map(|arg| arg.class(host.heap())).collect();
     let Choice::Method(index) = choose(overloads, &classes) else {
         return Ok(None);
     };
-    let args = cast_all(heap, args, overloads[index][0])?;
+    let args = cast_all(host, args, overloads[index][0])?;
     Ok(Some(match (name, &args[..]) {
-        ("abs", [n]) => absolute(heap, *n)?,
+        ("abs", [n]) => absolute(host, *n)?,
         ("round", [Value::Float(n)]) => round_float(*n),
         ("round", [Value::Double(n)]) => round_double(*n),
         ("sqrt", [Value::Double(n)]) => Value::Double(n.sqrt()),
@@ -180,7 +214,7 @@ fn call_math(heap: &mut Heap, name: &str, args: &[Value]) -> Result<Option<Value
             let keep_first = if is_nan(*a) || is_nan(*b) {
                 is_nan(*a)
             } else {
-                (compare(heap, *a, *b)? > 0) == (name == "max")
+                (compare(host, *a, *b)? > 0) == (name == "max")
             };
             if keep_first { *a } else { *b }
         }
