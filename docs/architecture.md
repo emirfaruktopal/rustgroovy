@@ -17,7 +17,7 @@ placeholders.
 | `diagnostics` | Source locations, errors, run reports | exists |
 | `cli` | The `rustgroovy` command | exists |
 | `conformance` | Comparison with Apache Groovy | exists |
-| `lexer`, `ast`, `parser` | Source text to syntax tree | 1 |
+| `lexer`, `ast`, `parser` | Source text to syntax tree | exists |
 | `sema` | Scopes, name resolution, lowering to HIR | 1 |
 | `runtime` | Values, heap, metaclasses, method dispatch | 1 |
 | `interp` | Executes the HIR | 1 |

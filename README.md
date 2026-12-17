@@ -4,9 +4,9 @@ An independent implementation of the Groovy language in Rust. The goal is to
 run a well-defined subset of Groovy scripts without a JVM, with the same
 results as [Apache Groovy](https://groovy-lang.org/) 6.0.1.
 
-> **Status: foundations only. It cannot run scripts yet.** Every script is
-> refused with a "not supported yet" message. The [roadmap](docs/roadmap.md)
-> shows what comes next.
+> **Status: early. It cannot run scripts yet.** It parses part of the language,
+> so `check` works, and refuses everything else with a "not supported yet"
+> message. The [roadmap](docs/roadmap.md) shows what comes next.
 
 ## What to expect
 

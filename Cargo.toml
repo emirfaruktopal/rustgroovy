@@ -11,7 +11,10 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+rustgroovy-ast = { path = "crates/ast" }
 rustgroovy-diagnostics = { path = "crates/diagnostics" }
+rustgroovy-lexer = { path = "crates/lexer" }
+rustgroovy-parser = { path = "crates/parser" }
 
 annotate-snippets = "0.12.18"
 clap = { version = "4.6", features = ["derive"] }

@@ -21,7 +21,7 @@ struct Cli {
     code: Option<String>,
 
     /// Write how the run ended to PATH as JSON (used by the conformance runner)
-    #[arg(long, value_name = "PATH", hide = true)]
+    #[arg(long, value_name = "PATH", hide = true, global = true)]
     report: Option<PathBuf>,
 
     /// Script to run, followed by its arguments
@@ -49,19 +49,27 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: Cli) -> Result<Ending, String> {
-    let (source, feature) = match (cli.command, cli.code, cli.script.first()) {
-        (Some(Command::Check { script }), ..) => (read(&script)?, "checking syntax"),
-        (None, Some(code), _) => (source("-e", code)?, "running scripts"),
-        (None, None, Some(script)) => (read(Path::new(script))?, "running scripts"),
+    let (source, check_only) = match (cli.command, cli.code, cli.script.first()) {
+        (Some(Command::Check { script }), ..) => (read(&script)?, true),
+        (None, Some(code), _) => (source("-e", code)?, false),
+        (None, None, Some(script)) => (read(Path::new(script))?, false),
         (None, None, None) => return Err("no script given".into()),
     };
 
-    // Phase 1 replaces this with the lexer, parser and interpreter.
-    let diagnostic = Diagnostic::unsupported(feature, Span::new(0, 0))
-        .with_help("this build contains only the project foundations");
-    eprintln!("{}", diagnostic.render(&source, io::stderr().is_terminal()));
-
-    let ending = diagnostic.ending(&source);
+    let result = rustgroovy_parser::parse(source.text()).and_then(|_| {
+        if check_only {
+            return Ok(());
+        }
+        // The interpreter replaces this.
+        Err(Diagnostic::unsupported("running scripts", Span::new(0, 0)))
+    });
+    let ending = match result {
+        Ok(()) => Ending::Completed,
+        Err(diagnostic) => {
+            eprintln!("{}", diagnostic.render(&source, io::stderr().is_terminal()));
+            diagnostic.ending(&source)
+        }
+    };
     if let Some(path) = cli.report {
         write_report(&path, &ending)?;
     }

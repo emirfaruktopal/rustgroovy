@@ -30,6 +30,32 @@ fn unsupported_scripts_exit_with_3_and_print_nothing_to_stdout() {
 }
 
 #[test]
+fn check_only_looks_at_the_syntax() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("a.groovy");
+    let check = |text: &str| {
+        fs::write(&script, text).unwrap();
+        rustgroovy(&["check", script.to_str().unwrap()])
+    };
+
+    let output = check("println 1 / 0\n");
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(output.stdout.is_empty());
+
+    let output = check("def x = 1\ndef y = )\n");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains("a.groovy:2:9"),
+        "{}",
+        stderr(&output)
+    );
+
+    let output = check("def list = [1, 2]\n");
+    assert_eq!(output.status.code(), Some(3));
+    assert!(stderr(&output).contains("not supported yet: list and map literals"));
+}
+
+#[test]
 fn writes_a_report() {
     let dir = tempfile::tempdir().unwrap();
     let script = dir.path().join("a.groovy");

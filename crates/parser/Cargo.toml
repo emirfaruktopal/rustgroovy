@@ -1,0 +1,16 @@
+[package]
+name = "rustgroovy-parser"
+description = "Builds the syntax tree"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rustgroovy-ast.workspace = true
+rustgroovy-diagnostics.workspace = true
+rustgroovy-lexer.workspace = true
+
+[lints]
+workspace = true
