@@ -16,6 +16,7 @@ rustgroovy-diagnostics = { path = "crates/diagnostics" }
 rustgroovy-interp = { path = "crates/interp" }
 rustgroovy-lexer = { path = "crates/lexer" }
 rustgroovy-parser = { path = "crates/parser" }
+rustgroovy-regex = { path = "crates/regex" }
 rustgroovy-runtime = { path = "crates/runtime" }
 rustgroovy-sema = { path = "crates/sema" }
 rustgroovy-stdlib = { path = "crates/stdlib" }

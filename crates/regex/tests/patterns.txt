@@ -1,0 +1,468 @@
+## Everyday patterns
+\d+	a1b22	12	none
+(\w+)@(\w+)\.com	joe@site.com, ann@x.com	joe@site.org
+(\d{4})-(\d{2})-(\d{2})	2026-12-17	on 2026-12-17 and 2025-01-02	26-1-1
+^\s*#.*$	# comment	  # indented	code # no
+(?m)^(\w+)=(.*)$	a=1<u000a>b=2<u000d><u000a>c=
+(?i)hello	Hello HELLO hello
+(?s)a.b	a<u000a>b
+a.b	a<u000a>b	a<u000d>b	axb
+(a|ab)(c|bcd)(d*)	abcd
+(a+|b)*	aabba
+a*?b	aab
+a{2,3}	aaaaaaa
+a{2,3}?	aaaaaaa
+a{2}+a	aaa	aa
+".*?"	say "a" and "b"
+"[^"\\]*(?:\\.[^"\\]*)*"	"a\"b" "c"
+\bcat\b	cat concat cat.	é cat
+\Bcat	concat cat
+(\w)\1	hello book
+(?<year>\d+)-\k<year>	12-12 12-13
+(?=.*\d)(?=.*[a-z]).{4,}	abc1	abcd	1234
+foo(?!bar)	foobar foobaz
+(?<=\$)\d+	$12 13 $14
+(?<!\$)\b\d+	$12 13 $14
+(?>a+)b	aaab	aaac
+[a-z&&[^aeiou]]+	education
+[^\w\s]	a b, c!
+[\w.-]+	a.b-c d
+[]a]	]a
+\Q1+1\E=2	1+1=2
+\x41B\t	AB<u0009>
+[\p{Upper}\p{Digit}]+	abCD12
+\p{Alpha}+\P{Alpha}	ab1
+\R	a<u000d><u000a>b<u000a>c<u000d>d
+\h+\H	a <u0009>b
+\v	a<u000b>b
+a\Z	a<u000a>	a
+a\z	a<u000a>	a
+\G\d	123a45
+$	a<u000a>b<u000a>	
+(?m)$	a<u000a>b<u000a>	
+^	a
+(?x) a \ b # comment	a b	ab
+(	a
+)	a
+[a	a
+a{2	a
+a{3,2}	a
+*a	a
+(?<n>a)(?<n>b)	ab
+\k<x>	a
+(?<a	a
+[z-a]	a
+é+	éé
+.	<ud83d><ude00>
+[^a]	<ud83d><ude00>
+<ud83d><ude00>+	<ud83d><ude00><ud83d><ude00>
+(,(\d))*a	1,2,3a	,1ba
+(a(b)?)+	aba
+(a|b(c))+	bcab
+(?:(\w)=(\d);)*	a=1;b=2;c	x
+((a)|(b))+	ab	ba
+(.)(.)?(.)?	ab
+(?i)[a-c]+É	ABCÉ	abcé
+\w+\s*(?:,\s*\w+)*	a, b,c	a,,b
+([+-]?\d+)([eE][+-]?\d+)?	1e5 -2 +3E-4
+## Random patterns
+\W{2}?[0-9b]*+	bb-	b<u000a>Bé-_A-<u000a>	b-_Bé_
+[a]++	<u000a>		A1B
+\Db{1,2}(?i)		 Aa	 _ <u000a>béAb
+[\-&&[^a]é]++_*?_{2,}	b<u000a><u000a>baA	-B1<u000a>_AAA	a-a--
+\s{1,2}é{0,1}	bé-a-<u000a>_	a_ 1	 Aa-1a
+é|[^b]{2,}?	bBb<u000a>BaaéA	<u000a>	a-B11b-
+bA{2}	Béa	-<u000a> a__aé	<u000a>éé 1Abb
+_[a-c\wa-c]	_B<u000a>-1é		B
+$|(^)	<u000a>1_	-é	BA<u000a>A<u000a>A1B
+\k<n>ab	_A-BBAAb	11BA<u000a>AéA	-Ba1aA-_-
+[\p{Alpha}\Wa](_)	_<u000a>a_-1<u000a>Ab	 bé1<u000a>--1 	 
+[^\p{Alpha}\p{Upper}]{2,}	  	Bb 	<u000a>aBé
+[\-A&&[^1_]](?<=é?+)|(?=\Da)b	ab1	1B	
+(?>[1A\d]*[a])|((?<n>a)?+|1)	Bb1<u000a>B	<u000a>11	
+\Ba??\W?	Bb	<u000a>ééA	BB
+1\d1*?	11é_B	é	<u000a>baA<u000a>b
+\R{2,}?A*\R	A<u000a>bé-	B	A1aB
+_?[\s]|(?!\G_)	- aBéa- 	a_Aéé	
+_?+|[^\d&&[^\w1\-]]	a1_1ba1B1	<u000a>B	aA
+\Qa.\E{1,2}(?<=_1[^\W\db])(a$)	AA1Bé1B  	a_<u000a>a	abb-
+(?x)|b\z\k<n>	<u000a>	-<u000a>_ 1bAAa	Bb-B-a
+([\w\p{Upper}])\u0062|B	 b_	b	11
+[\W]{2}	<u000a>	éb	B<u000a>
+_\Z[éa\w]	_1AB<u000a>	b1 _AA	bBbBBBé-
+B(?!AA)	A_-A 	b-bBbébbB	1<u000a>1b1é_ 
+1b{2}?|(?=(?:a*|\Qa.\EBa)(aaa))	 -a	1 	B1_1Aa_
+_{1,2}\D{2,}	<u000a>-<u000a>b  Bb1	B-b  -1éé	
+b(?<!B)|_	<u000a>_<u000a>AA		b <u000a>_1A1b_
+Ba[^\w\w]	_b 1<u000a>_-Ba	_ -1-b-	<u000a>1-béa1<u000a>B
+\k<n>?+	1 -<u000a> a	 b--	
+1(?!_)\u0062|(?<=_|b)	_aéA-a	_	_<u000a>b BBb 
+_|a{0,1}[^\p{Alpha}&&[^a]\-]	Aba <u000a>-1a1	 _A-B-1 	11<u000a>bb
+[^a-c\W](?>(?<=a)^)\R	A	b-bbb é	- 
+[\p{Alpha}é\d]+	 éé1-éA_1	é<u000a>a1aAA-	
+\k<n>+(?:$)|[^0-9[\wA]\w]{1,2}	AéBBéé_	é-Ab<u000a>-	 é_BA-B_<u000a>
+[\W&&[^a-c]&&[\w]]^		A-	-aé_é_é a
+[^b\w]{2}+	1_1AA B1A	a- <u000a>BAB1	éb1aB_
+\u0062\A	<u000a>-_	_ 111éa	AA_<u000a>Aéb
+_++b{0,1}?		<u000a> b<u000a>b_ébé	
+\R|(?<=[a-c[b]]é)	1<u000a>_<u000a>	A_	 <u000a>bé
+BB{2}(?i:\Gé)|_\A(?<!$|[aA][^\p{Upper}é]?)	_AéB	B é_ Bééa	_A1a
+(?!\R{2}?A{2}+)b_{1,2}	A_ba	B1	<u000a>é
+A+?\h[a&&[^éa]1]+	_ _1-1é	a -11-	é1
+[_\p{Upper}0-9]\d{2,}?|[é0-9]([0-9b\d](?!^))	11	<u000a>_-	aa1
+1(?x)		<u000a>AAb<u000a>A_<u000a>	-
+1(?<n>Bb)|(?i:é{2})	 a<u000a>Ab1é--	Ba <u000a>Aa A1	1aé_<u000a>_A
+B{2,}?	_1	--bé- 	_- b<u000a>-B1-
+((?<!_b)|b)		11<u000a>  <u000a> 	1é
+A{2,}	 	<u000a>-<u000a><u000a><u000a> 	b1
+[\Wa-c]|\Qa.\E	b	é-b	AéB_1ab
+(?!(?<!é\k<n>)b)++	a	Bé<u000a>bba	_béaa
+[\p{Alpha}]++[^\-a-c]{1,2}?	BAé<u000a>Béb-a		
+A{0,1}+\S	aéA1	BaBéBB<u000a><u000a>-	_A
+(?>[a-ca-c]a)A(?:^)	Ab	é 1b  b	a_A
+B{0,1}?|(?i:(?i:a{2}?|[\s]))(?>(?=\da)B+)	<u000a>bBéBB	B_bB<u000a>a _B	b 
+[^a-c\p{Alpha}a]{0,1}(?=a)	_1	a<u000a>	<u000a>b
+(?m)\D+|b	A		é1a
+_|(1{0,1}+|\d\d+)a\R	A 1Aa B<u000a>_	A-_b	Bb<u000a><u000a>_
+\R(?<!(?>\k<n>{0,1}a[\s])){1,2}?|1[1a-c]??	_ -		aa<u000a>
+[é1]{1,2}+[\p{Alpha}a\d]{2}	_aé	11b-_éa	b B1a1A
+(?i:A{1,2}+|[[0-9]][\s])A1|\Qa.\E?	_1		
+.+?(?>[_\d]B\x61)	Aa-a	1<u000a>1_ <u000a> 	1 B A<u000a>A
+[^[é]]		B __	-_<u000a>-bb-
+[\s\-\d][^\W\Wb]{2}?	é<u000a>-bBBéB_	Aé__éb<u000a>aB	
+\W\d?1	1-<u000a>	a_ba <u000a>BéA	aB é
+(?i:a(?=[a-c_&&[^a]]))_	<u000a>-A-AéB1		_-1é 
+[_\W](?<!B[^\d])\Qa.\E	   ba__Ba		_aBé
+(?=A)B	bAAb-	_a	-1<u000a>
+(_)é{2,}?(?:(?>a{2,}+))	_<u000a>_ _1-	 b_	_aBa<u000a><u000a><u000a>
+_a[\d]+	 a	é1 <u000a>Bb	  AaA<u000a>1
+\Qa.\Eb[A\-_]*|$	 b<u000a>abBbBa	ab-	 aBB<u000a>- 1B
+\b1{2,}?B		bé a aa	 _<u000a>-aé<u000a>
+[\dA](?!_)b	-B-éBé_<u000a>_	aA	_-b
+b{1,2}?[\Wa-c]B		A_a	
+(?s)(?i:a)(?>1(?<n>$[a-c]{1,2}))		A_A 	1éa<u000a><u000a>__-
+(?:_)[\s\p{Upper}\-][a-c&&[\da-c\w]\s]	-B1éaé_	éaé_	b1-1_
+1(?!a)??	B1-	<u000a>A	Aaé1<u000a>aBA_
+[\p{Alpha}bb]{2}	ABb	b1a- 	 
+B{0,1}\h{2}	<u000a>1ééb1BBA	B1éBa	a_
+[\p{Upper}0-9_]	éa a<u000a>B1B	1	B <u000a>B-1_
+\s[^\s\p{Alpha}]	1é <u000a>	b1  é1a	-_
+_{0,1}		b ba1éB	B<u000a>Aa_éé
+\h{1,2}		1BA<u000a>	ba
+(?i:1){1,2}?a(?i:[A]([a_a-c][_]{2}))	 éa_é_BA_	<u000a>éé--<u000a>Bé 	aé1_ -é-
+\u0062+			b a1<u000a><u000a>
+\h{2,}?é{2}?	11Ab_ <u000a>	BBéb-<u000a>11	bb
+[éab]++	ABAA b-  	_ _ <u000a>_-é	-é_b_-
+a[[\w]\s1]	   é	é<u000a><u000a>aAAabé	
+(?:A{2,})\w	 A<u000a>1B1-A	1baa1-bé	B-aa-
+(?i:(?i:a[\W_]a){2}+B){2}	<u000a><u000a><u000a><u000a>-Aaé	-	é-1 -a1
+é(?>[\-\p{Alpha}][a])++	 BAb_-<u000a>éb	_1__	- <u000a>-1 Bab
+[\-é&&[^a]]	 aA	1-é	B_BBB
+(?:(?:aa*a)(?i:[a-c]))		1	<u000a>
+((a)\R++)B[^\sé\w]	<u000a>A11<u000a> 	-bé-b	<u000a>é<u000a>ééb1a
+1\w*+	<u000a>1_Bbbb	<u000a>	A
+(?:\Qa.\E[^\-])a	 a1aA<u000a>-<u000a>	é 1 _ -	A-<u000a>ab_A1<u000a>
+[1A]|.	BA_	bbB1b	-A1 BBéba
+[a&&[^a]0-9]{1,2}+	1	b	-A
+(?>A)_A{1,2}	 	BB11_ B	bé<u000a><u000a><u000a>B_
+_(?<=(?<=[1]\w))		-A aB1ab	éa
+B[é\p{Upper}]{2,}b|(?>[aA]|Ab*+)	_1	b	AbaB_é
+_{2,}|(?<n>é[a-ca\p{Upper}]?|\1B)	bbB 		_
+[[\s1]a-c]1{1,2}	<u000a>_ Aa_	-é<u000a>1	B<u000a>-B1a1ab
+.{1,2}?	é<u000a>b	<u000a>_-a-AB_a	ba1b-11é
+\k<n>{2}(?<=\B[^1])	 	<u000a>éé- -Bb	 A B
+(?i)[^\W&&[^a]]((?:.{0,1})1)	-<u000a>		<u000a><u000a><u000a>a_
+1{1,2}	-Ba-	1a	  -<u000a> - _B
+[^_a-c][^a](?=A[\d])	BaaBAB1	B_Bab--1é	1
+(?i:1{1,2}+)[a[Aa\s]&&[^a]]?+|b?b?	-é	é--é	
+[a]\d{2,}?	é<u000a>a-	<u000a> b	a _é-<u000a>
+(?<=\k<n>{2}[^1]{2}+){2,}	bAbé 	-A	1__Aa<u000a>a
+é|(?![0-90-9\p{Upper}]?(?<n>1{2,}a)B)	1	A éb	éaa bb 1 
+B(?i:(?m))	<u000a> 1a	b<u000a>ééb	Bb-_Aa__A
+[a[^\p{Alpha}]]{2,}+(?=[^\-](?:a))	_	BéA a<u000a>AbA	_
+_{0,1}+	-é-1<u000a>A	<u000a>éB-<u000a>	 a
+_\Qa.\EB	_b1_ba é-	ba_b	é1béA a
+[\p{Alpha}0-90-9]	-	éb<u000a>	aB1 a B<u000a> 
+\Z[\p{Alpha}_]	b-__	abBB<u000a>é_-1	-<u000a>a-__
+((?:1a{2}))b??|_((?=a|.{2,})\1)	 A	_	- é
+[ba-c&&[^a]]{2}\z	-aé	Aab1	 aB<u000a>__<u000a><u000a>
+[a-c]??	1béB-BAB	BéAé	<u000a><u000a>
+1{2,}(?i:([\W](?i)\d*+)|(?<!b))?	-1	1B B	b 
+(?>\z(éé))	-é1	B_ bB	<u000a>
+(?>(?<=aé)[^a-c\W]_|(?i))	_a 1a	é_BbBAé	AA 1 
+[^\da]\x61{0,1}	aB1BA-1<u000a>	<u000a>bB<u000a><u000a>1 1é	_B -_
+[[^\w\p{Upper}a-c]\-]_	bB1 -	éaé<u000a>	<u000a>AA
+(?<n>B{2}?\B)	aABéé		-b_b<u000a>-b
+(?=(?<=_)([\d]\G){2}?)	<u000a>bbAbéA<u000a>	B	<u000a>Bbé<u000a>
+(?i:[a-c0-9\W]){2}_	 a a		1ééA
+[\-[^\-\s\p{Upper}]]	a-éé		<u000a>_Aba <u000a> 
+\R(?=\Qa.\E{2}+)B*?	-B ba1<u000a>é	1<u000a> _	1<u000a>B1é
+éa++é	1_- _ a	B	1 AbAB
+(é){1,2}	a--bb<u000a>		é b<u000a> b<u000a>éA
+[^\d\-][\Wa-c1]{0,1}b	1A _BAé	b1Ba-<u000a>1	 
+(?<n>aé)[^\w0-9a-c]|1{2,}	 B_<u000a>aA1	1BABéé1	
+[\W]{2,}	__1	-<u000a>_A1_1	_B-_1
+[^\w\W]	ABé	a_Abaa<u000a>	béé<u000a>-__1
+a(?i:b)	A		-Baé-__a
+(?>B+?)B{0,1}+	 a<u000a> 	--Aa1_a	a-aB_<u000a>
+\h[\W[b]]{0,1}?	1_-b-B_A		B
+[A]??a?[\p{Upper}\WA]|(?<!(?i:[^\d])|b.)é	1__ -_A	_1-A  A-	é1é béa
+[a\s]B++	 B_-1a	1	bB aaéB-
+b*B{0,1}+	Ab b1<u000a>Bb 	1b	<u000a>
+é(?<!b)b	bbAééa<u000a>B	<u000a>aB1<u000a>bb<u000a>	 
+[a\d&&[^a]]	bAB	_ 	é 
+[^\s\w]+?(b(a)?+)?+|\u0062{2,}	b_<u000a> b_	-bBa1_ éB	-B- B 
+(?<!(?x))	b-Aaa-	<u000a>a<u000a>AA	 éa1
+[é\d]|[^bb[^\-]](?i:\w{0,1}+é{1,2})	1_é1BéAb 	 	
+(?<!A)1	B-babb	-ééB_b_	1é
+(?<!1{2}+[^[é0-9_]])		1-_ é 	_
+(?i)\h(?i:_(?i:a|a{2}+){2})	 	11Bé-ABbA	éa--_B-1
+(?i:b)	A<u000a>B1<u000a>é_1<u000a>	-<u000a><u000a>ba-1	Aa <u000a> é<u000a>a
+[^a-c\s]é{0,1}+	bB_<u000a>  a1a	a_	b<u000a>
+\S{1,2}?(?>[\-é1]|aé){1,2}	ébéb 	bba11	<u000a>b
+(?=\R[^\W_]??[^a-c]{2,}|_{1,2}?)a{2}+	1 	<u000a><u000a>__B_A	_A-é-
+\s{1,2}_+B?	B  1_-BA	AbB-aé	b-1B
+b*?(?:[^b\d]{0,1}+)	1-b<u000a>A1	<u000a>1éé	-ba
+\A1\w{0,1}+	é-	1_	a<u000a>1_
+((?<n>[^\p{Alpha}_]{0,1}+)[\W\w]){1,2}?	 	éé	a<u000a>---a
+b(?:[\p{Alpha}][é1\s]{2}?a)$	AAaA _	<u000a><u000a>Ab-ab	b<u000a>B-<u000a>_a
+(?i:b*?\d)	A1		-b
+(?=(?i:a){2}?)(?!([a&&[^a]]?)(?<=[^_1]))	-<u000a> 	<u000a>A	_éa
+(?:[^A[\p{Upper}_]é]{0,1}+(B{2}?)+é)B	<u000a>		b
+[^\s]+A	A-Bbaa	 bbé 	<u000a>
+[Ab\d]{2}?	é aéB	bbb----1	  
+\d{2,}Bé	aBBB-B<u000a>b 	1B	AAAé
+[\p{Alpha}éA](?i:a)	1B1AéB<u000a><u000a>	é<u000a>ab___B	bAB -a_
+A\h\D{2}	a_1	B<u000a>	1B-a1-b_
+é{0,1}[é]	<u000a>b<u000a>Bb_Aaa	a<u000a>B	é<u000a>-_B
+(?!(\w)[[a]\p{Alpha}]++)|a	<u000a>--éa a<u000a>	b_A1B<u000a>	_-Aa-<u000a>-1
+(?<=B{0,1}|(?:1a))?(?=B+(?x))	a1-1-	_BBa	<u000a>é
+\W+a{1,2}	<u000a> -  a1		bABA -
+_?[[\p{Alpha}éA]\W]	éé  é_b	 <u000a>é1-aa	B_A B
+a{0,1}+[^\p{Upper}\p{Alpha}[\Wa\w]]	-a<u000a>é b	_<u000a>-<u000a>a-1<u000a>	b 1Bab
+\BB|\A	1a<u000a>	<u000a>_	1a -B
+\d{2,}	 	B1B-B é	- 
+(?i:(?m)[^\Wé\d])	a	A <u000a>	BA_<u000a>B
+[^[\d]\p{Upper}]1{0,1}	b	BéA-<u000a>	 _
+B((?:é\W)A)++	<u000a>aA	- <u000a>-	b1b_-
+\u0062??	<u000a>a	_-___é1 -	1--1
+B{1,2}?	-aébB A-	b-A_B 	ABA_a b
+([aé\p{Alpha}]B){1,2}	_bé<u000a>B-a	_1-b	
+(?<=[^\d])	_	é<u000a>a	-1b -Ba_b
+(?!B)	b_1b 1		_Aé<u000a>1é
+[_0-9](?i:(?<n>a*))(?<n>a(?:\A))	 -1-_	_<u000a>-	
+([\wé]{2,}[^\p{Alpha}]){1,2}	B	 	 1- é11b
+[a-c&&[^a]\p{Upper}]	BA Ab 	aa_é	_B1
+(?:(?<!\S|\G1{1,2}+)[^\wé0-9]B)(?<n>[0-9A])	b		Aé_1
+[\p{Upper}\-\d]	a-éb	B-b1 -	 <u000a> -
+(?<n>(?<n>\2|[\p{Alpha}1a]{2,}\Ga)(aa))\W	AB 1_b<u000a>	b1 	-
+(?:(?>a)A){1,2}?(?>(?:a{2}?A))	é1- a	1_A	
+1|([b[\s0-9\d]]{1,2}é)*[^\-0-9\W]	b1A1	Aab	é<u000a>b é é
+(?<n>\Qa.\E[0-9])	1a-BB-AAB	_éé _	
+B{1,2}	_	 ab-B	  é
+[\p{Alpha}]	 	-_-	_b
+_\s?\w*	AA_aéé_	-1 <u000a>B	
+([a-c]A[\p{Upper}\p{Upper}])[\W]*+	-1-é_	<u000a>B-	1A
+(?=éb{2,})|B	1a1_		
+A((a+[^\s&&[^a]]){2,})?		éAé	BBé_a ééb
+[^_]*[\d]|_	-B_	ééB -é	aBb é-1
+(?:A\w*+)	B__é<u000a>a<u000a>	AB1<u000a>abaab	-
+AB{1,2}+	aa1<u000a>1_Bb<u000a>	1AéAaé 	 1b
+.|([\dA][^\d])	é-	a__<u000a>	A1Ab 
+a(?=[\p{Upper}&&[^a]]a?+b)	 Aa1aA 	AAé<u000a>bé_ 	B
+1{2}|b	_<u000a><u000a>1<u000a> <u000a>b		b   aa
+[^\p{Upper}_]	bB A é1b	- _A	bé
+b[\p{Upper}_\W]{2}?	aB	1é_	_Aaa-
+[0-9\w\s]é	 	BA	<u000a>aA 11A
+_{2,}+b|b*?	é	 bA-	
+(?!\k<n>{2,}?)\s|(?s)(\G)	-Abbé_ aA	_B<u000a>AA-1	<u000a>1_a
+[^\p{Alpha}][b]	éAbébb-é	 b_<u000a>	a
+[\d_é]1{1,2}?|B{2,}?(?<n>b{2,}?B{2}+)A		baAaB1	1_a 1é
+\S{2,}é(?>[a-c1]\R)	1ab	b1éé-1b	- AbbBa1 
+(?=\x61(?<n>_b{0,1})|_{2}(.?aB)[ééa-c])A	éé_	<u000a>-é -1-<u000a>	1_1
+\d1[^a-c_]	BBé1 B<u000a>A	-é _- 1b	B _
+$[\p{Alpha}]|(?!b_)		bab-	bé 
+\s{1,2}	<u000a>- 	<u000a><u000a>a<u000a>B	-a_
+((?<=[\-b&&[a-c]])[^0-9]{0,1})A{1,2}(?s)	1	Bé_-éé	b
+\s{2,}?		--<u000a>--a_a	__a-aA é 
+[^_a-c]\S		B<u000a> B	 aaé1BaA
+(?<n>(?i:A{0,1}a)++|[\da]1(?=A{2,}\D*))\h	b<u000a>B__<u000a>-bb	A11	 aBA1<u000a>a-
+AA{1,2}(?s)	baA A	é_bBbb_1	<u000a>-1
+[^\W_&&[bb0-9]]??1{1,2}B	A-b ba	  <u000a>Bb	<u000a>
+[\W\p{Upper}][A]{2}		é-B  bAa	B-a-
+B(?<n>é{2,})	<u000a>bBéb	béA b-<u000a>	A11
+[^_b\w]*é(?-i)	<u000a>Ba<u000a>	b<u000a>b-ab1-	a -_
+A{2,}é??	ABé	_bé_ -a	A_ 1
+A*?[é]	éB-B 	- 1<u000a>	<u000a>
+[\w]1|([\-\s]{2,}+)	éé1ABé b	A_<u000a>a-é__	a1
+AB{2,}	_B<u000a>-- aé	<u000a>B-b_éB1A	b<u000a>
+(?<n>1{2,}+)	a<u000a>	<u000a>-	aA-é
+[^b0-9]?(?>\x61(B)|1)(?>[\wAb]\R)	<u000a>_ é<u000a>a-1-		1<u000a><u000a>AB
+[A\w](?i:.A?)	é B<u000a>	-a<u000a>b___ <u000a>	B<u000a>é
+b{0,1}+\d{1,2}?	A-abA	--B1B	BBéBaA1
+(?i:[^é1])|b			_AAB
+_[é&&[^a]]\G	B-bé--1a	 1_<u000a>-	__AAAb-
+\s\B|\G(?<n>\u0062)	-_bB<u000a>		bAaébb-aB
+A{1,2}?		 a	AéA A
+_{2,}[^\-\p{Upper}]$|[^b\-\w]\d+?	_b b1_	bba-1bB	1é_<u000a>B11- 
+a(?:Aa*(?<=é))+(?i:\G)	-1A 	1	<u000a>aéébébéa
+\D\S|\S{2,}+	 bB -	 <u000a>_A	
+\Qa.\Ea?+	aé <u000a>AAa<u000a>b	1A_B1	bA-1
+[A1a]{0,1}((?>a)é{2}+){2}?[^\W\w]	ébé_<u000a><u000a>1 	_<u000a> 11Abb	 -_Bb_ 
+(?=\S)	béb1A-aB	A	A
+(?<!é)\B	-<u000a>AB	1A_1-B<u000a>-	<u000a>  
+1(?:é{2,}?)[^\s]*+	1	 <u000a>1___ 1	bba_a<u000a>_a 
+(?=\G)B?	<u000a>a<u000a>a1B	é__A	bAéB 
+[\p{Alpha}]++	-BéAé_B<u000a>é	aaa<u000a>	_1BBA-
+(?!a{2})	é<u000a>-é Aaé 	Aa é	Ba1<u000a>1aB
+\Aa{2,}A	b 1- -é1 	éBé-<u000a>a	
+(?:AB)[0-9\W]\b	-Béaé-	<u000a>b	Bé<u000a>
+b\Z|1{1,2}?		_<u000a>BB 	-
+(?>\s)	1éa aa 	<u000a>Aa	1
+é(?>(?i:é))	 Bb<u000a>-_ Aa	-a	é
+[\-a]{0,1}?[a-c&&[^a]]	1-aa1aa		AAabb1aé_
+[\w[a-c]]	BbB bbA	aa1A11_-	AA
+[^\s]			
+[\-a-c\W]{1,2}?_{0,1}(?!$(\B)|[\-\-]{2}+\A)	<u000a>1éB<u000a>é<u000a>	é_é_	 _
+[^\-](?:\b1)	Bb _B	- <u000a>1B _-	__ a
+a\S1{2}	<u000a>Aé_<u000a>-	baa<u000a>	_é1 _<u000a>A-A
+(?i:(?m)1é{2}+)*?	 -_a-	AAéA 	éAéB
+(\S{2}?(?<n>\D\A)*)A	--	a	 <u000a><u000a>  1 ab
+(?<n>1{2,}+)	B	-<u000a>é<u000a>A	<u000a>1Ba<u000a>
+B[\W\p{Alpha}]	aééb<u000a>	_B1BB	
+b{1,2}?(?<n>(?m)1\b)	b<u000a> <u000a>1A	_A11	 1
+$\A(?!(?>Ba))	a1A_ébb	1Bé-b _1	
+\AA*|_*\h?+\D		_A B	111Bé   
+a(?<n>[^a]++)(b*(?:a)+?|(?<!a{2}))	BB		 é<u000a>_ 1
+[\-A]{2,}?A	a1B<u000a><u000a>	é1aaé<u000a>b1	ééb1Aa
+(?=1{2,}|é)[\-\s]b	a	_éAA	A éba
+(?>B_(?<=_))	<u000a><u000a> b<u000a>b<u000a>-é	b<u000a>Bé	a<u000a> 
+\w\B1?|(1_)1{2}	Bb1B1	 _b1	a-a1BA_BB
+b|(?>é[^\Wé]|1\D)(?<=(?=\s{2,}?(?i))A)	 _	<u000a>bBABAa	bB<u000a>é11
+a{2,}?é	__--<u000a><u000a>_1é	 _bAA_1	<u000a>-a__-é-1
+(?i:(?>\G\w\u0062)*+1{0,1}?)(?<=Ba)	- b_ ébb	A1	<u000a>a-Bbé
+\Z(?=[^\d]é+b+?|A{0,1}+_)	Ba_B	éA<u000a>1bAB	 _ a-aB
+\Qa.\E{2}\z	b11a<u000a>A  1	-a<u000a>	1-b<u000a>b_
+(?=(?i:a))(b{2}+|(?!A*?a))(?:\wA|B\hb)+	b	é	
+é{1,2}+A|[^aA\-]?+	bbaBb111 	é-éa -	Aé
+[\-\w]1??	_	B-é-<u000a>	B1
+(?>éa)éA{2,}	11-BA _B	é1bA-Bb<u000a>	B a1
+[1\p{Upper}]{2,}+1|[[_]éé]A??		1é	
+é|[a]	<u000a>	 éb	
+(?>[[1]]_|\k<n>)*([A]){0,1}	<u000a><u000a>b	é1éAa	-<u000a>AA1
+([\w]{1,2}?)(\s?)		 1bB__-	abéB_
+é{0,1}?|(A[b&&[^a]]|\W{1,2}1[^[é]]{0,1})	é		
+\B[\w]+|B		A-	_B<u000a>
+b??(?<!\s{0,1}?\z)[\-]		1b1-A _-A	B1_b
+[[\p{Alpha}\d\W]]	aB-	<u000a>Béé	bb-_
+\R\Qa.\E		 A_-	b<u000a>
+_{0,1}+\W*+\S?+	B1 bééBb	_ B-1é	<u000a>1
+A{1,2}+A	-_	-é	
+b{2,}b_	1-	a1	_ 
+(A_[\-\p{Upper}]*+)(é{2})	__bA-1	B	a_a
+[^0-9a-c]B\u0062	-1Ab_1	A	-bAéAAb1
+_{1,2}+\s	_<u000a>A	a	-A
+é[b]+1	<u000a>éaBé-AAA		-<u000a> 
+(?i:B){1,2}[b]	b-_	é__	 é1ééé
+(?<=_[^b]|\Dé)	_bé-éa	_	_é<u000a>B 
+a??b|[\s\p{Alpha}\-]é{1,2}+	<u000a> ab	Ab- 1-	B<u000a>-aa-<u000a>
+[\W\p{Alpha}](?<=\Z)[^b]	<u000a>1Aa_A	A<u000a><u000a>b 	B 
+B\Qa.\E_	Aa	a_<u000a> A-bab	
+_+[\d0-9\w]|[a-c]{1,2}?	_ _		
+BA{2,}+		_B_ébAAb	_a-<u000a>1
+1{2}?A\S	b1b-a 		aBBa1 BB<u000a>
+é{0,1}+b{1,2}+	<u000a>	a	B<u000a>B-aa
+A[1]{2}(?<!_Bb)	-A<u000a><u000a>	1b	AéB
+(b)?+\w\1	B   _a-A	_	
+\B|[^\p{Alpha}]B{2,}	é<u000a>1	éBab-	_b-
+_|A(?<!^\S)	1a1Bé_1<u000a>-	aa	11b
+(?:é\h{2}?(?=[^\p{Upper}]{2,})).{2}?	<u000a>aab<u000a>-ééA	_-b<u000a> 111<u000a>	<u000a>A--
+[\p{Alpha}A]	AA<u000a>1b_b	a	 __AééA
+(?=[^\d\p{Alpha}]{2,})b	-	 bbéA-	
+(?<=a[\w\p{Upper}][\s\s])|[^\p{Upper}\W]b	Abb	aBbb<u000a>_A	1-béA<u000a>
+[\W\w&&[^a]][0-9\w0-9]{1,2}+	_	 - é-1	<u000a>b1- 
+[\sb]	<u000a><u000a>é		a<u000a>
+b|b{2}(a(?!BA?B)B)	éb- éA1	é 	aBbbb-1-
+\d{2,}b	_é	AéA éA 	é-abbaB-é
+((?i:1))	é-B 	_b 1Aa<u000a>	éa_<u000a>
+[\s[^é\d\p{Alpha}]]{2,}B		<u000a>AaAéb-AA	aBA<u000a>
+b*+é[^bbb]{1,2}	aBa1BaABb	A éAa_	-aé<u000a>_Aa<u000a>
+[\d\p{Upper}][a-c\s]	é1_ --	<u000a>AB<u000a>A-Ab	Ab<u000a>
+a|[^b\s]*+	1A-B _B	--a1	aA
+1[0-9&&[^a]]	_BB- -	Ba-<u000a>é<u000a>1	B<u000a>é<u000a>
+\D[^11]	-b 	_-_a-	<u000a>B-a -_-
+b{2,}\A		Baé1bB--a	é_1-b
+(?i:(?<=1{1,2})é*)	-B _<u000a><u000a>_	1_b	_1Ba-éB 
+[^1]{0,1}		A	é_b
+\b(a_[^a-c])1	 	_	
+(?>B)			  1Aéb
+_{0,1}?(?<![^_b[_]][\W[b]]?A)	<u000a>-<u000a>		1<u000a><u000a>B-<u000a> 
+[^é](?:(?i:a)b.)		é1-aB	ABba-<u000a>-1é
+\d([\w1é]\W?+){2}[^éé_]		 _<u000a>---1<u000a> 	
+[A\d]_{2,}	 BBaBBbbA	a1- -	-B_ 
+(?<n>B){2}+B(?<n>b(?i)*){2}	1A	<u000a>A	<u000a>B1é1
+\S*+\h|é\s[^A\s]?	_-<u000a>-1	11-__1B1	é1B- 
+[A]é{0,1}	AB_1é-__-	aé-	__B_
+\h{0,1}+\h	-AAé		B_<u000a>aaéAé
+(?=b*[^\p{Upper}\p{Alpha}b])	<u000a>é_1_éb <u000a>	_<u000a>bB<u000a>	<u000a>b
+é(?<!b)|(?i)A{0,1}((?i:1[A\w\s]a)?)	a11é-	-1A1	1 <u000a>B_é-B-
+A{2}|(?<n>\G|1)		baé	b
+_+?[^\p{Upper}]	A-BB<u000a>	1a	B
+B\x61??\S	-A a-A	B1	
+[^0-9]	__1_aA	 -A-B1	ébA_a<u000a>_
+(?i:_\Z)b	a--<u000a>	1  	b bAA bé
+1{1,2}+\B	<u000a><u000a>_A	 ébé 11-B	<u000a>é_
+a(?>[a-c\w]{2,}.B++)	A1-	 --Bb	1A_-11_
+[^\w\W]?+[\p{Alpha}\-&&[^a]]{2}	_aéé	<u000a>é_a_béA	_<u000a><u000a>BB<u000a>a
+(?=b{2,}_{0,1})é	-BBé-BA	-B - <u000a>	Aé--bb
+(?<!A\R(?i:a))(?!(?!\d))		é _<u000a> _A<u000a><u000a>	_éb
+(?i:b|aA{0,1}?)	1B  a	-<u000a>	  
+(A)é\k<n>	A_é1BA-	é1BBéé	b<u000a>-
+(?<n>[\s\w])	aéaéb<u000a>b<u000a><u000a>	b1<u000a>aé_1-	<u000a>-A_ -
+1{1,2}é|\z	_1BAbéb	1A 	<u000a>_-b<u000a>
+(?<=(?x)b)([\p{Alpha}\s])	a_--	__-BBabé1	 é-A-
+[\p{Upper}]	_Aé 11é	1B1b-	a
+\x61é	-Aéb<u000a>	-é- B-b	
+A(?:(?=a)(_))++\d	-é-1<u000a>_1		béb-- B<u000a>
+\R?(?!1??)?|(?<=a[a\-0-9]B|\D\G)	__B<u000a>	é	 <u000a>1
+B{2}[\s]|B		b	_<u000a>  Ab 1
+\D{2,}	é-bb1<u000a>	-ab-é<u000a>é	1a1
+[\p{Alpha}0-9\W]	_	b1a_1_Aab	
+B{2,}?	 	-bbBB	 b1
+[ba-c]*|[^\d]?+[^\p{Alpha}\-a]	aéaaA__1-	bb	éé<u000a>_é
+(?!A*)?\S1	<u000a>1b  1	b_é<u000a> é-A	éAé
+(?>(?=\Aa*)|\ZA{1,2}+)|((?>1)1(?:a[^\d]))é	bBébb1B	_a-AA	AbbABAb1
+[b\w\w]?+b[0-9A]	_ bA_A1	ébb <u000a>é-1_	éab<u000a><u000a>1a<u000a>
+(?i:_(?<n>(?x)a))_(?:(?<=a))	bB1__-<u000a>A	é	bé
+a{0,1}	é_aB é B<u000a>	aB<u000a> 	_BéA-_éB
+_{2}?a{2,}?	é<u000a> B<u000a>		_é1
+\Qa.\E1|1	B	a_é	b-é
+A{2,}(?i:é)*		-éaa	b_b-AbBAa
+[\d\d]1	B<u000a><u000a>1éa 	aaA	é1é <u000a>éb -
+\d{2,}B	B1<u000a>	B é <u000a>	éBb1Aé_b
+1{2,}?(?!é)	aaA11	A B<u000a>  	_ 1A<u000a>_<u000a>
+b{1,2}B[a-c]	A baaAé	-ééb1_11A	B_ba
+[\wé]a\b	-aa	<u000a>ba<u000a>AéaA	
+^[\s&&[^a]]B	éAbB_b-	1é_11_ _é	1bA_b-B_B
+(\h{0,1}[\-a\p{Upper}](?>a{1,2}_))	-ABB	ébA1é	A-a
+[a\p{Upper}](?i:_+[\d])	1bA _bAa	B1-A	 _A_B  
+é{2,}\D{1,2}	<u000a>a	é<u000a>aa	b_éA
+1b{1,2}+	- aA--	a	<u000a>béA_
+(?i:[\wb]{2,}\u0062??_+?){2}+	Bba a1<u000a>a	AébaaaaB	-<u000a>1 
+[^\-ba-c]	-B1A-é	-_B<u000a>a-	-a1
+[^é](([\p{Upper}_]+?a)\w|\d++\z(b))	<u000a>é_1bB	Ba-<u000a>b	<u000a>éaaé 
+.b{2,}		_b-<u000a>	B1 _-<u000a>-
+\S{1,2}+\G	Bé1	-bB  B_b	_-<u000a>-bb
+[\p{Upper}_]1é	1	a_1aBa _	1éb -b<u000a> 
+(?=A{2,})		_	A_<u000a>
+(é)|b{2}?	_aBba a		b 
+[b\wé]?+	- éa<u000a> <u000a>	1AABb-b	 bA_é1B
+(?i:_)\b	é_1a<u000a>1_b1	a<u000a><u000a>b	A 
+\W[a][a-c1]?+	  B_A	é A-A	_
+B{2,}	<u000a>1-<u000a>1	-1<u000a>bbaB1B	bbA_
+a{1,2}?b++	Aaé_aé _	 <u000a>--B1<u000a>	_ABAa
+[\p{Upper}]??	<u000a> 	 AA	1-
+_[^é\s1]{0,1}+é	1 	 -	 a
+1{1,2}	1aéB_B	1<u000a>é<u000a>_A	1 1A  1 
+1{0,1}+		B1_	<u000a>b1
+b{1,2}?	<u000a>Aa<u000a>	--	

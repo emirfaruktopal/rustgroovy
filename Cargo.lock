@@ -323,10 +323,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustgroovy-regex"
+version = "0.0.0"
+
+[[package]]
 name = "rustgroovy-runtime"
 version = "0.0.0"
 dependencies = [
  "num-bigint",
+ "rustgroovy-diagnostics",
+ "rustgroovy-regex",
 ]
 
 [[package]]
@@ -344,6 +350,7 @@ name = "rustgroovy-stdlib"
 version = "0.0.0"
 dependencies = [
  "num-bigint",
+ "rustgroovy-regex",
  "rustgroovy-runtime",
 ]
 

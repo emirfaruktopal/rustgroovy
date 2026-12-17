@@ -1,0 +1,1290 @@
+\d+	a1b22	1-2 3-5 part
+\d+	12	0-2 whole
+\d+	none	 part
+(\w+)@(\w+)\.com	joe@site.com, ann@x.com	0-12,0-3,4-8 14-23,14-17,18-19 part
+(\w+)@(\w+)\.com	joe@site.org	 part
+(\d{4})-(\d{2})-(\d{2})	2026-12-17	0-10,0-4,5-7,8-10 whole
+(\d{4})-(\d{2})-(\d{2})	on 2026-12-17 and 2025-01-02	3-13,3-7,8-10,11-13 18-28,18-22,23-25,26-28 part
+(\d{4})-(\d{2})-(\d{2})	26-1-1	 part
+^\s*#.*$	# comment	0-9 whole
+^\s*#.*$	  # indented	0-12 whole
+^\s*#.*$	code # no	 part
+(?m)^(\w+)=(.*)$	a=1<u000a>b=2<u000d><u000a>c=	0-3,0-1,2-3 4-7,4-5,6-7 9-11,9-10,11-11 part
+(?i)hello	Hello HELLO hello	0-5 6-11 12-17 part
+(?s)a.b	a<u000a>b	0-3 whole
+a.b	a<u000a>b	 part
+a.b	a<u000d>b	 part
+a.b	axb	0-3 whole
+(a|ab)(c|bcd)(d*)	abcd	0-4,0-1,1-4,4-4 whole
+(a+|b)*	aabba	0-5,4-5 5-5,- whole
+a*?b	aab	0-3 whole
+a{2,3}	aaaaaaa	0-3 3-6 part
+a{2,3}?	aaaaaaa	0-2 2-4 4-6 part
+a{2}+a	aaa	0-3 whole
+a{2}+a	aa	 part
+".*?"	say "a" and "b"	4-7 12-15 part
+"[^"\\]*(?:\\.[^"\\]*)*"	"a\"b" "c"	0-6 7-10 part
+\bcat\b	cat concat cat.	0-3 11-14 part
+\bcat\b	é cat	2-5 part
+\Bcat	concat cat	3-6 part
+(\w)\1	hello book	2-4,2-3 7-9,7-8 part
+(?<year>\d+)-\k<year>	12-12 12-13	0-5,0-2 part
+(?=.*\d)(?=.*[a-z]).{4,}	abc1	0-4 whole
+(?=.*\d)(?=.*[a-z]).{4,}	abcd	 part
+(?=.*\d)(?=.*[a-z]).{4,}	1234	 part
+foo(?!bar)	foobar foobaz	7-10 part
+(?<=\$)\d+	$12 13 $14	1-3 8-10 part
+(?<!\$)\b\d+	$12 13 $14	4-6 part
+(?>a+)b	aaab	0-4 whole
+(?>a+)b	aaac	 part
+[a-z&&[^aeiou]]+	education	1-2 3-4 5-6 8-9 part
+[^\w\s]	a b, c!	3-4 6-7 part
+[\w.-]+	a.b-c d	0-5 6-7 part
+[]a]	]a	0-1 1-2 part
+\Q1+1\E=2	1+1=2	0-5 whole
+\x41B\t	AB<u0009>	0-3 whole
+[\p{Upper}\p{Digit}]+	abCD12	2-6 part
+\p{Alpha}+\P{Alpha}	ab1	0-3 whole
+\R	a<u000d><u000a>b<u000a>c<u000d>d	1-3 4-5 6-7 part
+\h+\H	a <u0009>b	1-4 part
+\v	a<u000b>b	1-2 part
+a\Z	a<u000a>	0-1 part
+a\Z	a	0-1 whole
+a\z	a<u000a>	 part
+a\z	a	0-1 whole
+\G\d	123a45	0-1 1-2 2-3 part
+$	a<u000a>b<u000a>	3-3 4-4 part
+$		0-0 whole
+(?m)$	a<u000a>b<u000a>	1-1 3-3 4-4 part
+(?m)$		0-0 whole
+^	a	0-0 part
+(?x) a \ b # comment	a b	0-3 whole
+(?x) a \ b # comment	ab	 part
+(	a	invalid 1 Unclosed group
+)	a	invalid -1 Unmatched closing ')'
+[a	a	invalid 1 Unclosed character class
+a{2	a	invalid 3 Unclosed counted closure
+a{3,2}	a	invalid 5 Illegal repetition range
+*a	a	invalid 0 Dangling meta character '*'
+(?<n>a)(?<n>b)	ab	invalid 11 Named capturing group <n> is already defined
+\k<x>	a	invalid 4 named capturing group <x> does not exist
+(?<a	a	invalid 4 named capturing group is missing trailing '>'
+[z-a]	a	invalid 3 Illegal character range
+é+	éé	0-2 whole
+.	<ud83d><ude00>	0-2 whole
+[^a]	<ud83d><ude00>	0-2 whole
+<ud83d><ude00>+	<ud83d><ude00><ud83d><ude00>	0-4 whole
+(,(\d))*a	1,2,3a	1-6,3-5,4-5 part
+(,(\d))*a	,1ba	3-4,-,1-2 part
+(a(b)?)+	aba	0-3,2-3,1-2 whole
+(a|b(c))+	bcab	0-3,2-3,1-2 part
+(?:(\w)=(\d);)*	a=1;b=2;c	0-8,4-5,6-7 8-8,-,- 9-9,-,- part
+(?:(\w)=(\d);)*	x	0-0,-,- 1-1,-,- part
+((a)|(b))+	ab	0-2,1-2,0-1,1-2 whole
+((a)|(b))+	ba	0-2,1-2,1-2,0-1 whole
+(.)(.)?(.)?	ab	0-2,0-1,1-2,- whole
+(?i)[a-c]+É	ABCÉ	0-4 whole
+(?i)[a-c]+É	abcé	 part
+\w+\s*(?:,\s*\w+)*	a, b,c	0-6 whole
+\w+\s*(?:,\s*\w+)*	a,,b	0-1 3-4 part
+([+-]?\d+)([eE][+-]?\d+)?	1e5 -2 +3E-4	0-3,0-1,1-3 4-6,4-6,- 7-12,7-9,9-12 part
+\W{2}?[0-9b]*+	bb-	 part
+\W{2}?[0-9b]*+	b<u000a>Bé-_A-<u000a>	3-5 7-9 part
+\W{2}?[0-9b]*+	b-_Bé_	 part
+[a]++	<u000a>	 part
+[a]++		 part
+[a]++	A1B	 part
+\Db{1,2}(?i)		 part
+\Db{1,2}(?i)	 Aa	 part
+\Db{1,2}(?i)	 _ <u000a>béAb	3-5 6-8 part
+[\-&&[^a]é]++_*?_{2,}	b<u000a><u000a>baA	 part
+[\-&&[^a]é]++_*?_{2,}	-B1<u000a>_AAA	 part
+[\-&&[^a]é]++_*?_{2,}	a-a--	 part
+\s{1,2}é{0,1}	bé-a-<u000a>_	5-6 part
+\s{1,2}é{0,1}	a_ 1	2-3 part
+\s{1,2}é{0,1}	 Aa-1a	0-1 part
+é|[^b]{2,}?	bBb<u000a>BaaéA	3-5 5-7 7-8 part
+é|[^b]{2,}?	<u000a>	 part
+é|[^b]{2,}?	a-B11b-	0-2 2-4 part
+bA{2}	Béa	 part
+bA{2}	-<u000a> a__aé	 part
+bA{2}	<u000a>éé 1Abb	 part
+_[a-c\wa-c]	_B<u000a>-1é	0-2 part
+_[a-c\wa-c]		 part
+_[a-c\wa-c]	B	 part
+$|(^)	<u000a>1_	0-0,0-0 3-3,- part
+$|(^)	-é	0-0,0-0 2-2,- part
+$|(^)	BA<u000a>A<u000a>A1B	0-0,0-0 8-8,- part
+\k<n>ab	_A-BBAAb	invalid 4 named capturing group <n> does not exist
+\k<n>ab	11BA<u000a>AéA	invalid 4 named capturing group <n> does not exist
+\k<n>ab	-Ba1aA-_-	invalid 4 named capturing group <n> does not exist
+[\p{Alpha}\Wa](_)	_<u000a>a_-1<u000a>Ab	2-4,3-4 part
+[\p{Alpha}\Wa](_)	 bé1<u000a>--1 	 part
+[\p{Alpha}\Wa](_)	 	 part
+[^\p{Alpha}\p{Upper}]{2,}	  	0-2 whole
+[^\p{Alpha}\p{Upper}]{2,}	Bb 	 part
+[^\p{Alpha}\p{Upper}]{2,}	<u000a>aBé	 part
+[\-A&&[^1_]](?<=é?+)|(?=\Da)b	ab1	 part
+[\-A&&[^1_]](?<=é?+)|(?=\Da)b	1B	 part
+[\-A&&[^1_]](?<=é?+)|(?=\Da)b		 part
+(?>[1A\d]*[a])|((?<n>a)?+|1)	Bb1<u000a>B	0-0,0-0,- 1-1,1-1,- 2-2,2-2,- 3-3,3-3,- 4-4,4-4,- 5-5,5-5,- part
+(?>[1A\d]*[a])|((?<n>a)?+|1)	<u000a>11	0-0,0-0,- 1-1,1-1,- 2-2,2-2,- 3-3,3-3,- part
+(?>[1A\d]*[a])|((?<n>a)?+|1)		0-0,0-0,- whole
+\Ba??\W?	Bb	1-1 part
+\Ba??\W?	<u000a>ééA	0-1 1-2 2-3 part
+\Ba??\W?	BB	1-1 part
+1\d1*?	11é_B	0-2 part
+1\d1*?	é	 part
+1\d1*?	<u000a>baA<u000a>b	 part
+\R{2,}?A*\R	A<u000a>bé-	 part
+\R{2,}?A*\R	B	 part
+\R{2,}?A*\R	A1aB	 part
+_?[\s]|(?!\G_)	- aBéa- 	0-0 1-2 2-2 3-3 4-4 5-5 6-6 7-8 8-8 part
+_?[\s]|(?!\G_)	a_Aéé	0-0 1-1 2-2 3-3 4-4 5-5 part
+_?[\s]|(?!\G_)		0-0 whole
+_?+|[^\d&&[^\w1\-]]	a1_1ba1B1	0-0 1-1 2-3 3-3 4-4 5-5 6-6 7-7 8-8 9-9 part
+_?+|[^\d&&[^\w1\-]]	<u000a>B	0-0 1-1 2-2 part
+_?+|[^\d&&[^\w1\-]]	aA	0-0 1-1 2-2 part
+\Qa.\E{1,2}(?<=_1[^\W\db])(a$)	AA1Bé1B  	 part
+\Qa.\E{1,2}(?<=_1[^\W\db])(a$)	a_<u000a>a	 part
+\Qa.\E{1,2}(?<=_1[^\W\db])(a$)	abb-	 part
+(?x)|b\z\k<n>	<u000a>	invalid 12 named capturing group <n> does not exist
+(?x)|b\z\k<n>	-<u000a>_ 1bAAa	invalid 12 named capturing group <n> does not exist
+(?x)|b\z\k<n>	Bb-B-a	invalid 12 named capturing group <n> does not exist
+([\w\p{Upper}])\u0062|B	 b_	 part
+([\w\p{Upper}])\u0062|B	b	 part
+([\w\p{Upper}])\u0062|B	11	 part
+[\W]{2}	<u000a>	 part
+[\W]{2}	éb	 part
+[\W]{2}	B<u000a>	 part
+_\Z[éa\w]	_1AB<u000a>	 part
+_\Z[éa\w]	b1 _AA	 part
+_\Z[éa\w]	bBbBBBé-	 part
+B(?!AA)	A_-A 	 part
+B(?!AA)	b-bBbébbB	3-4 8-9 part
+B(?!AA)	1<u000a>1b1é_ 	 part
+1b{2}?|(?=(?:a*|\Qa.\EBa)(aaa))	 -a	 part
+1b{2}?|(?=(?:a*|\Qa.\EBa)(aaa))	1 	 part
+1b{2}?|(?=(?:a*|\Qa.\EBa)(aaa))	B1_1Aa_	 part
+_{1,2}\D{2,}	<u000a>-<u000a>b  Bb1	 part
+_{1,2}\D{2,}	B-b  -1éé	 part
+_{1,2}\D{2,}		 part
+b(?<!B)|_	<u000a>_<u000a>AA	1-2 part
+b(?<!B)|_		 part
+b(?<!B)|_	b <u000a>_1A1b_	0-1 3-4 7-8 8-9 part
+Ba[^\w\w]	_b 1<u000a>_-Ba	 part
+Ba[^\w\w]	_ -1-b-	 part
+Ba[^\w\w]	<u000a>1-béa1<u000a>B	 part
+\k<n>?+	1 -<u000a> a	invalid 4 named capturing group <n> does not exist
+\k<n>?+	 b--	invalid 4 named capturing group <n> does not exist
+\k<n>?+		invalid 4 named capturing group <n> does not exist
+1(?!_)\u0062|(?<=_|b)	_aéA-a	1-1 part
+1(?!_)\u0062|(?<=_|b)	_	1-1 part
+1(?!_)\u0062|(?<=_|b)	_<u000a>b BBb 	1-1 3-3 7-7 part
+_|a{0,1}[^\p{Alpha}&&[^a]\-]	Aba <u000a>-1a1	2-4 4-5 5-6 6-7 7-9 part
+_|a{0,1}[^\p{Alpha}&&[^a]\-]	 _A-B-1 	0-1 1-2 3-4 5-6 6-7 7-8 part
+_|a{0,1}[^\p{Alpha}&&[^a]\-]	11<u000a>bb	0-1 1-2 2-3 part
+[^a-c\W](?>(?<=a)^)\R	A	 part
+[^a-c\W](?>(?<=a)^)\R	b-bbb é	 part
+[^a-c\W](?>(?<=a)^)\R	- 	 part
+[\p{Alpha}é\d]+	 éé1-éA_1	1-4 5-7 8-9 part
+[\p{Alpha}é\d]+	é<u000a>a1aAA-	0-1 2-7 part
+[\p{Alpha}é\d]+		 part
+\k<n>+(?:$)|[^0-9[\wA]\w]{1,2}	AéBBéé_	invalid 4 named capturing group <n> does not exist
+\k<n>+(?:$)|[^0-9[\wA]\w]{1,2}	é-Ab<u000a>-	invalid 4 named capturing group <n> does not exist
+\k<n>+(?:$)|[^0-9[\wA]\w]{1,2}	 é_BA-B_<u000a>	invalid 4 named capturing group <n> does not exist
+[\W&&[^a-c]&&[\w]]^		 part
+[\W&&[^a-c]&&[\w]]^	A-	 part
+[\W&&[^a-c]&&[\w]]^	-aé_é_é a	 part
+[^b\w]{2}+	1_1AA B1A	 part
+[^b\w]{2}+	a- <u000a>BAB1	1-3 part
+[^b\w]{2}+	éb1aB_	 part
+\u0062\A	<u000a>-_	 part
+\u0062\A	_ 111éa	 part
+\u0062\A	AA_<u000a>Aéb	 part
+_++b{0,1}?		 part
+_++b{0,1}?	<u000a> b<u000a>b_ébé	5-6 part
+_++b{0,1}?		 part
+\R|(?<=[a-c[b]]é)	1<u000a>_<u000a>	1-2 3-4 part
+\R|(?<=[a-c[b]]é)	A_	 part
+\R|(?<=[a-c[b]]é)	 <u000a>bé	1-2 4-4 part
+BB{2}(?i:\Gé)|_\A(?<!$|[aA][^\p{Upper}é]?)	_AéB	 part
+BB{2}(?i:\Gé)|_\A(?<!$|[aA][^\p{Upper}é]?)	B é_ Bééa	 part
+BB{2}(?i:\Gé)|_\A(?<!$|[aA][^\p{Upper}é]?)	_A1a	 part
+(?!\R{2}?A{2}+)b_{1,2}	A_ba	 part
+(?!\R{2}?A{2}+)b_{1,2}	B1	 part
+(?!\R{2}?A{2}+)b_{1,2}	<u000a>é	 part
+A+?\h[a&&[^éa]1]+	_ _1-1é	 part
+A+?\h[a&&[^éa]1]+	a -11-	 part
+A+?\h[a&&[^éa]1]+	é1	 part
+[_\p{Upper}0-9]\d{2,}?|[é0-9]([0-9b\d](?!^))	11	0-2,1-2 whole
+[_\p{Upper}0-9]\d{2,}?|[é0-9]([0-9b\d](?!^))	<u000a>_-	 part
+[_\p{Upper}0-9]\d{2,}?|[é0-9]([0-9b\d](?!^))	aa1	 part
+1(?x)		 part
+1(?x)	<u000a>AAb<u000a>A_<u000a>	 part
+1(?x)	-	 part
+1(?<n>Bb)|(?i:é{2})	 a<u000a>Ab1é--	 part
+1(?<n>Bb)|(?i:é{2})	Ba <u000a>Aa A1	 part
+1(?<n>Bb)|(?i:é{2})	1aé_<u000a>_A	 part
+B{2,}?	_1	 part
+B{2,}?	--bé- 	 part
+B{2,}?	_- b<u000a>-B1-	 part
+((?<!_b)|b)		0-0,0-0 whole
+((?<!_b)|b)	11<u000a>  <u000a> 	0-0,0-0 1-1,1-1 2-2,2-2 3-3,3-3 4-4,4-4 5-5,5-5 6-6,6-6 7-7,7-7 part
+((?<!_b)|b)	1é	0-0,0-0 1-1,1-1 2-2,2-2 part
+A{2,}	 	 part
+A{2,}	<u000a>-<u000a><u000a><u000a> 	 part
+A{2,}	b1	 part
+[\Wa-c]|\Qa.\E	b	0-1 whole
+[\Wa-c]|\Qa.\E	é-b	0-1 1-2 2-3 part
+[\Wa-c]|\Qa.\E	AéB_1ab	1-2 5-6 6-7 part
+(?!(?<!é\k<n>)b)++	a	invalid 12 named capturing group <n> does not exist
+(?!(?<!é\k<n>)b)++	Bé<u000a>bba	invalid 12 named capturing group <n> does not exist
+(?!(?<!é\k<n>)b)++	_béaa	invalid 12 named capturing group <n> does not exist
+[\p{Alpha}]++[^\-a-c]{1,2}?	BAé<u000a>Béb-a	0-3 4-6 part
+[\p{Alpha}]++[^\-a-c]{1,2}?		 part
+[\p{Alpha}]++[^\-a-c]{1,2}?		 part
+A{0,1}+\S	aéA1	0-1 1-2 2-4 part
+A{0,1}+\S	BaBéBB<u000a><u000a>-	0-1 1-2 2-3 3-4 4-5 5-6 8-9 part
+A{0,1}+\S	_A	0-1 part
+(?>[a-ca-c]a)A(?:^)	Ab	 part
+(?>[a-ca-c]a)A(?:^)	é 1b  b	 part
+(?>[a-ca-c]a)A(?:^)	a_A	 part
+B{0,1}?|(?i:(?i:a{2}?|[\s]))(?>(?=\da)B+)	<u000a>bBéBB	0-0 1-1 2-2 3-3 4-4 5-5 6-6 part
+B{0,1}?|(?i:(?i:a{2}?|[\s]))(?>(?=\da)B+)	B_bB<u000a>a _B	0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-7 8-8 9-9 part
+B{0,1}?|(?i:(?i:a{2}?|[\s]))(?>(?=\da)B+)	b 	0-0 1-1 2-2 part
+[^a-c\p{Alpha}a]{0,1}(?=a)	_1	 part
+[^a-c\p{Alpha}a]{0,1}(?=a)	a<u000a>	0-0 part
+[^a-c\p{Alpha}a]{0,1}(?=a)	<u000a>b	 part
+(?m)\D+|b	A	0-1 whole
+(?m)\D+|b		 part
+(?m)\D+|b	é1a	0-1 2-3 part
+_|(1{0,1}+|\d\d+)a\R	A 1Aa B<u000a>_	8-9,- part
+_|(1{0,1}+|\d\d+)a\R	A-_b	2-3,- part
+_|(1{0,1}+|\d\d+)a\R	Bb<u000a><u000a>_	4-5,- part
+\R(?<!(?>\k<n>{0,1}a[\s])){1,2}?|1[1a-c]??	_ -	invalid 13 named capturing group <n> does not exist
+\R(?<!(?>\k<n>{0,1}a[\s])){1,2}?|1[1a-c]??		invalid 13 named capturing group <n> does not exist
+\R(?<!(?>\k<n>{0,1}a[\s])){1,2}?|1[1a-c]??	aa<u000a>	invalid 13 named capturing group <n> does not exist
+[é1]{1,2}+[\p{Alpha}a\d]{2}	_aé	 part
+[é1]{1,2}+[\p{Alpha}a\d]{2}	11b-_éa	 part
+[é1]{1,2}+[\p{Alpha}a\d]{2}	b B1a1A	3-6 part
+(?i:A{1,2}+|[[0-9]][\s])A1|\Qa.\E?	_1	 part
+(?i:A{1,2}+|[[0-9]][\s])A1|\Qa.\E?		 part
+(?i:A{1,2}+|[[0-9]][\s])A1|\Qa.\E?		 part
+.+?(?>[_\d]B\x61)	Aa-a	 part
+.+?(?>[_\d]B\x61)	1<u000a>1_ <u000a> 	 part
+.+?(?>[_\d]B\x61)	1 B A<u000a>A	 part
+[^[é]]		 part
+[^[é]]	B __	0-1 1-2 2-3 3-4 part
+[^[é]]	-_<u000a>-bb-	0-1 1-2 2-3 3-4 4-5 5-6 6-7 part
+[\s\-\d][^\W\Wb]{2}?	é<u000a>-bBBéB_	 part
+[\s\-\d][^\W\Wb]{2}?	Aé__éb<u000a>aB	6-9 part
+[\s\-\d][^\W\Wb]{2}?		 part
+\W\d?1	1-<u000a>	 part
+\W\d?1	a_ba <u000a>BéA	 part
+\W\d?1	aB é	 part
+(?i:a(?=[a-c_&&[^a]]))_	<u000a>-A-AéB1	 part
+(?i:a(?=[a-c_&&[^a]]))_		 part
+(?i:a(?=[a-c_&&[^a]]))_	_-1é 	 part
+[_\W](?<!B[^\d])\Qa.\E	   ba__Ba	 part
+[_\W](?<!B[^\d])\Qa.\E		 part
+[_\W](?<!B[^\d])\Qa.\E	_aBé	 part
+(?=A)B	bAAb-	 part
+(?=A)B	_a	 part
+(?=A)B	-1<u000a>	 part
+(_)é{2,}?(?:(?>a{2,}+))	_<u000a>_ _1-	 part
+(_)é{2,}?(?:(?>a{2,}+))	 b_	 part
+(_)é{2,}?(?:(?>a{2,}+))	_aBa<u000a><u000a><u000a>	 part
+_a[\d]+	 a	 part
+_a[\d]+	é1 <u000a>Bb	 part
+_a[\d]+	  AaA<u000a>1	 part
+\Qa.\Eb[A\-_]*|$	 b<u000a>abBbBa	9-9 part
+\Qa.\Eb[A\-_]*|$	ab-	3-3 part
+\Qa.\Eb[A\-_]*|$	 aBB<u000a>- 1B	9-9 part
+\b1{2,}?B		 part
+\b1{2,}?B	bé a aa	 part
+\b1{2,}?B	 _<u000a>-aé<u000a>	 part
+[\dA](?!_)b	-B-éBé_<u000a>_	 part
+[\dA](?!_)b	aA	 part
+[\dA](?!_)b	_-b	 part
+b{1,2}?[\Wa-c]B		 part
+b{1,2}?[\Wa-c]B	A_a	 part
+b{1,2}?[\Wa-c]B		 part
+(?s)(?i:a)(?>1(?<n>$[a-c]{1,2}))		 part
+(?s)(?i:a)(?>1(?<n>$[a-c]{1,2}))	A_A 	 part
+(?s)(?i:a)(?>1(?<n>$[a-c]{1,2}))	1éa<u000a><u000a>__-	 part
+(?:_)[\s\p{Upper}\-][a-c&&[\da-c\w]\s]	-B1éaé_	 part
+(?:_)[\s\p{Upper}\-][a-c&&[\da-c\w]\s]	éaé_	 part
+(?:_)[\s\p{Upper}\-][a-c&&[\da-c\w]\s]	b1-1_	 part
+1(?!a)??	B1-	1-2 part
+1(?!a)??	<u000a>A	 part
+1(?!a)??	Aaé1<u000a>aBA_	3-4 part
+[\p{Alpha}bb]{2}	ABb	0-2 part
+[\p{Alpha}bb]{2}	b1a- 	 part
+[\p{Alpha}bb]{2}	 	 part
+B{0,1}\h{2}	<u000a>1ééb1BBA	 part
+B{0,1}\h{2}	B1éBa	 part
+B{0,1}\h{2}	a_	 part
+[\p{Upper}0-9_]	éa a<u000a>B1B	5-6 6-7 7-8 part
+[\p{Upper}0-9_]	1	0-1 whole
+[\p{Upper}0-9_]	B <u000a>B-1_	0-1 3-4 5-6 6-7 part
+\s[^\s\p{Alpha}]	1é <u000a>	 part
+\s[^\s\p{Alpha}]	b1  é1a	3-5 part
+\s[^\s\p{Alpha}]	-_	 part
+_{0,1}		0-0 whole
+_{0,1}	b ba1éB	0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-7 part
+_{0,1}	B<u000a>Aa_éé	0-0 1-1 2-2 3-3 4-5 5-5 6-6 7-7 part
+\h{1,2}		 part
+\h{1,2}	1BA<u000a>	 part
+\h{1,2}	ba	 part
+(?i:1){1,2}?a(?i:[A]([a_a-c][_]{2}))	 éa_é_BA_	 part
+(?i:1){1,2}?a(?i:[A]([a_a-c][_]{2}))	<u000a>éé--<u000a>Bé 	 part
+(?i:1){1,2}?a(?i:[A]([a_a-c][_]{2}))	aé1_ -é-	 part
+\u0062+		 part
+\u0062+		 part
+\u0062+	b a1<u000a><u000a>	0-1 part
+\h{2,}?é{2}?	11Ab_ <u000a>	 part
+\h{2,}?é{2}?	BBéb-<u000a>11	 part
+\h{2,}?é{2}?	bb	 part
+[éab]++	ABAA b-  	5-6 part
+[éab]++	_ _ <u000a>_-é	7-8 part
+[éab]++	-é_b_-	1-2 3-4 part
+a[[\w]\s1]	   é	 part
+a[[\w]\s1]	é<u000a><u000a>aAAabé	3-5 6-8 part
+a[[\w]\s1]		 part
+(?:A{2,})\w	 A<u000a>1B1-A	 part
+(?:A{2,})\w	1baa1-bé	 part
+(?:A{2,})\w	B-aa-	 part
+(?i:(?i:a[\W_]a){2}+B){2}	<u000a><u000a><u000a><u000a>-Aaé	 part
+(?i:(?i:a[\W_]a){2}+B){2}	-	 part
+(?i:(?i:a[\W_]a){2}+B){2}	é-1 -a1	 part
+é(?>[\-\p{Alpha}][a])++	 BAb_-<u000a>éb	 part
+é(?>[\-\p{Alpha}][a])++	_1__	 part
+é(?>[\-\p{Alpha}][a])++	- <u000a>-1 Bab	 part
+[\-é&&[^a]]	 aA	 part
+[\-é&&[^a]]	1-é	1-2 2-3 part
+[\-é&&[^a]]	B_BBB	 part
+(?:(?:aa*a)(?i:[a-c]))		 part
+(?:(?:aa*a)(?i:[a-c]))	1	 part
+(?:(?:aa*a)(?i:[a-c]))	<u000a>	 part
+((a)\R++)B[^\sé\w]	<u000a>A11<u000a> 	 part
+((a)\R++)B[^\sé\w]	-bé-b	 part
+((a)\R++)B[^\sé\w]	<u000a>é<u000a>ééb1a	 part
+1\w*+	<u000a>1_Bbbb	1-7 part
+1\w*+	<u000a>	 part
+1\w*+	A	 part
+(?:\Qa.\E[^\-])a	 a1aA<u000a>-<u000a>	 part
+(?:\Qa.\E[^\-])a	é 1 _ -	 part
+(?:\Qa.\E[^\-])a	A-<u000a>ab_A1<u000a>	 part
+[1A]|.	BA_	0-1 1-2 2-3 part
+[1A]|.	bbB1b	0-1 1-2 2-3 3-4 4-5 part
+[1A]|.	-A1 BBéba	0-1 1-2 2-3 3-4 4-5 5-6 6-7 7-8 8-9 part
+[a&&[^a]0-9]{1,2}+	1	 part
+[a&&[^a]0-9]{1,2}+	b	 part
+[a&&[^a]0-9]{1,2}+	-A	 part
+(?>A)_A{1,2}	 	 part
+(?>A)_A{1,2}	BB11_ B	 part
+(?>A)_A{1,2}	bé<u000a><u000a><u000a>B_	 part
+_(?<=(?<=[1]\w))		 part
+_(?<=(?<=[1]\w))	-A aB1ab	 part
+_(?<=(?<=[1]\w))	éa	 part
+B[é\p{Upper}]{2,}b|(?>[aA]|Ab*+)	_1	 part
+B[é\p{Upper}]{2,}b|(?>[aA]|Ab*+)	b	 part
+B[é\p{Upper}]{2,}b|(?>[aA]|Ab*+)	AbaB_é	0-1 2-3 part
+_{2,}|(?<n>é[a-ca\p{Upper}]?|\1B)	bbB 	 part
+_{2,}|(?<n>é[a-ca\p{Upper}]?|\1B)		 part
+_{2,}|(?<n>é[a-ca\p{Upper}]?|\1B)	_	 part
+[[\s1]a-c]1{1,2}	<u000a>_ Aa_	 part
+[[\s1]a-c]1{1,2}	-é<u000a>1	2-4 part
+[[\s1]a-c]1{1,2}	B<u000a>-B1a1ab	5-7 part
+.{1,2}?	é<u000a>b	0-1 2-3 part
+.{1,2}?	<u000a>_-a-AB_a	1-2 2-3 3-4 4-5 5-6 6-7 7-8 8-9 part
+.{1,2}?	ba1b-11é	0-1 1-2 2-3 3-4 4-5 5-6 6-7 7-8 part
+\k<n>{2}(?<=\B[^1])	 	invalid 4 named capturing group <n> does not exist
+\k<n>{2}(?<=\B[^1])	<u000a>éé- -Bb	invalid 4 named capturing group <n> does not exist
+\k<n>{2}(?<=\B[^1])	 A B	invalid 4 named capturing group <n> does not exist
+(?i)[^\W&&[^a]]((?:.{0,1})1)	-<u000a>	 part
+(?i)[^\W&&[^a]]((?:.{0,1})1)		 part
+(?i)[^\W&&[^a]]((?:.{0,1})1)	<u000a><u000a><u000a>a_	 part
+1{1,2}	-Ba-	 part
+1{1,2}	1a	0-1 part
+1{1,2}	  -<u000a> - _B	 part
+[^_a-c][^a](?=A[\d])	BaaBAB1	 part
+[^_a-c][^a](?=A[\d])	B_Bab--1é	 part
+[^_a-c][^a](?=A[\d])	1	 part
+(?i:1{1,2}+)[a[Aa\s]&&[^a]]?+|b?b?	-é	0-0 1-1 2-2 part
+(?i:1{1,2}+)[a[Aa\s]&&[^a]]?+|b?b?	é--é	0-0 1-1 2-2 3-3 4-4 part
+(?i:1{1,2}+)[a[Aa\s]&&[^a]]?+|b?b?		0-0 whole
+[a]\d{2,}?	é<u000a>a-	 part
+[a]\d{2,}?	<u000a> b	 part
+[a]\d{2,}?	a _é-<u000a>	 part
+(?<=\k<n>{2}[^1]{2}+){2,}	bAbé 	invalid 8 named capturing group <n> does not exist
+(?<=\k<n>{2}[^1]{2}+){2,}	-A	invalid 8 named capturing group <n> does not exist
+(?<=\k<n>{2}[^1]{2}+){2,}	1__Aa<u000a>a	invalid 8 named capturing group <n> does not exist
+é|(?![0-90-9\p{Upper}]?(?<n>1{2,}a)B)	1	0-0,- 1-1,- part
+é|(?![0-90-9\p{Upper}]?(?<n>1{2,}a)B)	A éb	0-0,- 1-1,- 2-3,- 3-3,- 4-4,- part
+é|(?![0-90-9\p{Upper}]?(?<n>1{2,}a)B)	éaa bb 1 	0-1,- 1-1,- 2-2,- 3-3,- 4-4,- 5-5,- 6-6,- 7-7,- 8-8,- 9-9,- part
+B(?i:(?m))	<u000a> 1a	 part
+B(?i:(?m))	b<u000a>ééb	 part
+B(?i:(?m))	Bb-_Aa__A	0-1 part
+[a[^\p{Alpha}]]{2,}+(?=[^\-](?:a))	_	 part
+[a[^\p{Alpha}]]{2,}+(?=[^\-](?:a))	BéA a<u000a>AbA	 part
+[a[^\p{Alpha}]]{2,}+(?=[^\-](?:a))	_	 part
+_{0,1}+	-é-1<u000a>A	0-0 1-1 2-2 3-3 4-4 5-5 6-6 part
+_{0,1}+	<u000a>éB-<u000a>	0-0 1-1 2-2 3-3 4-4 5-5 part
+_{0,1}+	 a	0-0 1-1 2-2 part
+_\Qa.\EB	_b1_ba é-	 part
+_\Qa.\EB	ba_b	 part
+_\Qa.\EB	é1béA a	 part
+[\p{Alpha}0-90-9]	-	 part
+[\p{Alpha}0-90-9]	éb<u000a>	1-2 part
+[\p{Alpha}0-90-9]	aB1 a B<u000a> 	0-1 1-2 2-3 4-5 6-7 part
+\Z[\p{Alpha}_]	b-__	 part
+\Z[\p{Alpha}_]	abBB<u000a>é_-1	 part
+\Z[\p{Alpha}_]	-<u000a>a-__	 part
+((?:1a{2}))b??|_((?=a|.{2,})\1)	 A	 part
+((?:1a{2}))b??|_((?=a|.{2,})\1)	_	 part
+((?:1a{2}))b??|_((?=a|.{2,})\1)	- é	 part
+[ba-c&&[^a]]{2}\z	-aé	 part
+[ba-c&&[^a]]{2}\z	Aab1	 part
+[ba-c&&[^a]]{2}\z	 aB<u000a>__<u000a><u000a>	 part
+[a-c]??	1béB-BAB	0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-7 8-8 part
+[a-c]??	BéAé	0-0 1-1 2-2 3-3 4-4 part
+[a-c]??	<u000a><u000a>	0-0 1-1 2-2 part
+1{2,}(?i:([\W](?i)\d*+)|(?<!b))?	-1	 part
+1{2,}(?i:([\W](?i)\d*+)|(?<!b))?	1B B	 part
+1{2,}(?i:([\W](?i)\d*+)|(?<!b))?	b 	 part
+(?>\z(éé))	-é1	 part
+(?>\z(éé))	B_ bB	 part
+(?>\z(éé))	<u000a>	 part
+(?>(?<=aé)[^a-c\W]_|(?i))	_a 1a	0-0 1-1 2-2 3-3 4-4 5-5 part
+(?>(?<=aé)[^a-c\W]_|(?i))	é_BbBAé	0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-7 part
+(?>(?<=aé)[^a-c\W]_|(?i))	AA 1 	0-0 1-1 2-2 3-3 4-4 5-5 part
+[^\da]\x61{0,1}	aB1BA-1<u000a>	1-2 3-4 4-5 5-6 7-8 part
+[^\da]\x61{0,1}	<u000a>bB<u000a><u000a>1 1é	0-1 1-2 2-3 3-4 4-5 6-7 8-9 part
+[^\da]\x61{0,1}	_B -_	0-1 1-2 2-3 3-4 4-5 part
+[[^\w\p{Upper}a-c]\-]_	bB1 -	 part
+[[^\w\p{Upper}a-c]\-]_	éaé<u000a>	 part
+[[^\w\p{Upper}a-c]\-]_	<u000a>AA	 part
+(?<n>B{2}?\B)	aABéé	 part
+(?<n>B{2}?\B)		 part
+(?<n>B{2}?\B)	-b_b<u000a>-b	 part
+(?=(?<=_)([\d]\G){2}?)	<u000a>bbAbéA<u000a>	 part
+(?=(?<=_)([\d]\G){2}?)	B	 part
+(?=(?<=_)([\d]\G){2}?)	<u000a>Bbé<u000a>	 part
+(?i:[a-c0-9\W]){2}_	 a a	 part
+(?i:[a-c0-9\W]){2}_		 part
+(?i:[a-c0-9\W]){2}_	1ééA	 part
+[\-[^\-\s\p{Upper}]]	a-éé	0-1 1-2 2-3 3-4 part
+[\-[^\-\s\p{Upper}]]		 part
+[\-[^\-\s\p{Upper}]]	<u000a>_Aba <u000a> 	1-2 3-4 4-5 part
+\R(?=\Qa.\E{2}+)B*?	-B ba1<u000a>é	 part
+\R(?=\Qa.\E{2}+)B*?	1<u000a> _	 part
+\R(?=\Qa.\E{2}+)B*?	1<u000a>B1é	 part
+éa++é	1_- _ a	 part
+éa++é	B	 part
+éa++é	1 AbAB	 part
+(é){1,2}	a--bb<u000a>	 part
+(é){1,2}		 part
+(é){1,2}	é b<u000a> b<u000a>éA	0-1,0-1 7-8,7-8 part
+[^\d\-][\Wa-c1]{0,1}b	1A _BAé	 part
+[^\d\-][\Wa-c1]{0,1}b	b1Ba-<u000a>1	 part
+[^\d\-][\Wa-c1]{0,1}b	 	 part
+(?<n>aé)[^\w0-9a-c]|1{2,}	 B_<u000a>aA1	 part
+(?<n>aé)[^\w0-9a-c]|1{2,}	1BABéé1	 part
+(?<n>aé)[^\w0-9a-c]|1{2,}		 part
+[\W]{2,}	__1	 part
+[\W]{2,}	-<u000a>_A1_1	0-2 part
+[\W]{2,}	_B-_1	 part
+[^\w\W]	ABé	 part
+[^\w\W]	a_Abaa<u000a>	 part
+[^\w\W]	béé<u000a>-__1	 part
+a(?i:b)	A	 part
+a(?i:b)		 part
+a(?i:b)	-Baé-__a	 part
+(?>B+?)B{0,1}+	 a<u000a> 	 part
+(?>B+?)B{0,1}+	--Aa1_a	 part
+(?>B+?)B{0,1}+	a-aB_<u000a>	3-4 part
+\h[\W[b]]{0,1}?	1_-b-B_A	 part
+\h[\W[b]]{0,1}?		 part
+\h[\W[b]]{0,1}?	B	 part
+[A]??a?[\p{Upper}\WA]|(?<!(?i:[^\d])|b.)é	1__ -_A	3-4 4-5 6-7 part
+[A]??a?[\p{Upper}\WA]|(?<!(?i:[^\d])|b.)é	_1-A  A-	2-3 3-4 4-5 5-6 6-7 7-8 part
+[A]??a?[\p{Upper}\WA]|(?<!(?i:[^\d])|b.)é	é1é béa	0-1 2-3 3-4 5-6 part
+[a\s]B++	 B_-1a	0-2 part
+[a\s]B++	1	 part
+[a\s]B++	bB aaéB-	 part
+b*B{0,1}+	Ab b1<u000a>Bb 	0-0 1-2 2-2 3-4 4-4 5-5 6-7 7-8 8-8 9-9 part
+b*B{0,1}+	1b	0-0 1-2 2-2 part
+b*B{0,1}+	<u000a>	0-0 1-1 part
+é(?<!b)b	bbAééa<u000a>B	 part
+é(?<!b)b	<u000a>aB1<u000a>bb<u000a>	 part
+é(?<!b)b	 	 part
+[a\d&&[^a]]	bAB	 part
+[a\d&&[^a]]	_ 	 part
+[a\d&&[^a]]	é 	 part
+[^\s\w]+?(b(a)?+)?+|\u0062{2,}	b_<u000a> b_	 part
+[^\s\w]+?(b(a)?+)?+|\u0062{2,}	-bBa1_ éB	0-2,1-2,- 7-8,-,- part
+[^\s\w]+?(b(a)?+)?+|\u0062{2,}	-B- B 	0-1,-,- 2-3,-,- part
+(?<!(?x))	b-Aaa-	 part
+(?<!(?x))	<u000a>a<u000a>AA	 part
+(?<!(?x))	 éa1	 part
+[é\d]|[^bb[^\-]](?i:\w{0,1}+é{1,2})	1_é1BéAb 	0-1 2-3 3-4 5-6 part
+[é\d]|[^bb[^\-]](?i:\w{0,1}+é{1,2})	 	 part
+[é\d]|[^bb[^\-]](?i:\w{0,1}+é{1,2})		 part
+(?<!A)1	B-babb	 part
+(?<!A)1	-ééB_b_	 part
+(?<!A)1	1é	0-1 part
+(?<!1{2}+[^[é0-9_]])		0-0 whole
+(?<!1{2}+[^[é0-9_]])	1-_ é 	0-0 1-1 2-2 3-3 4-4 5-5 6-6 part
+(?<!1{2}+[^[é0-9_]])	_	0-0 1-1 part
+(?i)\h(?i:_(?i:a|a{2}+){2})	 	 part
+(?i)\h(?i:_(?i:a|a{2}+){2})	11Bé-ABbA	 part
+(?i)\h(?i:_(?i:a|a{2}+){2})	éa--_B-1	 part
+(?i:b)	A<u000a>B1<u000a>é_1<u000a>	2-3 part
+(?i:b)	-<u000a><u000a>ba-1	3-4 part
+(?i:b)	Aa <u000a> é<u000a>a	 part
+[^a-c\s]é{0,1}+	bB_<u000a>  a1a	1-2 2-3 7-8 part
+[^a-c\s]é{0,1}+	a_	1-2 part
+[^a-c\s]é{0,1}+	b<u000a>	 part
+\S{1,2}?(?>[\-é1]|aé){1,2}	ébéb 	0-3 part
+\S{1,2}?(?>[\-é1]|aé){1,2}	bba11	1-5 part
+\S{1,2}?(?>[\-é1]|aé){1,2}	<u000a>b	 part
+(?=\R[^\W_]??[^a-c]{2,}|_{1,2}?)a{2}+	1 	 part
+(?=\R[^\W_]??[^a-c]{2,}|_{1,2}?)a{2}+	<u000a><u000a>__B_A	 part
+(?=\R[^\W_]??[^a-c]{2,}|_{1,2}?)a{2}+	_A-é-	 part
+\s{1,2}_+B?	B  1_-BA	 part
+\s{1,2}_+B?	AbB-aé	 part
+\s{1,2}_+B?	b-1B	 part
+b*?(?:[^b\d]{0,1}+)	1-b<u000a>A1	0-0 1-2 2-2 3-4 4-5 5-5 6-6 part
+b*?(?:[^b\d]{0,1}+)	<u000a>1éé	0-1 1-1 2-3 3-4 4-4 part
+b*?(?:[^b\d]{0,1}+)	-ba	0-1 1-1 2-3 3-3 part
+\A1\w{0,1}+	é-	 part
+\A1\w{0,1}+	1_	0-2 whole
+\A1\w{0,1}+	a<u000a>1_	 part
+((?<n>[^\p{Alpha}_]{0,1}+)[\W\w]){1,2}?	 	 part
+((?<n>[^\p{Alpha}_]{0,1}+)[\W\w]){1,2}?	éé	0-2,0-2,0-1 whole
+((?<n>[^\p{Alpha}_]{0,1}+)[\W\w]){1,2}?	a<u000a>---a	0-1,0-1,0-0 1-3,1-3,1-2 3-5,3-5,3-4 5-6,5-6,5-5 part
+b(?:[\p{Alpha}][é1\s]{2}?a)$	AAaA _	 part
+b(?:[\p{Alpha}][é1\s]{2}?a)$	<u000a><u000a>Ab-ab	 part
+b(?:[\p{Alpha}][é1\s]{2}?a)$	b<u000a>B-<u000a>_a	 part
+(?i:b*?\d)	A1	1-2 part
+(?i:b*?\d)		 part
+(?i:b*?\d)	-b	 part
+(?=(?i:a){2}?)(?!([a&&[^a]]?)(?<=[^_1]))	-<u000a> 	 part
+(?=(?i:a){2}?)(?!([a&&[^a]]?)(?<=[^_1]))	<u000a>A	 part
+(?=(?i:a){2}?)(?!([a&&[^a]]?)(?<=[^_1]))	_éa	 part
+(?:[^A[\p{Upper}_]é]{0,1}+(B{2}?)+é)B	<u000a>	 part
+(?:[^A[\p{Upper}_]é]{0,1}+(B{2}?)+é)B		 part
+(?:[^A[\p{Upper}_]é]{0,1}+(B{2}?)+é)B	b	 part
+[^\s]+A	A-Bbaa	 part
+[^\s]+A	 bbé 	 part
+[^\s]+A	<u000a>	 part
+[Ab\d]{2}?	é aéB	 part
+[Ab\d]{2}?	bbb----1	0-2 part
+[Ab\d]{2}?	  	 part
+\d{2,}Bé	aBBB-B<u000a>b 	 part
+\d{2,}Bé	1B	 part
+\d{2,}Bé	AAAé	 part
+[\p{Alpha}éA](?i:a)	1B1AéB<u000a><u000a>	 part
+[\p{Alpha}éA](?i:a)	é<u000a>ab___B	 part
+[\p{Alpha}éA](?i:a)	bAB -a_	0-2 part
+A\h\D{2}	a_1	 part
+A\h\D{2}	B<u000a>	 part
+A\h\D{2}	1B-a1-b_	 part
+é{0,1}[é]	<u000a>b<u000a>Bb_Aaa	 part
+é{0,1}[é]	a<u000a>B	 part
+é{0,1}[é]	é<u000a>-_B	0-1 part
+(?!(\w)[[a]\p{Alpha}]++)|a	<u000a>--éa a<u000a>	0-0,- 1-1,- 2-2,- 3-3,- 4-4,- 5-5,- 6-6,- 7-7,- 8-8,- part
+(?!(\w)[[a]\p{Alpha}]++)|a	b_A1B<u000a>	0-0,- 2-2,1-2 4-4,3-4 5-5,- 6-6,- part
+(?!(\w)[[a]\p{Alpha}]++)|a	_-Aa-<u000a>-1	0-0,- 1-1,- 3-3,2-3 4-4,- 5-5,- 6-6,- 7-7,- 8-8,- part
+(?<=B{0,1}|(?:1a))?(?=B+(?x))	a1-1-	 part
+(?<=B{0,1}|(?:1a))?(?=B+(?x))	_BBa	1-1 2-2 part
+(?<=B{0,1}|(?:1a))?(?=B+(?x))	<u000a>é	 part
+\W+a{1,2}	<u000a> -  a1	0-6 part
+\W+a{1,2}		 part
+\W+a{1,2}	bABA -	 part
+_?[[\p{Alpha}éA]\W]	éé  é_b	0-1 1-2 2-3 3-4 4-5 5-7 part
+_?[[\p{Alpha}éA]\W]	 <u000a>é1-aa	0-1 1-2 2-3 4-5 5-6 6-7 part
+_?[[\p{Alpha}éA]\W]	B_A B	0-1 1-3 3-4 4-5 part
+a{0,1}+[^\p{Upper}\p{Alpha}[\Wa\w]]	-a<u000a>é b	 part
+a{0,1}+[^\p{Upper}\p{Alpha}[\Wa\w]]	_<u000a>-<u000a>a-1<u000a>	 part
+a{0,1}+[^\p{Upper}\p{Alpha}[\Wa\w]]	b 1Bab	 part
+\BB|\A	1a<u000a>	0-0 part
+\BB|\A	<u000a>_	0-0 part
+\BB|\A	1a -B	0-0 part
+\d{2,}	 	 part
+\d{2,}	B1B-B é	 part
+\d{2,}	- 	 part
+(?i:(?m)[^\Wé\d])	a	0-1 whole
+(?i:(?m)[^\Wé\d])	A <u000a>	0-1 part
+(?i:(?m)[^\Wé\d])	BA_<u000a>B	0-1 1-2 2-3 4-5 part
+[^[\d]\p{Upper}]1{0,1}	b	0-1 whole
+[^[\d]\p{Upper}]1{0,1}	BéA-<u000a>	1-2 3-4 4-5 part
+[^[\d]\p{Upper}]1{0,1}	 _	0-1 1-2 part
+B((?:é\W)A)++	<u000a>aA	 part
+B((?:é\W)A)++	- <u000a>-	 part
+B((?:é\W)A)++	b1b_-	 part
+\u0062??	<u000a>a	0-0 1-1 2-2 part
+\u0062??	_-___é1 -	0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-7 8-8 9-9 part
+\u0062??	1--1	0-0 1-1 2-2 3-3 4-4 part
+B{1,2}?	-aébB A-	4-5 part
+B{1,2}?	b-A_B 	4-5 part
+B{1,2}?	ABA_a b	1-2 part
+([aé\p{Alpha}]B){1,2}	_bé<u000a>B-a	 part
+([aé\p{Alpha}]B){1,2}	_1-b	 part
+([aé\p{Alpha}]B){1,2}		 part
+(?<=[^\d])	_	1-1 part
+(?<=[^\d])	é<u000a>a	1-1 2-2 3-3 part
+(?<=[^\d])	-1b -Ba_b	1-1 3-3 4-4 5-5 6-6 7-7 8-8 9-9 part
+(?!B)	b_1b 1	0-0 1-1 2-2 3-3 4-4 5-5 6-6 part
+(?!B)		0-0 whole
+(?!B)	_Aé<u000a>1é	0-0 1-1 2-2 3-3 4-4 5-5 6-6 part
+[_0-9](?i:(?<n>a*))(?<n>a(?:\A))	 -1-_	invalid 23 Named capturing group <n> is already defined
+[_0-9](?i:(?<n>a*))(?<n>a(?:\A))	_<u000a>-	invalid 23 Named capturing group <n> is already defined
+[_0-9](?i:(?<n>a*))(?<n>a(?:\A))		invalid 23 Named capturing group <n> is already defined
+([\wé]{2,}[^\p{Alpha}]){1,2}	B	 part
+([\wé]{2,}[^\p{Alpha}]){1,2}	 	 part
+([\wé]{2,}[^\p{Alpha}]){1,2}	 1- é11b	4-7,4-7 part
+[a-c&&[^a]\p{Upper}]	BA Ab 	4-5 part
+[a-c&&[^a]\p{Upper}]	aa_é	 part
+[a-c&&[^a]\p{Upper}]	_B1	 part
+(?:(?<!\S|\G1{1,2}+)[^\wé0-9]B)(?<n>[0-9A])	b	 part
+(?:(?<!\S|\G1{1,2}+)[^\wé0-9]B)(?<n>[0-9A])		 part
+(?:(?<!\S|\G1{1,2}+)[^\wé0-9]B)(?<n>[0-9A])	Aé_1	 part
+[\p{Upper}\-\d]	a-éb	1-2 part
+[\p{Upper}\-\d]	B-b1 -	0-1 1-2 3-4 5-6 part
+[\p{Upper}\-\d]	 <u000a> -	3-4 part
+(?<n>(?<n>\2|[\p{Alpha}1a]{2,}\Ga)(aa))\W	AB 1_b<u000a>	invalid 9 Named capturing group <n> is already defined
+(?<n>(?<n>\2|[\p{Alpha}1a]{2,}\Ga)(aa))\W	b1 	invalid 9 Named capturing group <n> is already defined
+(?<n>(?<n>\2|[\p{Alpha}1a]{2,}\Ga)(aa))\W	-	invalid 9 Named capturing group <n> is already defined
+(?:(?>a)A){1,2}?(?>(?:a{2}?A))	é1- a	 part
+(?:(?>a)A){1,2}?(?>(?:a{2}?A))	1_A	 part
+(?:(?>a)A){1,2}?(?>(?:a{2}?A))		 part
+1|([b[\s0-9\d]]{1,2}é)*[^\-0-9\W]	b1A1	0-1,- 1-2,- 2-3,- 3-4,- part
+1|([b[\s0-9\d]]{1,2}é)*[^\-0-9\W]	Aab	0-1,- 1-2,- 2-3,- part
+1|([b[\s0-9\d]]{1,2}é)*[^\-0-9\W]	é<u000a>b é é	2-3,- part
+(?<n>\Qa.\E[0-9])	1a-BB-AAB	 part
+(?<n>\Qa.\E[0-9])	_éé _	 part
+(?<n>\Qa.\E[0-9])		 part
+B{1,2}	_	 part
+B{1,2}	 ab-B	4-5 part
+B{1,2}	  é	 part
+[\p{Alpha}]	 	 part
+[\p{Alpha}]	-_-	 part
+[\p{Alpha}]	_b	1-2 part
+_\s?\w*	AA_aéé_	2-4 6-7 part
+_\s?\w*	-1 <u000a>B	 part
+_\s?\w*		 part
+([a-c]A[\p{Upper}\p{Upper}])[\W]*+	-1-é_	 part
+([a-c]A[\p{Upper}\p{Upper}])[\W]*+	<u000a>B-	 part
+([a-c]A[\p{Upper}\p{Upper}])[\W]*+	1A	 part
+(?=éb{2,})|B	1a1_	 part
+(?=éb{2,})|B		 part
+(?=éb{2,})|B		 part
+A((a+[^\s&&[^a]]){2,})?		 part
+A((a+[^\s&&[^a]]){2,})?	éAé	1-2,-,- part
+A((a+[^\s&&[^a]]){2,})?	BBé_a ééb	 part
+[^_]*[\d]|_	-B_	2-3 part
+[^_]*[\d]|_	ééB -é	 part
+[^_]*[\d]|_	aBb é-1	0-7 whole
+(?:A\w*+)	B__é<u000a>a<u000a>	 part
+(?:A\w*+)	AB1<u000a>abaab	0-3 part
+(?:A\w*+)	-	 part
+AB{1,2}+	aa1<u000a>1_Bb<u000a>	 part
+AB{1,2}+	1AéAaé 	 part
+AB{1,2}+	 1b	 part
+.|([\dA][^\d])	é-	0-1,- 1-2,- part
+.|([\dA][^\d])	a__<u000a>	0-1,- 1-2,- 2-3,- part
+.|([\dA][^\d])	A1Ab 	0-1,- 1-2,- 2-3,- 3-4,- 4-5,- part
+a(?=[\p{Upper}&&[^a]]a?+b)	 Aa1aA 	 part
+a(?=[\p{Upper}&&[^a]]a?+b)	AAé<u000a>bé_ 	 part
+a(?=[\p{Upper}&&[^a]]a?+b)	B	 part
+1{2}|b	_<u000a><u000a>1<u000a> <u000a>b	7-8 part
+1{2}|b		 part
+1{2}|b	b   aa	0-1 part
+[^\p{Upper}_]	bB A é1b	0-1 2-3 4-5 5-6 6-7 7-8 part
+[^\p{Upper}_]	- _A	0-1 1-2 part
+[^\p{Upper}_]	bé	0-1 1-2 part
+b[\p{Upper}_\W]{2}?	aB	 part
+b[\p{Upper}_\W]{2}?	1é_	 part
+b[\p{Upper}_\W]{2}?	_Aaa-	 part
+[0-9\w\s]é	 	 part
+[0-9\w\s]é	BA	 part
+[0-9\w\s]é	<u000a>aA 11A	 part
+_{2,}+b|b*?	é	0-0 1-1 part
+_{2,}+b|b*?	 bA-	0-0 1-1 2-2 3-3 4-4 part
+_{2,}+b|b*?		0-0 whole
+(?!\k<n>{2,}?)\s|(?s)(\G)	-Abbé_ aA	invalid 7 named capturing group <n> does not exist
+(?!\k<n>{2,}?)\s|(?s)(\G)	_B<u000a>AA-1	invalid 7 named capturing group <n> does not exist
+(?!\k<n>{2,}?)\s|(?s)(\G)	<u000a>1_a	invalid 7 named capturing group <n> does not exist
+[^\p{Alpha}][b]	éAbébb-é	3-5 part
+[^\p{Alpha}][b]	 b_<u000a>	0-2 part
+[^\p{Alpha}][b]	a	 part
+[\d_é]1{1,2}?|B{2,}?(?<n>b{2,}?B{2}+)A		 part
+[\d_é]1{1,2}?|B{2,}?(?<n>b{2,}?B{2}+)A	baAaB1	 part
+[\d_é]1{1,2}?|B{2,}?(?<n>b{2,}?B{2}+)A	1_a 1é	 part
+\S{2,}é(?>[a-c1]\R)	1ab	 part
+\S{2,}é(?>[a-c1]\R)	b1éé-1b	 part
+\S{2,}é(?>[a-c1]\R)	- AbbBa1 	 part
+(?=\x61(?<n>_b{0,1})|_{2}(.?aB)[ééa-c])A	éé_	 part
+(?=\x61(?<n>_b{0,1})|_{2}(.?aB)[ééa-c])A	<u000a>-é -1-<u000a>	 part
+(?=\x61(?<n>_b{0,1})|_{2}(.?aB)[ééa-c])A	1_1	 part
+\d1[^a-c_]	BBé1 B<u000a>A	 part
+\d1[^a-c_]	-é _- 1b	 part
+\d1[^a-c_]	B _	 part
+$[\p{Alpha}]|(?!b_)		0-0 whole
+$[\p{Alpha}]|(?!b_)	bab-	0-0 1-1 2-2 3-3 4-4 part
+$[\p{Alpha}]|(?!b_)	bé 	0-0 1-1 2-2 3-3 part
+\s{1,2}	<u000a>- 	0-1 2-3 part
+\s{1,2}	<u000a><u000a>a<u000a>B	0-2 3-4 part
+\s{1,2}	-a_	 part
+((?<=[\-b&&[a-c]])[^0-9]{0,1})A{1,2}(?s)	1	 part
+((?<=[\-b&&[a-c]])[^0-9]{0,1})A{1,2}(?s)	Bé_-éé	 part
+((?<=[\-b&&[a-c]])[^0-9]{0,1})A{1,2}(?s)	b	 part
+\s{2,}?		 part
+\s{2,}?	--<u000a>--a_a	 part
+\s{2,}?	__a-aA é 	 part
+[^_a-c]\S		 part
+[^_a-c]\S	B<u000a> B	2-4 part
+[^_a-c]\S	 aaé1BaA	0-2 3-5 5-7 part
+(?<n>(?i:A{0,1}a)++|[\da]1(?=A{2,}\D*))\h	b<u000a>B__<u000a>-bb	 part
+(?<n>(?i:A{0,1}a)++|[\da]1(?=A{2,}\D*))\h	A11	 part
+(?<n>(?i:A{0,1}a)++|[\da]1(?=A{2,}\D*))\h	 aBA1<u000a>a-	 part
+AA{1,2}(?s)	baA A	 part
+AA{1,2}(?s)	é_bBbb_1	 part
+AA{1,2}(?s)	<u000a>-1	 part
+[^\W_&&[bb0-9]]??1{1,2}B	A-b ba	 part
+[^\W_&&[bb0-9]]??1{1,2}B	  <u000a>Bb	 part
+[^\W_&&[bb0-9]]??1{1,2}B	<u000a>	 part
+[\W\p{Upper}][A]{2}		 part
+[\W\p{Upper}][A]{2}	é-B  bAa	 part
+[\W\p{Upper}][A]{2}	B-a-	 part
+B(?<n>é{2,})	<u000a>bBéb	 part
+B(?<n>é{2,})	béA b-<u000a>	 part
+B(?<n>é{2,})	A11	 part
+[^_b\w]*é(?-i)	<u000a>Ba<u000a>	 part
+[^_b\w]*é(?-i)	b<u000a>b-ab1-	 part
+[^_b\w]*é(?-i)	a -_	 part
+A{2,}é??	ABé	 part
+A{2,}é??	_bé_ -a	 part
+A{2,}é??	A_ 1	 part
+A*?[é]	éB-B 	0-1 part
+A*?[é]	- 1<u000a>	 part
+A*?[é]	<u000a>	 part
+[\w]1|([\-\s]{2,}+)	éé1ABé b	 part
+[\w]1|([\-\s]{2,}+)	A_<u000a>a-é__	 part
+[\w]1|([\-\s]{2,}+)	a1	0-2,- whole
+AB{2,}	_B<u000a>-- aé	 part
+AB{2,}	<u000a>B-b_éB1A	 part
+AB{2,}	b<u000a>	 part
+(?<n>1{2,}+)	a<u000a>	 part
+(?<n>1{2,}+)	<u000a>-	 part
+(?<n>1{2,}+)	aA-é	 part
+[^b0-9]?(?>\x61(B)|1)(?>[\wAb]\R)	<u000a>_ é<u000a>a-1-	 part
+[^b0-9]?(?>\x61(B)|1)(?>[\wAb]\R)		 part
+[^b0-9]?(?>\x61(B)|1)(?>[\wAb]\R)	1<u000a><u000a>AB	 part
+[A\w](?i:.A?)	é B<u000a>	 part
+[A\w](?i:.A?)	-a<u000a>b___ <u000a>	3-5 5-7 part
+[A\w](?i:.A?)	B<u000a>é	 part
+b{0,1}+\d{1,2}?	A-abA	 part
+b{0,1}+\d{1,2}?	--B1B	3-4 part
+b{0,1}+\d{1,2}?	BBéBaA1	6-7 part
+(?i:[^é1])|b		 part
+(?i:[^é1])|b		 part
+(?i:[^é1])|b	_AAB	0-1 1-2 2-3 3-4 part
+_[é&&[^a]]\G	B-bé--1a	 part
+_[é&&[^a]]\G	 1_<u000a>-	 part
+_[é&&[^a]]\G	__AAAb-	 part
+\s\B|\G(?<n>\u0062)	-_bB<u000a>	4-5,- part
+\s\B|\G(?<n>\u0062)		 part
+\s\B|\G(?<n>\u0062)	bAaébb-aB	0-1,0-1 part
+A{1,2}?		 part
+A{1,2}?	 a	 part
+A{1,2}?	AéA A	0-1 2-3 4-5 part
+_{2,}[^\-\p{Upper}]$|[^b\-\w]\d+?	_b b1_	 part
+_{2,}[^\-\p{Upper}]$|[^b\-\w]\d+?	bba-1bB	 part
+_{2,}[^\-\p{Upper}]$|[^b\-\w]\d+?	1é_<u000a>B11- 	 part
+a(?:Aa*(?<=é))+(?i:\G)	-1A 	 part
+a(?:Aa*(?<=é))+(?i:\G)	1	 part
+a(?:Aa*(?<=é))+(?i:\G)	<u000a>aéébébéa	 part
+\D\S|\S{2,}+	 bB -	0-2 3-5 part
+\D\S|\S{2,}+	 <u000a>_A	1-3 part
+\D\S|\S{2,}+		 part
+\Qa.\Ea?+	aé <u000a>AAa<u000a>b	 part
+\Qa.\Ea?+	1A_B1	 part
+\Qa.\Ea?+	bA-1	 part
+[A1a]{0,1}((?>a)é{2}+){2}?[^\W\w]	ébé_<u000a><u000a>1 	 part
+[A1a]{0,1}((?>a)é{2}+){2}?[^\W\w]	_<u000a> 11Abb	 part
+[A1a]{0,1}((?>a)é{2}+){2}?[^\W\w]	 -_Bb_ 	 part
+(?=\S)	béb1A-aB	0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-7 part
+(?=\S)	A	0-0 part
+(?=\S)	A	0-0 part
+(?<!é)\B	-<u000a>AB	0-0 1-1 3-3 part
+(?<!é)\B	1A_1-B<u000a>-	1-1 2-2 3-3 7-7 8-8 part
+(?<!é)\B	<u000a>  	0-0 1-1 2-2 3-3 part
+1(?:é{2,}?)[^\s]*+	1	 part
+1(?:é{2,}?)[^\s]*+	 <u000a>1___ 1	 part
+1(?:é{2,}?)[^\s]*+	bba_a<u000a>_a 	 part
+(?=\G)B?	<u000a>a<u000a>a1B	0-0 part
+(?=\G)B?	é__A	0-0 part
+(?=\G)B?	bAéB 	0-0 part
+[\p{Alpha}]++	-BéAé_B<u000a>é	1-2 3-4 6-7 part
+[\p{Alpha}]++	aaa<u000a>	0-3 part
+[\p{Alpha}]++	_1BBA-	2-5 part
+(?!a{2})	é<u000a>-é Aaé 	0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-7 8-8 9-9 part
+(?!a{2})	Aa é	0-0 1-1 2-2 3-3 4-4 part
+(?!a{2})	Ba1<u000a>1aB	0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-7 part
+\Aa{2,}A	b 1- -é1 	 part
+\Aa{2,}A	éBé-<u000a>a	 part
+\Aa{2,}A		 part
+(?:AB)[0-9\W]\b	-Béaé-	 part
+(?:AB)[0-9\W]\b	<u000a>b	 part
+(?:AB)[0-9\W]\b	Bé<u000a>	 part
+b\Z|1{1,2}?		 part
+b\Z|1{1,2}?	_<u000a>BB 	 part
+b\Z|1{1,2}?	-	 part
+(?>\s)	1éa aa 	3-4 6-7 part
+(?>\s)	<u000a>Aa	0-1 part
+(?>\s)	1	 part
+é(?>(?i:é))	 Bb<u000a>-_ Aa	 part
+é(?>(?i:é))	-a	 part
+é(?>(?i:é))	é	 part
+[\-a]{0,1}?[a-c&&[^a]]	1-aa1aa	 part
+[\-a]{0,1}?[a-c&&[^a]]		 part
+[\-a]{0,1}?[a-c&&[^a]]	AAabb1aé_	2-4 4-5 part
+[\w[a-c]]	BbB bbA	0-1 1-2 2-3 4-5 5-6 6-7 part
+[\w[a-c]]	aa1A11_-	0-1 1-2 2-3 3-4 4-5 5-6 6-7 part
+[\w[a-c]]	AA	0-1 1-2 part
+[^\s]		 part
+[^\s]		 part
+[^\s]		 part
+[\-a-c\W]{1,2}?_{0,1}(?!$(\B)|[\-\-]{2}+\A)	<u000a>1éB<u000a>é<u000a>	0-1,- 2-3,- 4-5,- part
+[\-a-c\W]{1,2}?_{0,1}(?!$(\B)|[\-\-]{2}+\A)	é_é_	0-2,- 2-4,- part
+[\-a-c\W]{1,2}?_{0,1}(?!$(\B)|[\-\-]{2}+\A)	 _	0-2,- whole
+[^\-](?:\b1)	Bb _B	 part
+[^\-](?:\b1)	- <u000a>1B _-	2-4 part
+[^\-](?:\b1)	__ a	 part
+a\S1{2}	<u000a>Aé_<u000a>-	 part
+a\S1{2}	baa<u000a>	 part
+a\S1{2}	_é1 _<u000a>A-A	 part
+(?i:(?m)1é{2}+)*?	 -_a-	0-0 1-1 2-2 3-3 4-4 5-5 part
+(?i:(?m)1é{2}+)*?	AAéA 	0-0 1-1 2-2 3-3 4-4 5-5 part
+(?i:(?m)1é{2}+)*?	éAéB	0-0 1-1 2-2 3-3 4-4 part
+(\S{2}?(?<n>\D\A)*)A	--	 part
+(\S{2}?(?<n>\D\A)*)A	a	 part
+(\S{2}?(?<n>\D\A)*)A	 <u000a><u000a>  1 ab	 part
+(?<n>1{2,}+)	B	 part
+(?<n>1{2,}+)	-<u000a>é<u000a>A	 part
+(?<n>1{2,}+)	<u000a>1Ba<u000a>	 part
+B[\W\p{Alpha}]	aééb<u000a>	 part
+B[\W\p{Alpha}]	_B1BB	3-5 part
+B[\W\p{Alpha}]		 part
+b{1,2}?(?<n>(?m)1\b)	b<u000a> <u000a>1A	 part
+b{1,2}?(?<n>(?m)1\b)	_A11	 part
+b{1,2}?(?<n>(?m)1\b)	 1	 part
+$\A(?!(?>Ba))	a1A_ébb	 part
+$\A(?!(?>Ba))	1Bé-b _1	 part
+$\A(?!(?>Ba))		0-0 whole
+\AA*|_*\h?+\D		0-0 whole
+\AA*|_*\h?+\D	_A B	0-0 1-2 2-4 part
+\AA*|_*\h?+\D	111Bé   	0-0 3-4 4-5 5-7 part
+a(?<n>[^a]++)(b*(?:a)+?|(?<!a{2}))	BB	 part
+a(?<n>[^a]++)(b*(?:a)+?|(?<!a{2}))		 part
+a(?<n>[^a]++)(b*(?:a)+?|(?<!a{2}))	 é<u000a>_ 1	 part
+[\-A]{2,}?A	a1B<u000a><u000a>	 part
+[\-A]{2,}?A	é1aaé<u000a>b1	 part
+[\-A]{2,}?A	ééb1Aa	 part
+(?=1{2,}|é)[\-\s]b	a	 part
+(?=1{2,}|é)[\-\s]b	_éAA	 part
+(?=1{2,}|é)[\-\s]b	A éba	 part
+(?>B_(?<=_))	<u000a><u000a> b<u000a>b<u000a>-é	 part
+(?>B_(?<=_))	b<u000a>Bé	 part
+(?>B_(?<=_))	a<u000a> 	 part
+\w\B1?|(1_)1{2}	Bb1B1	0-1,- 1-3,- 3-5,- part
+\w\B1?|(1_)1{2}	 _b1	1-2,- 2-4,- part
+\w\B1?|(1_)1{2}	a-a1BA_BB	2-4,- 4-5,- 5-6,- 6-7,- 7-8,- part
+b|(?>é[^\Wé]|1\D)(?<=(?=\s{2,}?(?i))A)	 _	 part
+b|(?>é[^\Wé]|1\D)(?<=(?=\s{2,}?(?i))A)	<u000a>bBABAa	1-2 part
+b|(?>é[^\Wé]|1\D)(?<=(?=\s{2,}?(?i))A)	bB<u000a>é11	0-1 part
+a{2,}?é	__--<u000a><u000a>_1é	 part
+a{2,}?é	 _bAA_1	 part
+a{2,}?é	<u000a>-a__-é-1	 part
+(?i:(?>\G\w\u0062)*+1{0,1}?)(?<=Ba)	- b_ ébb	 part
+(?i:(?>\G\w\u0062)*+1{0,1}?)(?<=Ba)	A1	 part
+(?i:(?>\G\w\u0062)*+1{0,1}?)(?<=Ba)	<u000a>a-Bbé	 part
+\Z(?=[^\d]é+b+?|A{0,1}+_)	Ba_B	 part
+\Z(?=[^\d]é+b+?|A{0,1}+_)	éA<u000a>1bAB	 part
+\Z(?=[^\d]é+b+?|A{0,1}+_)	 _ a-aB	 part
+\Qa.\E{2}\z	b11a<u000a>A  1	 part
+\Qa.\E{2}\z	-a<u000a>	 part
+\Qa.\E{2}\z	1-b<u000a>b_	 part
+(?=(?i:a))(b{2}+|(?!A*?a))(?:\wA|B\hb)+	b	 part
+(?=(?i:a))(b{2}+|(?!A*?a))(?:\wA|B\hb)+	é	 part
+(?=(?i:a))(b{2}+|(?!A*?a))(?:\wA|B\hb)+		 part
+é{1,2}+A|[^aA\-]?+	bbaBb111 	0-1 1-2 2-2 3-4 4-5 5-6 6-7 7-8 8-9 9-9 part
+é{1,2}+A|[^aA\-]?+	é-éa -	0-1 1-1 2-3 3-3 4-5 5-5 6-6 part
+é{1,2}+A|[^aA\-]?+	Aé	0-0 1-2 2-2 part
+[\-\w]1??	_	0-1 whole
+[\-\w]1??	B-é-<u000a>	0-1 1-2 3-4 part
+[\-\w]1??	B1	0-1 1-2 whole
+(?>éa)éA{2,}	11-BA _B	 part
+(?>éa)éA{2,}	é1bA-Bb<u000a>	 part
+(?>éa)éA{2,}	B a1	 part
+[1\p{Upper}]{2,}+1|[[_]éé]A??		 part
+[1\p{Upper}]{2,}+1|[[_]éé]A??	1é	1-2 part
+[1\p{Upper}]{2,}+1|[[_]éé]A??		 part
+é|[a]	<u000a>	 part
+é|[a]	 éb	1-2 part
+é|[a]		 part
+(?>[[1]]_|\k<n>)*([A]){0,1}	<u000a><u000a>b	invalid 14 named capturing group <n> does not exist
+(?>[[1]]_|\k<n>)*([A]){0,1}	é1éAa	invalid 14 named capturing group <n> does not exist
+(?>[[1]]_|\k<n>)*([A]){0,1}	-<u000a>AA1	invalid 14 named capturing group <n> does not exist
+([\w]{1,2}?)(\s?)		 part
+([\w]{1,2}?)(\s?)	 1bB__-	1-2,1-2,2-2 2-3,2-3,3-3 3-4,3-4,4-4 4-5,4-5,5-5 5-6,5-6,6-6 part
+([\w]{1,2}?)(\s?)	abéB_	0-1,0-1,1-1 1-2,1-2,2-2 3-4,3-4,4-4 4-5,4-5,5-5 part
+é{0,1}?|(A[b&&[^a]]|\W{1,2}1[^[é]]{0,1})	é	0-0,- 1-1,- whole
+é{0,1}?|(A[b&&[^a]]|\W{1,2}1[^[é]]{0,1})		0-0,- whole
+é{0,1}?|(A[b&&[^a]]|\W{1,2}1[^[é]]{0,1})		0-0,- whole
+\B[\w]+|B		 part
+\B[\w]+|B	A-	 part
+\B[\w]+|B	_B<u000a>	1-2 part
+b??(?<!\s{0,1}?\z)[\-]		 part
+b??(?<!\s{0,1}?\z)[\-]	1b1-A _-A	3-4 7-8 part
+b??(?<!\s{0,1}?\z)[\-]	B1_b	 part
+[[\p{Alpha}\d\W]]	aB-	0-1 1-2 2-3 part
+[[\p{Alpha}\d\W]]	<u000a>Béé	0-1 1-2 2-3 3-4 part
+[[\p{Alpha}\d\W]]	bb-_	0-1 1-2 2-3 part
+\R\Qa.\E		 part
+\R\Qa.\E	 A_-	 part
+\R\Qa.\E	b<u000a>	 part
+_{0,1}+\W*+\S?+	B1 bééBb	0-1 1-2 2-4 4-7 7-8 8-8 part
+_{0,1}+\W*+\S?+	_ B-1é	0-3 3-5 5-6 6-6 part
+_{0,1}+\W*+\S?+	<u000a>1	0-2 2-2 whole
+A{1,2}+A	-_	 part
+A{1,2}+A	-é	 part
+A{1,2}+A		 part
+b{2,}b_	1-	 part
+b{2,}b_	a1	 part
+b{2,}b_	_ 	 part
+(A_[\-\p{Upper}]*+)(é{2})	__bA-1	 part
+(A_[\-\p{Upper}]*+)(é{2})	B	 part
+(A_[\-\p{Upper}]*+)(é{2})	a_a	 part
+[^0-9a-c]B\u0062	-1Ab_1	 part
+[^0-9a-c]B\u0062	A	 part
+[^0-9a-c]B\u0062	-bAéAAb1	 part
+_{1,2}+\s	_<u000a>A	0-2 part
+_{1,2}+\s	a	 part
+_{1,2}+\s	-A	 part
+é[b]+1	<u000a>éaBé-AAA	 part
+é[b]+1		 part
+é[b]+1	-<u000a> 	 part
+(?i:B){1,2}[b]	b-_	 part
+(?i:B){1,2}[b]	é__	 part
+(?i:B){1,2}[b]	 é1ééé	 part
+(?<=_[^b]|\Dé)	_bé-éa	3-3 5-5 part
+(?<=_[^b]|\Dé)	_	 part
+(?<=_[^b]|\Dé)	_é<u000a>B 	2-2 part
+a??b|[\s\p{Alpha}\-]é{1,2}+	<u000a> ab	2-4 part
+a??b|[\s\p{Alpha}\-]é{1,2}+	Ab- 1-	1-2 part
+a??b|[\s\p{Alpha}\-]é{1,2}+	B<u000a>-aa-<u000a>	 part
+[\W\p{Alpha}](?<=\Z)[^b]	<u000a>1Aa_A	 part
+[\W\p{Alpha}](?<=\Z)[^b]	A<u000a><u000a>b 	 part
+[\W\p{Alpha}](?<=\Z)[^b]	B 	 part
+B\Qa.\E_	Aa	 part
+B\Qa.\E_	a_<u000a> A-bab	 part
+B\Qa.\E_		 part
+_+[\d0-9\w]|[a-c]{1,2}?	_ _	 part
+_+[\d0-9\w]|[a-c]{1,2}?		 part
+_+[\d0-9\w]|[a-c]{1,2}?		 part
+BA{2,}+		 part
+BA{2,}+	_B_ébAAb	 part
+BA{2,}+	_a-<u000a>1	 part
+1{2}?A\S	b1b-a 	 part
+1{2}?A\S		 part
+1{2}?A\S	aBBa1 BB<u000a>	 part
+é{0,1}+b{1,2}+	<u000a>	 part
+é{0,1}+b{1,2}+	a	 part
+é{0,1}+b{1,2}+	B<u000a>B-aa	 part
+A[1]{2}(?<!_Bb)	-A<u000a><u000a>	 part
+A[1]{2}(?<!_Bb)	1b	 part
+A[1]{2}(?<!_Bb)	AéB	 part
+(b)?+\w\1	B   _a-A	 part
+(b)?+\w\1	_	 part
+(b)?+\w\1		 part
+\B|[^\p{Alpha}]B{2,}	é<u000a>1	0-0 1-1 part
+\B|[^\p{Alpha}]B{2,}	éBab-	0-0 2-2 3-3 5-5 part
+\B|[^\p{Alpha}]B{2,}	_b-	1-1 3-3 part
+_|A(?<!^\S)	1a1Bé_1<u000a>-	5-6 part
+_|A(?<!^\S)	aa	 part
+_|A(?<!^\S)	11b	 part
+(?:é\h{2}?(?=[^\p{Upper}]{2,})).{2}?	<u000a>aab<u000a>-ééA	 part
+(?:é\h{2}?(?=[^\p{Upper}]{2,})).{2}?	_-b<u000a> 111<u000a>	 part
+(?:é\h{2}?(?=[^\p{Upper}]{2,})).{2}?	<u000a>A--	 part
+[\p{Alpha}A]	AA<u000a>1b_b	0-1 1-2 4-5 6-7 part
+[\p{Alpha}A]	a	0-1 whole
+[\p{Alpha}A]	 __AééA	3-4 6-7 part
+(?=[^\d\p{Alpha}]{2,})b	-	 part
+(?=[^\d\p{Alpha}]{2,})b	 bbéA-	 part
+(?=[^\d\p{Alpha}]{2,})b		 part
+(?<=a[\w\p{Upper}][\s\s])|[^\p{Upper}\W]b	Abb	1-3 part
+(?<=a[\w\p{Upper}][\s\s])|[^\p{Upper}\W]b	aBbb<u000a>_A	2-4 part
+(?<=a[\w\p{Upper}][\s\s])|[^\p{Upper}\W]b	1-béA<u000a>	 part
+[\W\w&&[^a]][0-9\w0-9]{1,2}+	_	 part
+[\W\w&&[^a]][0-9\w0-9]{1,2}+	 - é-1	4-6 part
+[\W\w&&[^a]][0-9\w0-9]{1,2}+	<u000a>b1- 	0-3 part
+[\sb]	<u000a><u000a>é	0-1 1-2 part
+[\sb]		 part
+[\sb]	a<u000a>	1-2 part
+b|b{2}(a(?!BA?B)B)	éb- éA1	1-2,- part
+b|b{2}(a(?!BA?B)B)	é 	 part
+b|b{2}(a(?!BA?B)B)	aBbbb-1-	2-3,- 3-4,- 4-5,- part
+\d{2,}b	_é	 part
+\d{2,}b	AéA éA 	 part
+\d{2,}b	é-abbaB-é	 part
+((?i:1))	é-B 	 part
+((?i:1))	_b 1Aa<u000a>	3-4,3-4 part
+((?i:1))	éa_<u000a>	 part
+[\s[^é\d\p{Alpha}]]{2,}B		 part
+[\s[^é\d\p{Alpha}]]{2,}B	<u000a>AaAéb-AA	 part
+[\s[^é\d\p{Alpha}]]{2,}B	aBA<u000a>	 part
+b*+é[^bbb]{1,2}	aBa1BaABb	 part
+b*+é[^bbb]{1,2}	A éAa_	2-5 part
+b*+é[^bbb]{1,2}	-aé<u000a>_Aa<u000a>	2-5 part
+[\d\p{Upper}][a-c\s]	é1_ --	 part
+[\d\p{Upper}][a-c\s]	<u000a>AB<u000a>A-Ab	2-4 6-8 part
+[\d\p{Upper}][a-c\s]	Ab<u000a>	0-2 part
+a|[^b\s]*+	1A-B _B	0-4 4-4 5-7 7-7 part
+a|[^b\s]*+	--a1	0-4 4-4 whole
+a|[^b\s]*+	aA	0-1 1-2 2-2 whole
+1[0-9&&[^a]]	_BB- -	 part
+1[0-9&&[^a]]	Ba-<u000a>é<u000a>1	 part
+1[0-9&&[^a]]	B<u000a>é<u000a>	 part
+\D[^11]	-b 	0-2 part
+\D[^11]	_-_a-	0-2 2-4 part
+\D[^11]	<u000a>B-a -_-	0-2 2-4 4-6 6-8 part
+b{2,}\A		 part
+b{2,}\A	Baé1bB--a	 part
+b{2,}\A	é_1-b	 part
+(?i:(?<=1{1,2})é*)	-B _<u000a><u000a>_	 part
+(?i:(?<=1{1,2})é*)	1_b	1-1 part
+(?i:(?<=1{1,2})é*)	_1Ba-éB 	2-2 part
+[^1]{0,1}		0-0 whole
+[^1]{0,1}	A	0-1 1-1 whole
+[^1]{0,1}	é_b	0-1 1-2 2-3 3-3 part
+\b(a_[^a-c])1	 	 part
+\b(a_[^a-c])1	_	 part
+\b(a_[^a-c])1		 part
+(?>B)		 part
+(?>B)		 part
+(?>B)	  1Aéb	 part
+_{0,1}?(?<![^_b[_]][\W[b]]?A)	<u000a>-<u000a>	0-0 1-1 2-2 3-3 part
+_{0,1}?(?<![^_b[_]][\W[b]]?A)		0-0 whole
+_{0,1}?(?<![^_b[_]][\W[b]]?A)	1<u000a><u000a>B-<u000a> 	0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-7 part
+[^é](?:(?i:a)b.)		 part
+[^é](?:(?i:a)b.)	é1-aB	 part
+[^é](?:(?i:a)b.)	ABba-<u000a>-1é	 part
+\d([\w1é]\W?+){2}[^éé_]		 part
+\d([\w1é]\W?+){2}[^éé_]	 _<u000a>---1<u000a> 	 part
+\d([\w1é]\W?+){2}[^éé_]		 part
+[A\d]_{2,}	 BBaBBbbA	 part
+[A\d]_{2,}	a1- -	 part
+[A\d]_{2,}	-B_ 	 part
+(?<n>B){2}+B(?<n>b(?i)*){2}	1A	invalid 16 Named capturing group <n> is already defined
+(?<n>B){2}+B(?<n>b(?i)*){2}	<u000a>A	invalid 16 Named capturing group <n> is already defined
+(?<n>B){2}+B(?<n>b(?i)*){2}	<u000a>B1é1	invalid 16 Named capturing group <n> is already defined
+\S*+\h|é\s[^A\s]?	_-<u000a>-1	 part
+\S*+\h|é\s[^A\s]?	11-__1B1	 part
+\S*+\h|é\s[^A\s]?	é1B- 	0-5 whole
+[A]é{0,1}	AB_1é-__-	0-1 part
+[A]é{0,1}	aé-	 part
+[A]é{0,1}	__B_	 part
+\h{0,1}+\h	-AAé	 part
+\h{0,1}+\h		 part
+\h{0,1}+\h	B_<u000a>aaéAé	 part
+(?=b*[^\p{Upper}\p{Alpha}b])	<u000a>é_1_éb <u000a>	0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-7 8-8 part
+(?=b*[^\p{Upper}\p{Alpha}b])	_<u000a>bB<u000a>	0-0 1-1 4-4 part
+(?=b*[^\p{Upper}\p{Alpha}b])	<u000a>b	0-0 part
+é(?<!b)|(?i)A{0,1}((?i:1[A\w\s]a)?)	a11é-	0-1,1-1 1-1,1-1 2-2,2-2 3-4,- 4-4,4-4 5-5,5-5 part
+é(?<!b)|(?i)A{0,1}((?i:1[A\w\s]a)?)	-1A1	0-0,0-0 1-1,1-1 2-3,3-3 3-3,3-3 4-4,4-4 part
+é(?<!b)|(?i)A{0,1}((?i:1[A\w\s]a)?)	1 <u000a>B_é-B-	0-0,0-0 1-1,1-1 2-2,2-2 3-3,3-3 4-4,4-4 5-6,- 6-6,6-6 7-7,7-7 8-8,8-8 9-9,9-9 part
+A{2}|(?<n>\G|1)		0-0,0-0 whole
+A{2}|(?<n>\G|1)	baé	0-0,0-0 part
+A{2}|(?<n>\G|1)	b	0-0,0-0 part
+_+?[^\p{Upper}]	A-BB<u000a>	 part
+_+?[^\p{Upper}]	1a	 part
+_+?[^\p{Upper}]	B	 part
+B\x61??\S	-A a-A	 part
+B\x61??\S	B1	0-2 whole
+B\x61??\S		 part
+[^0-9]	__1_aA	0-1 1-2 3-4 4-5 5-6 part
+[^0-9]	 -A-B1	0-1 1-2 2-3 3-4 4-5 part
+[^0-9]	ébA_a<u000a>_	0-1 1-2 2-3 3-4 4-5 5-6 6-7 part
+(?i:_\Z)b	a--<u000a>	 part
+(?i:_\Z)b	1  	 part
+(?i:_\Z)b	b bAA bé	 part
+1{1,2}+\B	<u000a><u000a>_A	 part
+1{1,2}+\B	 ébé 11-B	 part
+1{1,2}+\B	<u000a>é_	 part
+a(?>[a-c\w]{2,}.B++)	A1-	 part
+a(?>[a-c\w]{2,}.B++)	 --Bb	 part
+a(?>[a-c\w]{2,}.B++)	1A_-11_	 part
+[^\w\W]?+[\p{Alpha}\-&&[^a]]{2}	_aéé	 part
+[^\w\W]?+[\p{Alpha}\-&&[^a]]{2}	<u000a>é_a_béA	 part
+[^\w\W]?+[\p{Alpha}\-&&[^a]]{2}	_<u000a><u000a>BB<u000a>a	3-5 part
+(?=b{2,}_{0,1})é	-BBé-BA	 part
+(?=b{2,}_{0,1})é	-B - <u000a>	 part
+(?=b{2,}_{0,1})é	Aé--bb	 part
+(?<!A\R(?i:a))(?!(?!\d))		 part
+(?<!A\R(?i:a))(?!(?!\d))	é _<u000a> _A<u000a><u000a>	 part
+(?<!A\R(?i:a))(?!(?!\d))	_éb	 part
+(?i:b|aA{0,1}?)	1B  a	1-2 4-5 part
+(?i:b|aA{0,1}?)	-<u000a>	 part
+(?i:b|aA{0,1}?)	  	 part
+(A)é\k<n>	A_é1BA-	invalid 8 named capturing group <n> does not exist
+(A)é\k<n>	é1BBéé	invalid 8 named capturing group <n> does not exist
+(A)é\k<n>	b<u000a>-	invalid 8 named capturing group <n> does not exist
+(?<n>[\s\w])	aéaéb<u000a>b<u000a><u000a>	0-1,0-1 2-3,2-3 4-5,4-5 5-6,5-6 6-7,6-7 7-8,7-8 8-9,8-9 part
+(?<n>[\s\w])	b1<u000a>aé_1-	0-1,0-1 1-2,1-2 2-3,2-3 3-4,3-4 5-6,5-6 6-7,6-7 part
+(?<n>[\s\w])	<u000a>-A_ -	0-1,0-1 2-3,2-3 3-4,3-4 4-5,4-5 part
+1{1,2}é|\z	_1BAbéb	7-7 part
+1{1,2}é|\z	1A 	3-3 part
+1{1,2}é|\z	<u000a>_-b<u000a>	5-5 part
+(?<=(?x)b)([\p{Alpha}\s])	a_--	 part
+(?<=(?x)b)([\p{Alpha}\s])	__-BBabé1	 part
+(?<=(?x)b)([\p{Alpha}\s])	 é-A-	 part
+[\p{Upper}]	_Aé 11é	1-2 part
+[\p{Upper}]	1B1b-	1-2 part
+[\p{Upper}]	a	 part
+\x61é	-Aéb<u000a>	 part
+\x61é	-é- B-b	 part
+\x61é		 part
+A(?:(?=a)(_))++\d	-é-1<u000a>_1	 part
+A(?:(?=a)(_))++\d		 part
+A(?:(?=a)(_))++\d	béb-- B<u000a>	 part
+\R?(?!1??)?|(?<=a[a\-0-9]B|\D\G)	__B<u000a>	0-0 1-1 2-2 3-4 4-4 part
+\R?(?!1??)?|(?<=a[a\-0-9]B|\D\G)	é	0-0 1-1 part
+\R?(?!1??)?|(?<=a[a\-0-9]B|\D\G)	 <u000a>1	0-0 1-2 2-2 3-3 part
+B{2}[\s]|B		 part
+B{2}[\s]|B	b	 part
+B{2}[\s]|B	_<u000a>  Ab 1	 part
+\D{2,}	é-bb1<u000a>	0-4 part
+\D{2,}	-ab-é<u000a>é	0-7 whole
+\D{2,}	1a1	 part
+[\p{Alpha}0-9\W]	_	 part
+[\p{Alpha}0-9\W]	b1a_1_Aab	0-1 1-2 2-3 4-5 6-7 7-8 8-9 part
+[\p{Alpha}0-9\W]		 part
+B{2,}?	 	 part
+B{2,}?	-bbBB	3-5 part
+B{2,}?	 b1	 part
+[ba-c]*|[^\d]?+[^\p{Alpha}\-a]	aéaaA__1-	0-1 1-1 2-4 4-4 5-5 6-6 7-7 8-8 9-9 part
+[ba-c]*|[^\d]?+[^\p{Alpha}\-a]	bb	0-2 2-2 whole
+[ba-c]*|[^\d]?+[^\p{Alpha}\-a]	éé<u000a>_é	0-0 1-1 2-2 3-3 4-4 5-5 part
+(?!A*)?\S1	<u000a>1b  1	 part
+(?!A*)?\S1	b_é<u000a> é-A	 part
+(?!A*)?\S1	éAé	 part
+(?>(?=\Aa*)|\ZA{1,2}+)|((?>1)1(?:a[^\d]))é	bBébb1B	0-0,- part
+(?>(?=\Aa*)|\ZA{1,2}+)|((?>1)1(?:a[^\d]))é	_a-AA	0-0,- part
+(?>(?=\Aa*)|\ZA{1,2}+)|((?>1)1(?:a[^\d]))é	AbbABAb1	0-0,- part
+[b\w\w]?+b[0-9A]	_ bA_A1	 part
+[b\w\w]?+b[0-9A]	ébb <u000a>é-1_	 part
+[b\w\w]?+b[0-9A]	éab<u000a><u000a>1a<u000a>	 part
+(?i:_(?<n>(?x)a))_(?:(?<=a))	bB1__-<u000a>A	 part
+(?i:_(?<n>(?x)a))_(?:(?<=a))	é	 part
+(?i:_(?<n>(?x)a))_(?:(?<=a))	bé	 part
+a{0,1}	é_aB é B<u000a>	0-0 1-1 2-3 3-3 4-4 5-5 6-6 7-7 8-8 9-9 part
+a{0,1}	aB<u000a> 	0-1 1-1 2-2 3-3 4-4 part
+a{0,1}	_BéA-_éB	0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-7 8-8 part
+_{2}?a{2,}?	é<u000a> B<u000a>	 part
+_{2}?a{2,}?		 part
+_{2}?a{2,}?	_é1	 part
+\Qa.\E1|1	B	 part
+\Qa.\E1|1	a_é	 part
+\Qa.\E1|1	b-é	 part
+A{2,}(?i:é)*		 part
+A{2,}(?i:é)*	-éaa	 part
+A{2,}(?i:é)*	b_b-AbBAa	 part
+[\d\d]1	B<u000a><u000a>1éa 	 part
+[\d\d]1	aaA	 part
+[\d\d]1	é1é <u000a>éb -	 part
+\d{2,}B	B1<u000a>	 part
+\d{2,}B	B é <u000a>	 part
+\d{2,}B	éBb1Aé_b	 part
+1{2,}?(?!é)	aaA11	3-5 part
+1{2,}?(?!é)	A B<u000a>  	 part
+1{2,}?(?!é)	_ 1A<u000a>_<u000a>	 part
+b{1,2}B[a-c]	A baaAé	 part
+b{1,2}B[a-c]	-ééb1_11A	 part
+b{1,2}B[a-c]	B_ba	 part
+[\wé]a\b	-aa	1-3 part
+[\wé]a\b	<u000a>ba<u000a>AéaA	1-3 part
+[\wé]a\b		 part
+^[\s&&[^a]]B	éAbB_b-	 part
+^[\s&&[^a]]B	1é_11_ _é	 part
+^[\s&&[^a]]B	1bA_b-B_B	 part
+(\h{0,1}[\-a\p{Upper}](?>a{1,2}_))	-ABB	 part
+(\h{0,1}[\-a\p{Upper}](?>a{1,2}_))	ébA1é	 part
+(\h{0,1}[\-a\p{Upper}](?>a{1,2}_))	A-a	 part
+[a\p{Upper}](?i:_+[\d])	1bA _bAa	 part
+[a\p{Upper}](?i:_+[\d])	B1-A	 part
+[a\p{Upper}](?i:_+[\d])	 _A_B  	 part
+é{2,}\D{1,2}	<u000a>a	 part
+é{2,}\D{1,2}	é<u000a>aa	 part
+é{2,}\D{1,2}	b_éA	 part
+1b{1,2}+	- aA--	 part
+1b{1,2}+	a	 part
+1b{1,2}+	<u000a>béA_	 part
+(?i:[\wb]{2,}\u0062??_+?){2}+	Bba a1<u000a>a	 part
+(?i:[\wb]{2,}\u0062??_+?){2}+	AébaaaaB	 part
+(?i:[\wb]{2,}\u0062??_+?){2}+	-<u000a>1 	 part
+[^\-ba-c]	-B1A-é	1-2 2-3 3-4 5-6 part
+[^\-ba-c]	-_B<u000a>a-	1-2 2-3 3-4 part
+[^\-ba-c]	-a1	2-3 part
+[^é](([\p{Upper}_]+?a)\w|\d++\z(b))	<u000a>é_1bB	 part
+[^é](([\p{Upper}_]+?a)\w|\d++\z(b))	Ba-<u000a>b	 part
+[^é](([\p{Upper}_]+?a)\w|\d++\z(b))	<u000a>éaaé 	 part
+.b{2,}		 part
+.b{2,}	_b-<u000a>	 part
+.b{2,}	B1 _-<u000a>-	 part
+\S{1,2}+\G	Bé1	 part
+\S{1,2}+\G	-bB  B_b	 part
+\S{1,2}+\G	_-<u000a>-bb	 part
+[\p{Upper}_]1é	1	 part
+[\p{Upper}_]1é	a_1aBa _	 part
+[\p{Upper}_]1é	1éb -b<u000a> 	 part
+(?=A{2,})		 part
+(?=A{2,})	_	 part
+(?=A{2,})	A_<u000a>	 part
+(é)|b{2}?	_aBba a	 part
+(é)|b{2}?		 part
+(é)|b{2}?	b 	 part
+[b\wé]?+	- éa<u000a> <u000a>	0-0 1-1 2-3 3-4 4-4 5-5 6-6 7-7 part
+[b\wé]?+	1AABb-b	0-1 1-2 2-3 3-4 4-5 5-5 6-7 7-7 part
+[b\wé]?+	 bA_é1B	0-0 1-2 2-3 3-4 4-5 5-6 6-7 7-7 part
+(?i:_)\b	é_1a<u000a>1_b1	 part
+(?i:_)\b	a<u000a><u000a>b	 part
+(?i:_)\b	A 	 part
+\W[a][a-c1]?+	  B_A	 part
+\W[a][a-c1]?+	é A-A	 part
+\W[a][a-c1]?+	_	 part
+B{2,}	<u000a>1-<u000a>1	 part
+B{2,}	-1<u000a>bbaB1B	 part
+B{2,}	bbA_	 part
+a{1,2}?b++	Aaé_aé _	 part
+a{1,2}?b++	 <u000a>--B1<u000a>	 part
+a{1,2}?b++	_ABAa	 part
+[\p{Upper}]??	<u000a> 	0-0 1-1 2-2 part
+[\p{Upper}]??	 AA	0-0 1-1 2-2 3-3 part
+[\p{Upper}]??	1-	0-0 1-1 2-2 part
+_[^é\s1]{0,1}+é	1 	 part
+_[^é\s1]{0,1}+é	 -	 part
+_[^é\s1]{0,1}+é	 a	 part
+1{1,2}	1aéB_B	0-1 part
+1{1,2}	1<u000a>é<u000a>_A	0-1 part
+1{1,2}	1 1A  1 	0-1 2-3 6-7 part
+1{0,1}+		0-0 whole
+1{0,1}+	B1_	0-0 1-2 2-2 3-3 part
+1{0,1}+	<u000a>b1	0-0 1-1 2-3 3-3 part
+b{1,2}?	<u000a>Aa<u000a>	 part
+b{1,2}?	--	 part
+b{1,2}?		 part
