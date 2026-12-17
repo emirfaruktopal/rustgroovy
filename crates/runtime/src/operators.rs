@@ -1,0 +1,771 @@
+//! The operators of Groovy.
+
+use std::cmp::Ordering;
+
+use num_bigint::BigInt;
+
+use crate::convert::to_decimal;
+use crate::fault::Allocate;
+use crate::{
+    BigDecimal, Class, Fault, Heap, Object, Result, Text, TextBuilder, Value, missing_method,
+};
+
+/// An operator that Groovy turns into a method call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(missing_docs, reason = "the names say it all")]
+pub enum Operator {
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+    Remainder,
+    Power,
+    ShiftLeft,
+    ShiftRight,
+    ShiftRightUnsigned,
+    BitAnd,
+    BitOr,
+    BitXor,
+}
+
+impl Operator {
+    /// The method that the operator calls.
+    pub fn method(self) -> &'static str {
+        match self {
+            Self::Add => "plus",
+            Self::Subtract => "minus",
+            Self::Multiply => "multiply",
+            Self::Divide => "div",
+            Self::Remainder => "remainder",
+            Self::Power => "power",
+            Self::ShiftLeft => "leftShift",
+            Self::ShiftRight => "rightShift",
+            Self::ShiftRightUnsigned => "rightShiftUnsigned",
+            Self::BitAnd => "and",
+            Self::BitOr => "or",
+            Self::BitXor => "xor",
+        }
+    }
+}
+
+/// A number in the type that calculations use.
+#[derive(Debug, Clone)]
+enum Number {
+    Integer(i32),
+    Long(i64),
+    BigInteger(BigInt),
+    BigDecimal(BigDecimal),
+    Double(f64),
+}
+
+impl Number {
+    fn of(value: Value, heap: &Heap) -> Option<Self> {
+        Some(match value {
+            Value::Byte(n) => Self::Integer(n.into()),
+            Value::Short(n) => Self::Integer(n.into()),
+            Value::Integer(n) => Self::Integer(n),
+            Value::Long(n) => Self::Long(n),
+            Value::Float(n) => Self::Double(n.into()),
+            Value::Double(n) => Self::Double(n),
+            Value::Object(handle) => match heap.get(handle) {
+                Object::BigInteger(n) => Self::BigInteger(n.clone()),
+                Object::BigDecimal(n) => Self::BigDecimal(n.clone()),
+                _ => return None,
+            },
+            _ => return None,
+        })
+    }
+
+    /// The same, but a character counts as its code.
+    fn or_character(value: Value, heap: &Heap) -> Option<Self> {
+        match value {
+            Value::Character(unit) => Some(Self::Integer(unit.into())),
+            _ => Self::of(value, heap),
+        }
+    }
+
+    fn to_double(&self) -> f64 {
+        match self {
+            Self::Integer(n) => (*n).into(),
+            Self::Long(n) => *n as f64,
+            Self::BigInteger(n) => big_to_double(n),
+            Self::BigDecimal(n) => n.to_double(),
+            Self::Double(n) => *n,
+        }
+    }
+
+    fn into_decimal(self) -> BigDecimal {
+        match self {
+            Self::Integer(n) => i64::from(n).into(),
+            Self::Long(n) => n.into(),
+            Self::BigInteger(n) => n.into(),
+            Self::BigDecimal(n) => n,
+            Self::Double(_) => unreachable!("doubles are never mixed into decimal math"),
+        }
+    }
+
+    fn into_big_integer(self) -> BigInt {
+        match self {
+            Self::Integer(n) => n.into(),
+            Self::Long(n) => n.into(),
+            Self::BigInteger(n) => n,
+            Self::BigDecimal(_) | Self::Double(_) => {
+                unreachable!("fractions are never mixed into whole numbers")
+            }
+        }
+    }
+}
+
+/// The closest `double`.
+pub(crate) fn big_to_double(n: &BigInt) -> f64 {
+    BigDecimal::from(n.clone()).to_double()
+}
+
+/// Two numbers converted to the type that Groovy calculates in.
+enum Pair {
+    Integer(i32, i32),
+    Long(i64, i64),
+    BigInteger(BigInt, BigInt),
+    BigDecimal(BigDecimal, BigDecimal),
+    Double(f64, f64),
+}
+
+fn pair(a: Number, b: Number) -> Pair {
+    use Number::{BigDecimal, BigInteger, Double, Integer, Long};
+    match (a, b) {
+        (Integer(a), Integer(b)) => Pair::Integer(a, b),
+        (Integer(a), Long(b)) => Pair::Long(a.into(), b),
+        (Long(a), Integer(b)) => Pair::Long(a, b.into()),
+        (Long(a), Long(b)) => Pair::Long(a, b),
+        (a @ Double(_), b) | (a, b @ Double(_)) => Pair::Double(a.to_double(), b.to_double()),
+        (a @ BigDecimal(_), b) | (a, b @ BigDecimal(_)) => {
+            Pair::BigDecimal(a.into_decimal(), b.into_decimal())
+        }
+        (a @ BigInteger(_), b) | (a, b @ BigInteger(_)) => {
+            Pair::BigInteger(a.into_big_integer(), b.into_big_integer())
+        }
+    }
+}
+
+/// Applies an operator to two values.
+pub fn binary(heap: &mut Heap, op: Operator, a: Value, b: Value) -> Result<Value> {
+    use Operator::{Add, BitAnd, BitOr, BitXor, Divide, Multiply, Subtract};
+
+    if let (Value::Integer(x), Value::Integer(y)) = (a, b) {
+        match op {
+            Add => return Ok(Value::Integer(x.wrapping_add(y))),
+            Subtract => return Ok(Value::Integer(x.wrapping_sub(y))),
+            Multiply => return Ok(Value::Integer(x.wrapping_mul(y))),
+            _ => {}
+        }
+    }
+    if a.is_text(heap) {
+        return text_operator(heap, op, a, b);
+    }
+    if a == Value::Null {
+        if op == Add {
+            return null_plus(heap, b);
+        }
+        let method = op.method();
+        return Err(Fault::null_pointer(format!(
+            "Cannot invoke method {method}() on null object"
+        )));
+    }
+    if let (Value::Boolean(x), Value::Boolean(_) | Value::Null) = (a, b) {
+        let y = b == Value::Boolean(true);
+        match op {
+            BitAnd => return Ok(Value::Boolean(x & y)),
+            BitOr => return Ok(Value::Boolean(x | y)),
+            BitXor => return Ok(Value::Boolean(x ^ y)),
+            _ => {}
+        }
+    }
+    // Characters only take part in the four basic operations.
+    let basic = matches!(op, Add | Subtract | Multiply | Divide);
+    let number = if basic {
+        Number::or_character
+    } else {
+        Number::of
+    };
+    if op == Operator::Remainder && a.class(heap) == Some(Class::BigDecimal) && is_fraction(b) {
+        // Java's own method wins here, which converts the other number.
+        let b = crate::cast_argument(heap, b, Class::BigDecimal)?;
+        return binary(heap, op, a, b);
+    }
+    if let Some(x) = number(a, heap) {
+        if let Some(y) = number(b, heap) {
+            return arithmetic(heap, op, (a, x), (b, y));
+        }
+        if op == Add && a.class(heap) != Some(Class::Character) && b.is_text(heap) {
+            return Ok(concatenate(heap, a, b));
+        }
+        if b == Value::Null {
+            return Err(null_operand(heap, op, a));
+        }
+    }
+    Err(missing_method(heap, a, op.method(), &[b]))
+}
+
+fn null_plus(heap: &mut Heap, b: Value) -> Result<Value> {
+    if b.is_text(heap) {
+        return Ok(concatenate(heap, Value::Null, b));
+    }
+    let b = b.to_text(heap).to_output();
+    Err(Fault::null_pointer(format!("Cannot execute null+{b}")))
+}
+
+/// The fault for a number or character with `null` on the right.
+fn null_operand(heap: &Heap, op: Operator, a: Value) -> Box<Fault> {
+    let class = a.class(heap).map_or("", Class::name);
+    let method = op.method();
+    let overloads: &[Class] = match op {
+        Operator::Add if class != Class::Character.name() => {
+            &[Class::Character, Class::String, Class::Number]
+        }
+        Operator::Add | Operator::Subtract | Operator::Multiply | Operator::Divide => {
+            &[Class::Character, Class::Number]
+        }
+        _ => return Fault::unsupported(format!("null as the argument of {method}()")),
+    };
+    let mut overloads: Vec<_> = overloads.iter().map(|class| class.name()).collect();
+    if op == Operator::Add && class == Class::BigDecimal.name() {
+        overloads.push("java.math.MathContext");
+    }
+    let mut message = format!(
+        "Ambiguous method overloading for method {class}#{method}.\nCannot resolve which method \
+         to invoke for [null] due to overlapping prototypes between:"
+    );
+    for overload in overloads {
+        message += &format!("\n\t[class {overload}]");
+    }
+    Fault::exception("groovy.lang.GroovyRuntimeException", message)
+}
+
+/// Joins the texts of two values into a `String`.
+pub fn concatenate(heap: &mut Heap, a: Value, b: Value) -> Value {
+    let mut builder = TextBuilder::new();
+    a.write_to(heap, &mut builder);
+    b.write_to(heap, &mut builder);
+    heap.string(builder.finish())
+}
+
+fn text_operator(heap: &mut Heap, op: Operator, a: Value, b: Value) -> Result<Value> {
+    match op {
+        Operator::Add => {
+            if a.class(heap) == Some(Class::GStringImpl) && b.is_text(heap) {
+                return Ok(join_gstrings(heap, a, b));
+            }
+            Ok(concatenate(heap, a, b))
+        }
+        Operator::Subtract => {
+            let text = a.to_text(heap);
+            let removed = b.to_text(heap);
+            let Some(at) = text.find(&removed, 0) else {
+                return Ok(heap.string(text));
+            };
+            let mut builder = TextBuilder::new();
+            builder.push_text(&text.slice(0, at));
+            builder.push_text(&text.slice(at + removed.len(), text.len()));
+            Ok(heap.string(builder.finish()))
+        }
+        Operator::Multiply => {
+            let Some(count) = to_int(heap, b) else {
+                return Err(missing_method(heap, a, "multiply", &[b]));
+            };
+            let Ok(count) = usize::try_from(count) else {
+                let message = format!(
+                    "multiply() should be called with a number of 0 or greater not: {count}"
+                );
+                return Err(Fault::exception(
+                    "java.lang.IllegalArgumentException",
+                    message,
+                ));
+            };
+            let text = a.to_text(heap);
+            if text.len().saturating_mul(count) > i32::MAX as usize {
+                return Err(Fault::unsupported("strings this long"));
+            }
+            let mut builder = TextBuilder::new();
+            (0..count).for_each(|_| builder.push_text(&text));
+            Ok(heap.string(builder.finish()))
+        }
+        Operator::ShiftLeft => Err(Fault::unsupported("`<<` on strings")),
+        _ => Err(missing_method(heap, a, op.method(), &[b])),
+    }
+}
+
+/// `a + b` for a GString and a string or another GString.
+fn join_gstrings(heap: &mut Heap, a: Value, b: Value) -> Value {
+    let (mut texts, mut values) = gstring_parts(heap, a);
+    let (more_texts, more_values) = gstring_parts(heap, b);
+    // The last text of `a` and the first one of `b` become one.
+    let mut joint = TextBuilder::new();
+    texts.pop().iter().for_each(|text| joint.push_text(text));
+    more_texts
+        .first()
+        .iter()
+        .for_each(|text| joint.push_text(text));
+    texts.push(joint.finish());
+    texts.extend_from_slice(&more_texts[1..]);
+    values.extend(more_values);
+    heap.gstring(texts.into(), values)
+}
+
+/// The texts and values of a GString, or the one text of a String.
+fn gstring_parts(heap: &Heap, value: Value) -> (Vec<Text>, Vec<Value>) {
+    if let Value::Object(handle) = value
+        && let Object::GString(string) = heap.get(handle)
+    {
+        return (string.texts.to_vec(), string.values.clone());
+    }
+    (vec![value.to_text(heap)], Vec::new())
+}
+
+fn arithmetic(
+    heap: &mut Heap,
+    op: Operator,
+    (a_value, a): (Value, Number),
+    (b_value, b): (Value, Number),
+) -> Result<Value> {
+    use Operator::{
+        Add, BitAnd, BitOr, BitXor, Divide, Multiply, Power, Remainder, ShiftLeft, ShiftRight,
+        ShiftRightUnsigned, Subtract,
+    };
+
+    if matches!(op, ShiftLeft | ShiftRight | ShiftRightUnsigned) {
+        return shift(heap, op, (a_value, a), (b_value, b));
+    }
+    if op == Power {
+        // Groovy only has exact methods for the other classes.
+        return match a_value {
+            Value::Byte(_) | Value::Short(_) => Ok(double_power(&a, &b)),
+            _ => power(heap, &a, &b),
+        };
+    }
+    let unsupported = || Err(wrong_number_type(heap, op.method(), a_value));
+    Ok(match pair(a, b) {
+        Pair::Integer(a, b) => Value::Integer(match op {
+            Add => a.wrapping_add(b),
+            Subtract => a.wrapping_sub(b),
+            Multiply => a.wrapping_mul(b),
+            Remainder if b == 0 => return Err(Fault::arithmetic("/ by zero")),
+            Remainder => a.wrapping_rem(b),
+            BitAnd => a & b,
+            BitOr => a | b,
+            BitXor => a ^ b,
+            _ => return divide(heap, i64::from(a).into(), i64::from(b).into()),
+        }),
+        Pair::Long(a, b) => Value::Long(match op {
+            Add => a.wrapping_add(b),
+            Subtract => a.wrapping_sub(b),
+            Multiply => a.wrapping_mul(b),
+            Remainder if b == 0 => return Err(Fault::arithmetic("/ by zero")),
+            Remainder => a.wrapping_rem(b),
+            BitAnd => a & b,
+            BitOr => a | b,
+            BitXor => a ^ b,
+            _ => return divide(heap, a.into(), b.into()),
+        }),
+        Pair::BigInteger(a, b) => match op {
+            Add => a + b,
+            Subtract => a - b,
+            Multiply => a * b,
+            Remainder if b == BigInt::ZERO => {
+                return Err(Fault::arithmetic("BigInteger divide by zero"));
+            }
+            Remainder => a % b,
+            BitAnd => a & b,
+            BitOr => a | b,
+            BitXor => a ^ b,
+            _ => return divide(heap, a.into(), b.into()),
+        }
+        .allocate_in(heap),
+        Pair::BigDecimal(a, b) => match op {
+            Add => a.add(&b)?,
+            Subtract => a.subtract(&b)?,
+            Multiply => a.multiply(&b)?,
+            Remainder => a.remainder(&b)?,
+            Divide => return divide(heap, a, b),
+            _ => return unsupported(),
+        }
+        .allocate_in(heap),
+        Pair::Double(a, b) => Value::Double(match op {
+            Add => a + b,
+            Subtract => a - b,
+            Multiply => a * b,
+            Remainder => a % b,
+            Divide => a / b,
+            _ => return unsupported(),
+        }),
+    })
+}
+
+fn wrong_number_type(heap: &Heap, method: &str, value: Value) -> Box<Fault> {
+    let class = value.class(heap).map_or("null", Class::name);
+    let value = value.to_text(heap).to_output();
+    Fault::exception(
+        "java.lang.UnsupportedOperationException",
+        format!("Cannot use {method}() on this number type: {class} with value: {value}"),
+    )
+}
+
+fn divide(heap: &mut Heap, a: BigDecimal, b: BigDecimal) -> Result<Value> {
+    Ok(a.divide(&b)?.allocate_in(heap))
+}
+
+/// `a.intdiv(b)`
+pub fn integer_divide(heap: &mut Heap, a: Value, b: Value) -> Result<Value> {
+    let numbers = Number::or_character(a, heap).zip(Number::or_character(b, heap));
+    let Some((x, y)) = numbers else {
+        return Err(missing_method(heap, a, "intdiv", &[b]));
+    };
+    Ok(match pair(x, y) {
+        Pair::Integer(_, 0) | Pair::Long(_, 0) => return Err(Fault::arithmetic("/ by zero")),
+        Pair::Integer(a, b) => Value::Integer(a.wrapping_div(b)),
+        Pair::Long(a, b) => Value::Long(a.wrapping_div(b)),
+        Pair::BigInteger(_, b) if b == BigInt::ZERO => {
+            return Err(Fault::arithmetic("BigInteger divide by zero"));
+        }
+        Pair::BigInteger(a, b) => heap.big_integer(a / b),
+        Pair::BigDecimal(..) | Pair::Double(..) => {
+            return Err(wrong_number_type(heap, "intdiv", a));
+        }
+    })
+}
+
+fn shift(
+    heap: &mut Heap,
+    op: Operator,
+    (a_value, a): (Value, Number),
+    (b_value, b): (Value, Number),
+) -> Result<Value> {
+    let distance = match b {
+        Number::Integer(n) => n,
+        Number::Long(n) => n as i32,
+        Number::BigInteger(n) => low_bits(&n) as i32,
+        Number::BigDecimal(_) | Number::Double(_) => {
+            let class = b_value.class(heap).map_or("null", Class::name);
+            let value = b_value.to_text(heap).to_output();
+            return Err(Fault::exception(
+                "java.lang.UnsupportedOperationException",
+                format!(
+                    "Shift distance must be an integral type, but {value} ({class}) was supplied"
+                ),
+            ));
+        }
+    };
+    // Java only looks at the lowest bits of the distance.
+    let bits = distance as u32;
+    Ok(match (a, op) {
+        (Number::Integer(a), Operator::ShiftLeft) => Value::Integer(a.wrapping_shl(bits)),
+        (Number::Integer(a), Operator::ShiftRight) => Value::Integer(a.wrapping_shr(bits)),
+        (Number::Integer(a), _) => Value::Integer((a as u32).wrapping_shr(bits) as i32),
+        (Number::Long(a), Operator::ShiftLeft) => Value::Long(a.wrapping_shl(bits)),
+        (Number::Long(a), Operator::ShiftRight) => Value::Long(a.wrapping_shr(bits)),
+        (Number::Long(a), _) => Value::Long((a as u64).wrapping_shr(bits) as i64),
+        (Number::BigInteger(a), Operator::ShiftLeft | Operator::ShiftRight) => {
+            let left = (op == Operator::ShiftLeft) == (distance >= 0);
+            let distance = distance.unsigned_abs();
+            if left && distance > 100_000_000 {
+                return Err(Fault::unsupported("numbers with this many digits"));
+            }
+            heap.big_integer(if left { a << distance } else { a >> distance })
+        }
+        _ => return Err(wrong_number_type(heap, op.method(), a_value)),
+    })
+}
+
+/// The lowest 64 bits in two's complement, which is what Java keeps when it
+/// makes a `BigInteger` smaller.
+pub(crate) fn low_bits(n: &BigInt) -> i64 {
+    let low = n & BigInt::from(u64::MAX);
+    u64::try_from(low).map_or(0, |bits| bits as i64)
+}
+
+fn power(heap: &mut Heap, a: &Number, b: &Number) -> Result<Value> {
+    if let Number::Integer(exponent) = b
+        && let Ok(exponent) = u32::try_from(*exponent)
+    {
+        let base = match a {
+            Number::Integer(n) => BigInt::from(*n),
+            Number::Long(n) => BigInt::from(*n),
+            Number::BigInteger(n) => n.clone(),
+            Number::BigDecimal(n) => return Ok(n.pow(exponent)?.allocate_in(heap)),
+            Number::Double(_) => return Ok(double_power(a, b)),
+        };
+        let result = crate::decimal::power(&base, exponent)?;
+        return Ok(match a {
+            Number::Integer(_) if let Ok(n) = i32::try_from(&result) => Value::Integer(n),
+            Number::Long(_) if let Ok(n) = i64::try_from(&result) => Value::Long(n),
+            _ => heap.big_integer(result),
+        });
+    }
+    if let (Number::BigInteger(base), Number::Long(_) | Number::BigInteger(_)) = (a, b) {
+        let exponent = b.clone().into_big_integer();
+        if let Ok(exponent) = i32::try_from(&exponent)
+            && let Ok(exponent) = u32::try_from(exponent)
+        {
+            let result = crate::decimal::power(base, exponent)?;
+            return Ok(heap.big_integer(result));
+        }
+        let result = Value::Double(java_power(a.to_double(), b.to_double()));
+        let result = crate::to_number(heap, result, Class::BigDecimal)?;
+        return crate::to_number(heap, result, Class::BigInteger);
+    }
+    Ok(double_power(a, b))
+}
+
+/// What `Math.pow` returns.
+pub fn java_power(a: f64, b: f64) -> f64 {
+    // Unlike in C, 1 to the power of NaN is NaN, and so is (-1) to the power of
+    // infinity.
+    if b.is_nan() || (a.abs() == 1.0 && b.is_infinite()) {
+        f64::NAN
+    } else {
+        a.powf(b)
+    }
+}
+
+fn double_power(a: &Number, b: &Number) -> Value {
+    let result = java_power(a.to_double(), b.to_double());
+    if f64::from(result as i32) == result {
+        Value::Integer(result as i32)
+    } else if (result as i64) as f64 == result {
+        Value::Long(result as i64)
+    } else {
+        Value::Double(result)
+    }
+}
+
+/// `-value`
+pub fn negate(heap: &mut Heap, value: Value) -> Result<Value> {
+    Ok(match value {
+        Value::Byte(n) => Value::Byte(n.wrapping_neg()),
+        Value::Short(n) => Value::Short(n.wrapping_neg()),
+        Value::Integer(n) => Value::Integer(n.wrapping_neg()),
+        Value::Long(n) => Value::Long(n.wrapping_neg()),
+        Value::Float(n) => Value::Float(-n),
+        Value::Double(n) => Value::Double(-n),
+        _ => match Number::of(value, heap) {
+            Some(Number::BigInteger(n)) => heap.big_integer(-n),
+            Some(Number::BigDecimal(n)) => heap.big_decimal(n.negate()),
+            _ if matches!(value, Value::Null | Value::Boolean(_)) => {
+                return Err(Fault::unsupported("`-` on this value"));
+            }
+            _ => return Err(missing_method(heap, value, "negative", &[])),
+        },
+    })
+}
+
+/// `+value`
+pub fn plus_sign(heap: &Heap, value: Value) -> Result<Value> {
+    match Number::of(value, heap) {
+        Some(_) => Ok(value),
+        None => Err(missing_method(heap, value, "positive", &[])),
+    }
+}
+
+/// `~value`
+pub fn bit_not(heap: &mut Heap, value: Value) -> Result<Value> {
+    Ok(match Number::of(value, heap) {
+        Some(Number::Integer(n)) => Value::Integer(!n),
+        Some(Number::Long(n)) => Value::Long(!n),
+        Some(Number::BigInteger(n)) => heap.big_integer(!n),
+        Some(_) => return Err(wrong_number_type(heap, "bitwiseNegate", value)),
+        None if value.is_text(heap) => return Err(Fault::unsupported("regular expressions")),
+        None => return Err(missing_method(heap, value, "bitwiseNegate", &[])),
+    })
+}
+
+/// The value after `++`, or before it for `--`.
+pub fn step(heap: &mut Heap, value: Value, increment: bool) -> Result<Value> {
+    let method = if increment { "next" } else { "previous" };
+    let difference = if increment { 1 } else { -1 };
+    match value {
+        Value::Null => Err(Fault::null_pointer(format!(
+            "Cannot invoke method {method}() on null object"
+        ))),
+        Value::Character(unit) => Ok(Value::Character(
+            unit.wrapping_add_signed(difference as i16),
+        )),
+        _ if value.is_text(heap) => step_text(heap, value, difference as i16),
+        _ => match Number::of(value, heap) {
+            Some(number) => {
+                let one = Number::Integer(1);
+                let op = if increment {
+                    Operator::Add
+                } else {
+                    Operator::Subtract
+                };
+                arithmetic(heap, op, (value, number), (Value::Integer(1), one))
+            }
+            None => Err(missing_method(heap, value, method, &[])),
+        },
+    }
+}
+
+fn step_text(heap: &mut Heap, value: Value, difference: i16) -> Result<Value> {
+    let text = value.to_text(heap);
+    let mut units: Vec<u16> = text.units().collect();
+    match units.last_mut() {
+        None if difference > 0 => units.push(0),
+        None => {
+            return Err(Fault::unsupported("`--` on an empty string"));
+        }
+        // These would carry over to the unit before.
+        Some(&mut (0 | u16::MAX)) => return Err(Fault::unsupported("stepping this string")),
+        Some(last) => *last = last.wrapping_add_signed(difference),
+    }
+    Ok(heap.string(Text::from_units(units)))
+}
+
+/// The value of any number as an `int`, the way Java's `intValue` computes it.
+pub fn to_int(heap: &Heap, value: Value) -> Option<i32> {
+    Number::of(value, heap).map(|number| match number {
+        Number::Double(n) => n as i32,
+        _ => to_long_number(number) as i32,
+    })
+}
+
+/// The value of any number as a `long`, the way Java's `longValue` computes it.
+pub fn to_long(heap: &Heap, value: Value) -> Option<i64> {
+    Number::of(value, heap).map(to_long_number)
+}
+
+fn to_long_number(number: Number) -> i64 {
+    match number {
+        Number::Integer(n) => n.into(),
+        Number::Long(n) => n,
+        Number::BigInteger(n) => low_bits(&n),
+        // A number too large to expand ends in at least 64 zero bits.
+        Number::BigDecimal(n) => n.to_integer().map_or(0, |n| low_bits(&n)),
+        Number::Double(n) => n as i64,
+    }
+}
+
+/// The value of any number as a `double`.
+pub fn to_double(heap: &Heap, value: Value) -> Option<f64> {
+    Number::of(value, heap).map(|number| number.to_double())
+}
+
+/// `a <=> b`, which is -1, 0 or 1. Fails if the values cannot be compared.
+pub fn compare(heap: &Heap, a: Value, b: Value) -> Result<i32> {
+    if let Some(order) = compare_if_possible(heap, a, b) {
+        return Ok(order);
+    }
+    let describe = |value: Value| -> Result<String> {
+        let class = value.class(heap).map_or("null", Class::name);
+        let text = in_message_format(heap, value)?;
+        Ok(format!("{class} with value '{text}'"))
+    };
+    Err(Fault::exception(
+        "java.lang.IllegalArgumentException",
+        format!("Cannot compare {} and {}", describe(a)?, describe(b)?),
+    ))
+}
+
+/// The text of a value in messages that Java formats.
+fn in_message_format(heap: &Heap, value: Value) -> Result<String> {
+    if !value.class(heap).is_some_and(Class::is_number) {
+        return Ok(value.to_text(heap).to_output());
+    }
+    if let Some(n) = to_double(heap, value)
+        && !n.is_finite()
+        && matches!(value, Value::Float(_) | Value::Double(_))
+    {
+        let sign = if n < 0.0 { "-" } else { "" };
+        return Ok(if n.is_nan() {
+            "NaN".into()
+        } else {
+            format!("{sign}∞")
+        });
+    }
+    let wide = match value {
+        Value::Float(n) => Value::Double(n.into()),
+        _ => value,
+    };
+    let text = to_decimal(heap, wide)?.to_message_format()?;
+    let is_negative_zero = matches!(value, Value::Float(n) if n == 0.0 && n.is_sign_negative())
+        || matches!(value, Value::Double(n) if n == 0.0 && n.is_sign_negative());
+    Ok(if is_negative_zero { "-0".into() } else { text })
+}
+
+/// `a == b`
+pub fn equal(heap: &Heap, a: Value, b: Value) -> bool {
+    match (a, b) {
+        (Value::Integer(a), Value::Integer(b)) => a == b,
+        (Value::Null, _) | (_, Value::Null) => a == b,
+        _ if let (Some(a), Some(b)) = (a.as_string(heap), b.as_string(heap)) => a == b,
+        // Classes cannot be compared with anything.
+        (_, Value::Class(_)) => a == b,
+        _ => a == b && !is_fraction(a) || compare_if_possible(heap, a, b) == Some(0),
+    }
+}
+
+fn is_fraction(value: Value) -> bool {
+    matches!(value, Value::Float(_) | Value::Double(_))
+}
+
+fn compare_if_possible(heap: &Heap, a: Value, b: Value) -> Option<i32> {
+    let sign = |ordering: Ordering| ordering as i32;
+    match (a, b) {
+        (Value::Null, Value::Null) => return Some(0),
+        (Value::Null, _) => return Some(-1),
+        (_, Value::Null) => return Some(1),
+        (Value::Boolean(a), Value::Boolean(b)) => return Some(sign(a.cmp(&b))),
+        (Value::Class(a), Value::Class(b)) if a == b => return Some(0),
+        _ => {}
+    }
+    let a_text = a.is_text(heap).then(|| a.to_text(heap));
+    let b_text = b.is_text(heap).then(|| b.to_text(heap));
+    // A string with one character compares to numbers like that character.
+    let code = |text: &Text| (text.len() == 1).then(|| Number::Integer(text.unit(0).into()));
+    match (&a_text, &b_text) {
+        (Some(a), Some(b)) => return Some(a.java_compare(b).signum()),
+        (Some(text), None) => {
+            if let Value::Character(unit) = b {
+                return Some(text.java_compare(&Text::from_units([unit])).signum());
+            }
+            if let Some(b) = Number::of(b, heap)
+                && let Some(a) = code(text)
+            {
+                return Some(sign(compare_numbers(a, b)));
+            }
+            // GStrings compare themselves with the text of anything.
+            let is_gstring = a.class(heap) == Some(Class::GStringImpl);
+            return is_gstring.then(|| text.java_compare(&b.to_text(heap)).signum());
+        }
+        (None, Some(text)) => {
+            if let Value::Character(unit) = a {
+                return Some(Text::from_units([unit]).java_compare(text).signum());
+            }
+            let a = Number::of(a, heap)?;
+            return Some(sign(compare_numbers(a, code(text)?)));
+        }
+        (None, None) => {}
+    }
+    if let (Value::Character(a), Value::Character(b)) = (a, b) {
+        return Some(sign(a.cmp(&b)));
+    }
+    let a = Number::or_character(a, heap)?;
+    let b = Number::or_character(b, heap)?;
+    Some(sign(compare_numbers(a, b)))
+}
+
+fn compare_numbers(a: Number, b: Number) -> Ordering {
+    match pair(a, b) {
+        Pair::Integer(a, b) => a.cmp(&b),
+        Pair::Long(a, b) => a.cmp(&b),
+        Pair::BigInteger(a, b) => a.cmp(&b),
+        Pair::BigDecimal(a, b) => a.compare(&b),
+        // Like `Double.compare`: -0.0 is less than 0.0, and NaN is equal to
+        // itself and greater than anything else.
+        Pair::Double(a, b) => a
+            .partial_cmp(&b)
+            .filter(|ordering| *ordering != Ordering::Equal)
+            .unwrap_or_else(|| match (a.is_nan(), b.is_nan()) {
+                (false, false) => b.is_sign_negative().cmp(&a.is_sign_negative()),
+                (a, b) => a.cmp(&b),
+            }),
+    }
+}

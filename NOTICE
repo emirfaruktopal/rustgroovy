@@ -3,3 +3,10 @@ Copyright 2026 the project contributors
 This is an independent project. It is not affiliated with, sponsored by or
 endorsed by the Apache Software Foundation. Apache Groovy, Groovy and Apache
 are trademarks of the Apache Software Foundation.
+
+Parts of crates/runtime/src/methods.rs and crates/runtime/src/overload.rs are
+translated from Apache Groovy 6.0.1 (org.codehaus.groovy.runtime.
+MethodRankHelper, MetaClassHelper), and crates/runtime/data/methods.txt lists
+the names of its methods. Apache Groovy is
+Copyright 2003-2026 The Apache Software Foundation, licensed under the
+Apache License, Version 2.0.
