@@ -1,0 +1,9 @@
+{
+  "script_hash": "55a4038bd365cfa9",
+  "stdout": "Infinity\n",
+  "ending": {
+    "status": "exception",
+    "class": "java.lang.ArithmeticException",
+    "message": "Division by zero"
+  }
+}

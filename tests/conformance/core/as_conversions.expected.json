@@ -1,0 +1,7 @@
+{
+  "script_hash": "1248a7a5c67e9be7",
+  "stdout": "42\n42\n1.50\n2.5\n3\nA\n0.1\n12\nclass java.lang.String\nfalse\ntrue\nnull\n5\n",
+  "ending": {
+    "status": "completed"
+  }
+}

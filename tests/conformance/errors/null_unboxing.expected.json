@@ -1,0 +1,9 @@
+{
+  "script_hash": "2fcd8461919678c1",
+  "stdout": "",
+  "ending": {
+    "status": "exception",
+    "class": "java.lang.NullPointerException",
+    "message": "Cannot invoke \"java.lang.Integer.intValue()\" because \"nothing\" is null"
+  }
+}

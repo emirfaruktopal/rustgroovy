@@ -1,0 +1,1 @@
+println 'abc'[5]

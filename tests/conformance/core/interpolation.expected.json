@@ -1,0 +1,7 @@
+{
+  "script_hash": "9823ae71380e603a",
+  "stdout": "Hello, World!\n3 + 1 = 4\nclass java.lang.String\n5 nested 3\nn is 3\nclass org.codehaus.groovy.runtime.GStringImpl\nanullb\n$5 A \t|\nfirst 4\nsecond\n6\nn is 3!\nclass org.codehaus.groovy.runtime.GStringImpl\ntrue\nfalse\nclass java.lang.String\n",
+  "ending": {
+    "status": "completed"
+  }
+}

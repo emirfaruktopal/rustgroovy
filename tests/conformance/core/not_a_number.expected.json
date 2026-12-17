@@ -1,0 +1,7 @@
+{
+  "script_hash": "0f656f81c29eba3d",
+  "stdout": "false\ntrue\nfalse\nfalse\ntrue\n1\nfalse\nInfinity\n-Infinity\nNaN\nNaN\n",
+  "ending": {
+    "status": "completed"
+  }
+}

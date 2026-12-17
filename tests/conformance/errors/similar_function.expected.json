@@ -1,0 +1,9 @@
+{
+  "script_hash": "c1036c1b79f9a02a",
+  "stdout": "aa\n",
+  "ending": {
+    "status": "exception",
+    "class": "groovy.lang.MissingMethodException",
+    "message": "No signature of method: greet for class: similar_function is applicable for argument types: (Integer, String) values: [2, a]\nPossible solutions: greet(java.lang.String, int), grep(), getAt(java.lang.String), grep(java.lang.Object), wait(), run()"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "script_hash": "3ca602fe67390054",
+  "stdout": "ac\n",
+  "ending": {
+    "status": "exception",
+    "class": "groovy.lang.MissingMethodException",
+    "message": "No signature of method: plus for class: java.lang.Boolean is applicable for argument types: (Integer) values: [1]\nPossible solutions: is(java.lang.Object), split(groovy.lang.Closure), use([Ljava.lang.Object;), wait(), any(), dump()"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "script_hash": "6320c500b0238e3f",
+  "stdout": "positive\nnegative\nnull\none\nthree\nthree\nnull\n3\nclass java.lang.String\nnull\nnull\n5\ntrue\n",
+  "ending": {
+    "status": "completed"
+  }
+}

@@ -4,9 +4,10 @@ An independent implementation of the Groovy language in Rust. The goal is to
 run a well-defined subset of Groovy scripts without a JVM, with the same
 results as [Apache Groovy](https://groovy-lang.org/) 6.0.1.
 
-> **Status: early. It cannot run scripts yet.** It parses part of the language,
-> so `check` works, and refuses everything else with a "not supported yet"
-> message. The [roadmap](docs/roadmap.md) shows what comes next.
+> **Status: early.** It runs scripts that use numbers, strings, conditions,
+> loops and functions. Lists, maps, closures, classes and `try` do not work yet
+> and are refused with a "not supported yet" message. The
+> [roadmap](docs/roadmap.md) shows what comes next.
 
 ## What to expect
 
@@ -30,9 +31,9 @@ cargo build --release
 ## Usage
 
 ```sh
-rustgroovy script.groovy arg1 arg2   # run a file
+rustgroovy script.groovy             # run a file
 rustgroovy -e 'println 6 * 7'        # run code from the command line
-rustgroovy check script.groovy       # check syntax only
+rustgroovy check script.groovy       # check without running
 ```
 
 | Exit code | Meaning |

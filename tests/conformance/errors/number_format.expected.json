@@ -1,0 +1,9 @@
+{
+  "script_hash": "fc15e3af94fa5ed1",
+  "stdout": "42\n",
+  "ending": {
+    "status": "exception",
+    "class": "java.lang.NumberFormatException",
+    "message": "For input string: \"4x\""
+  }
+}

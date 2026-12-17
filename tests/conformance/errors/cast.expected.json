@@ -1,0 +1,9 @@
+{
+  "script_hash": "946040607a6cacdd",
+  "stdout": "before\n",
+  "ending": {
+    "status": "exception",
+    "class": "org.codehaus.groovy.runtime.typehandling.GroovyCastException",
+    "message": "Cannot cast object 'abc' with class 'java.lang.String' to class 'int'"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "script_hash": "0c7d5a5aae71c6c4",
+  "stdout": "3\n5\n7\n-128\n2\n3.5\nclass java.math.BigDecimal\n12.25\n2.25\na1null\na1nulla1null\n88\n15\n3\n3.7\n",
+  "ending": {
+    "status": "completed"
+  }
+}

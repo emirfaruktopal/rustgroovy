@@ -7,6 +7,7 @@ cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo conformance check
+cargo conformance check --always-collect
 ```
 
 ## Rules
@@ -30,7 +31,9 @@ the `PATH`.
 1. Add `tests/conformance/<area>/<name>.groovy`, using only `a-z`, `0-9` and
    `_` in the name. Print what you want to compare.
 2. Run `cargo conformance record`.
-3. Read the new `.expected.json` and check that it shows what you meant to
+3. If the case needs a feature that does not exist yet, add it to
+   `tests/conformance/pending.txt`. All other cases must pass.
+4. Read the new `.expected.json` and check that it shows what you meant to
    test, then commit both files.
 
 Scripts must give the same output every time, and must not call `System.exit`,

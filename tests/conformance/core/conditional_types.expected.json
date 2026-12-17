@@ -1,0 +1,7 @@
+{
+  "script_hash": "09b2610e174e65f1",
+  "stdout": "class java.lang.Long\nclass java.lang.Float\nclass java.lang.Long\nclass java.lang.Double\nclass java.lang.Long\nclass java.lang.Long\nclass java.math.BigDecimal\nclass java.lang.Long\nclass java.lang.Float\nclass java.lang.Long\nclass java.lang.Integer\nclass java.lang.Integer\nclass java.lang.Long\nclass java.lang.Integer\nclass java.lang.Double\nempty\nempty\n7.0\n",
+  "ending": {
+    "status": "completed"
+  }
+}

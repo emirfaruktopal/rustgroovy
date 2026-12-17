@@ -1,0 +1,9 @@
+{
+  "script_hash": "224aef8d8e0db4fe",
+  "stdout": "",
+  "ending": {
+    "status": "exception",
+    "class": "groovy.lang.MissingPropertyException",
+    "message": "No such property: lenght for class: java.lang.String"
+  }
+}

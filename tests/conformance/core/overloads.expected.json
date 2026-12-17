@@ -1,0 +1,7 @@
+{
+  "script_hash": "2f718f5fd8119146",
+  "stdout": "Integer\nNumber\nNumber\nString\nString\nObject\nObject\nint, Object\nObject, long\nObject, Object, 3\nObject, Object, z\nlong 1\ndouble 1.5\ndouble 2.5\n",
+  "ending": {
+    "status": "completed"
+  }
+}

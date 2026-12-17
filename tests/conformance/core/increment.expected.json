@@ -1,0 +1,7 @@
+{
+  "script_hash": "fe8abcbe58ad764f",
+  "stdout": "2147483647\n-2147483648\n2147483647\n127\n1.5\n3.5\nz\na{\na{\naz\n12\n7\n9223372036854775808\n",
+  "ending": {
+    "status": "completed"
+  }
+}

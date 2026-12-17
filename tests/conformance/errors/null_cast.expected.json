@@ -1,0 +1,9 @@
+{
+  "script_hash": "5b858bed31317e58",
+  "stdout": "",
+  "ending": {
+    "status": "exception",
+    "class": "org.codehaus.groovy.runtime.typehandling.GroovyCastException",
+    "message": "Cannot cast 'null' to class 'int'. Try 'java.lang.Integer' instead"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "script_hash": "6a132c7515385cbb",
+  "stdout": "",
+  "ending": {
+    "status": "exception",
+    "class": "groovy.lang.MissingPropertyException",
+    "message": "No such property: undefined for class: missing_variable"
+  }
+}

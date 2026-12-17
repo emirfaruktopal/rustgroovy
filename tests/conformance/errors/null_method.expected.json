@@ -1,0 +1,9 @@
+{
+  "script_hash": "6d6fad3830b6486c",
+  "stdout": "null\n",
+  "ending": {
+    "status": "exception",
+    "class": "java.lang.NullPointerException",
+    "message": "Cannot invoke method length() on null object"
+  }
+}

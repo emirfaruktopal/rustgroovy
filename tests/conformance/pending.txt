@@ -1,0 +1,9 @@
+# Cases that need a feature that does not exist yet. All others must pass.
+# `cargo conformance check` also fails if a case listed here passes.
+closures/delegate
+closures/loop_capture
+core/control_flow
+core/gstring
+core/truth
+errors/power_assert
+isolation/a_changes_metaclass

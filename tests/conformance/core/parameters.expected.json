@@ -1,0 +1,7 @@
+{
+  "script_hash": "2f9809e6170454ee",
+  "stdout": "1 2 2\n1 5 5\n1 5 9\nfirst 1 third\n1 2 third\n3 n4 3.0\nnull\n0.1000000000000000055511151231257827021181583404541015625\n0.1\n",
+  "ending": {
+    "status": "completed"
+  }
+}

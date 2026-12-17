@@ -1,0 +1,9 @@
+{
+  "script_hash": "18aa403eede2b4a2",
+  "stdout": "",
+  "ending": {
+    "status": "exception",
+    "class": "java.lang.IllegalArgumentException",
+    "message": "Cannot compare java.math.BigDecimal with value '1,234,567.891' and java.lang.String with value 'abc'"
+  }
+}

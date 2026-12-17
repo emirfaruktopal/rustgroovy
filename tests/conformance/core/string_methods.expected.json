@@ -1,0 +1,7 @@
+{
+  "script_hash": "dcf4cf06f54ed4fb",
+  "stdout": "12\n12\nHELLO, WORLD\nhello, world\n4\n8\ntrue\ntrue\ntrue\nHeLLo, WorLd\nWorld\nHello\ndlroW ,olleH\nHel\nWorld\no\nfalse\ntrue\nx|\n....x\nx    |\n***abc***\nHello\nababab\nhelo\naab\n-1\ntrue\n2\n43\n4.20\ntrue\nfalse\n99162322\nSS\n",
+  "ending": {
+    "status": "completed"
+  }
+}

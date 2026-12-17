@@ -1,0 +1,9 @@
+{
+  "script_hash": "b5d0ced33134e3c4",
+  "stdout": "",
+  "ending": {
+    "status": "exception",
+    "class": "java.lang.StackOverflowError",
+    "message": null
+  }
+}

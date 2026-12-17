@@ -1,0 +1,9 @@
+{
+  "script_hash": "ddc4aab640a563dd",
+  "stdout": "",
+  "ending": {
+    "status": "exception",
+    "class": "java.lang.StringIndexOutOfBoundsException",
+    "message": "Range [5, 6) out of bounds for length 3"
+  }
+}

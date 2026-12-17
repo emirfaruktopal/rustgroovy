@@ -53,12 +53,13 @@ pub fn build() -> Result<PathBuf> {
 ///
 /// An error means the process broke its contract: it crashed, hung, or its
 /// report and exit code disagree.
-pub fn run(binary: &Path, script: &Path) -> Result<Outcome> {
+pub fn run(binary: &Path, script: &Path, always_collect: bool) -> Result<Outcome> {
     let dir = tempfile::tempdir()?;
     let path = |name| dir.path().join(name);
 
     // Writing to files instead of pipes means the child can never block on us.
     let mut child = Command::new(binary)
+        .args(always_collect.then_some("--always-collect"))
         .arg("--report")
         .args([&path("report"), script])
         .stdin(Stdio::null())
@@ -87,8 +88,11 @@ pub fn run(binary: &Path, script: &Path) -> Result<Outcome> {
     if status.code() != Some(ending.exit_code().into()) {
         return Err(format!("reported {ending:?} but stopped with {status}").into());
     }
-    Ok(Outcome {
-        stdout: String::from_utf8(fs::read(path("stdout"))?)?,
-        ending,
-    })
+    let mut stdout = String::from_utf8(fs::read(path("stdout"))?)?;
+    if cfg!(windows) {
+        // `println` ends lines as the platform does, also in Java. The results
+        // are recorded on Linux.
+        stdout = stdout.replace("\r\n", "\n");
+    }
+    Ok(Outcome { stdout, ending })
 }

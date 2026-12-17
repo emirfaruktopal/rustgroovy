@@ -18,10 +18,10 @@ placeholders.
 | `cli` | The `rustgroovy` command | exists |
 | `conformance` | Comparison with Apache Groovy | exists |
 | `lexer`, `ast`, `parser` | Source text to syntax tree | exists |
-| `sema` | Scopes, name resolution, lowering to HIR | 1 |
-| `runtime` | Values, heap, metaclasses, method dispatch | 1 |
-| `interp` | Executes the HIR | 1 |
-| `stdlib` | GDK methods and the supported JDK classes | 1 |
+| `sema` | Scopes, name resolution, lowering to HIR | exists |
+| `runtime` | Values, heap, operators, conversions, overload selection | exists |
+| `interp` | Executes the HIR | exists |
+| `stdlib` | GDK methods and the supported JDK classes | exists |
 | `bytecode`, `vm` | Only if measurements justify them | 6 |
 | `jvm-bridge` | Optional access to Java libraries | 7 |
 
@@ -42,11 +42,24 @@ The reasons are in the [design decisions](adr).
 
 ## Method dispatch
 
+Today `sema` finds the methods of the script by name, and `runtime` chooses
+between overloads with the same distances as Apache Groovy. Methods of numbers
+and strings are found by class and name in `stdlib`. Metaclasses come with
+classes and closures:
+
 Groovy selects overloads by the runtime types of the arguments and lets
 programs change classes while running. Each class has a metaclass. A call site
 caches the method it found together with the receiver's class and a global
 metaclass version; any metaclass change advances the version, and the next
 call looks the method up again.
+
+## Garbage collection
+
+The heap only collects at safepoints: when a method is called and after each
+round of a loop. Until then every value stays valid. A value that is needed
+after a safepoint must be on the interpreter's stack, where the collector
+finds it. The hidden option `--always-collect` collects at every safepoint, so
+that a forgotten value shows up in tests.
 
 ## Errors
 
