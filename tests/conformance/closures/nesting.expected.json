@@ -1,0 +1,7 @@
+{
+  "script_hash": "ce2d65e90e2343d6",
+  "stdout": "true\nfalse\ntrue\ntrue\nnesting$_run_closure6\nnesting$_run_closure7$_closure14\nnesting$_run_closure8$_closure15\nnesting$_run_closure9$_closure16\nnesting$_inside_closure11\nnesting$_run_closure10\n",
+  "ending": {
+    "status": "completed"
+  }
+}

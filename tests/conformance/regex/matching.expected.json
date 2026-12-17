@@ -1,0 +1,7 @@
+{
+  "script_hash": "1fceec3b7c8028a7",
+  "stdout": "true\nfalse\nfound\n2\n[x=1, x, 1]\n22\n[yy=22, yy, 22]\n[x:1, yy:22]\n[x=1, x, 1]\n[yy=22, yy, 22]\na-b a b\n[1, 22]\n[a, bb]\n22\nnull\njava.util.regex.Pattern\ntrue world 7\n[ab, abc]\ndate\n[a, b, c]\n2\nfalse\nfalse\ntrue\n[a, b]\n",
+  "ending": {
+    "status": "completed"
+  }
+}

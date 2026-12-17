@@ -1,0 +1,7 @@
+{
+  "script_hash": "b44601aedd5c4a09",
+  "stdout": "a#b#\n1a2b\na2b3\nA11B22\nab2\na/b/c\nsome snakeCase name\nxx\n<a>b<a>b\nfbar\nxy2\nabc\n$ 5\n[a, b, c, -a-b-c-]\n",
+  "ending": {
+    "status": "completed"
+  }
+}

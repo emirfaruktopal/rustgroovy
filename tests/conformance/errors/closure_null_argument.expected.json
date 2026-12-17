@@ -1,0 +1,9 @@
+{
+  "script_hash": "29cf6d551a30da03",
+  "stdout": "",
+  "ending": {
+    "status": "exception",
+    "class": "java.lang.NullPointerException",
+    "message": null
+  }
+}

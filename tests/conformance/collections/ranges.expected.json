@@ -1,0 +1,7 @@
+{
+  "script_hash": "2ee9796774190e19",
+  "stdout": "1..4[1, 2, 3][4, 3, 2, 1][2, 3, 4][2, 3]\n[a, c, e]\n[1, 4, 7, 10, 10, 6, 2]\n[1.5, 2.5, 3.5]\n[4, 10, true, false, 1, 4, true]\n[0]\ngroovy.lang.IntRange [1, 4, 9, 16]\n321\nrooyvogr\n[2, 1]\n[4, 3]\ntrue\nhigh\n2,3,4\n5\n[2, 3, 4]\n",
+  "ending": {
+    "status": "completed"
+  }
+}

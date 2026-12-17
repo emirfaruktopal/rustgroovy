@@ -1,6 +1,6 @@
 {
-  "script_hash": "12ebf465e4122b90",
-  "stdout": "owner\ndelegate\ncaptured\n",
+  "script_hash": "8d225fa7a7895b65",
+  "stdout": "script\nscript\n1 4\n0 script\n3 4\n2 script\ncaptured\n[name:x, level:3, inner:4]\n8\n[1, 2, 3]\nof outer\n",
   "ending": {
     "status": "completed"
   }

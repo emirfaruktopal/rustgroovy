@@ -1,0 +1,9 @@
+{
+  "script_hash": "34c5e9b14cbdb1f3",
+  "stdout": "[1]\n",
+  "ending": {
+    "status": "exception",
+    "class": "java.lang.IllegalArgumentException",
+    "message": "Cannot compare java.lang.Integer with value '2' and java.util.ArrayList with value '[1]'"
+  }
+}

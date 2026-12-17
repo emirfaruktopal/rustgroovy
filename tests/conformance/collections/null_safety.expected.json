@@ -1,0 +1,7 @@
+{
+  "script_hash": "d775da944a366120",
+  "stdout": "null\nnull\n[1, null, 3]\n[1, null]\n[]\ndefault\n1 null\ntrue\n",
+  "ending": {
+    "status": "completed"
+  }
+}

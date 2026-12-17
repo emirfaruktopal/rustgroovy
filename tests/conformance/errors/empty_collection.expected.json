@@ -1,0 +1,9 @@
+{
+  "script_hash": "535ad3bdb4ed9740",
+  "stdout": "[]\n",
+  "ending": {
+    "status": "exception",
+    "class": "java.util.NoSuchElementException",
+    "message": "Cannot access first() element from an empty List"
+  }
+}

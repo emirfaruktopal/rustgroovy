@@ -1,0 +1,7 @@
+{
+  "script_hash": "84149c24a459863c",
+  "stdout": "implicit 1\nnone 0\none 1\ntwo 2\ntyped 2\ndefaults 3\nnull\n1\n[1, 2]\nnone\none null\none null\ntwo 1 2\ntwo 1 2\none [1, 2]\ntyped 1 a\ntyped 1 g2\ndefaults 1 2 z\ndefaults 1 5 z\ndefaults 1 5 9\n[a1, b2]\n[a1, b2]\n[2, 12]\nsmall big\ntrue\n",
+  "ending": {
+    "status": "completed"
+  }
+}

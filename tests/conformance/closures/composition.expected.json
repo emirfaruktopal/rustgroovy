@@ -1,0 +1,7 @@
+{
+  "script_hash": "8629c329ca03a6d7",
+  "stdout": "11\n12\n1-2-3\n2-3-1\n2-1-3\n1-2-3\n[9, 9, 16, 2]\n200010000\n4\n[1, 3]\n42\n[2, 4, 6]\n23\n[B, A]\n",
+  "ending": {
+    "status": "completed"
+  }
+}

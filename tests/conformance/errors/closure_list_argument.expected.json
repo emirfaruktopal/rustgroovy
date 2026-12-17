@@ -1,0 +1,9 @@
+{
+  "script_hash": "0015b08896f8f8e0",
+  "stdout": "1 a\n1 g2\n",
+  "ending": {
+    "status": "exception",
+    "class": "java.lang.IllegalArgumentException",
+    "message": "argument type mismatch"
+  }
+}

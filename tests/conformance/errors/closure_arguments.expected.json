@@ -1,0 +1,9 @@
+{
+  "script_hash": "9491cffdc4de40d5",
+  "stdout": "1\n",
+  "ending": {
+    "status": "exception",
+    "class": "groovy.lang.MissingMethodException",
+    "message": "No signature of method: call for class: closure_arguments$_run_closure1 is applicable for argument types: (Integer) values: [1]\nPossible solutions: any(), any(), any(groovy.lang.Closure), each(groovy.lang.Closure), tap(groovy.lang.Closure), any(groovy.lang.Closure)"
+  }
+}

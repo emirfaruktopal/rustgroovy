@@ -1,0 +1,9 @@
+{
+  "script_hash": "fd9c0da494fbae36",
+  "stdout": "before\n",
+  "ending": {
+    "status": "exception",
+    "class": "java.util.regex.PatternSyntaxException",
+    "message": "Unclosed group near index 2\n(a"
+  }
+}

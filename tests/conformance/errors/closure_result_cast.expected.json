@@ -1,0 +1,9 @@
+{
+  "script_hash": "af0e9abb4fead290",
+  "stdout": "",
+  "ending": {
+    "status": "exception",
+    "class": "org.codehaus.groovy.runtime.typehandling.GroovyCastException",
+    "message": "Cannot cast object '{2=1}' with class 'java.util.LinkedHashMap' to class 'int'"
+  }
+}

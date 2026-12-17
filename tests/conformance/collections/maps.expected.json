@@ -1,0 +1,7 @@
+{
+  "script_hash": "030612945114fa3c",
+  "stdout": "[a:1, b c:2, dynamic:3, 4:four]\n[1, 2, 3, four, null, 1, []]\n[a:1, b c:2, dynamic:3, 4:four, new:[], z:26, y:25, x:24]\n[]\n[a, b c, dynamic, 4, z, y, x]\n[1, 2, 3, four, 26, 25, 24]\n[a=1, b c=2, dynamic=3, 4=four, z=26, y=25, x=24]\n[a:1, b c:2, dynamic:3, z:26, y:25, x:24]\nz=26\n[1:a, 2:b c, 3:dynamic, four:4, 26:z, 25:y, 24:x]\ntrue\n[java.lang.Integer:[a:1, b c:2, dynamic:3, z:26, y:25, x:24], java.lang.String:[4:four]]\n[a:2, b:1]\n[b:1, a:2]\n[a:2, b:1]\na=1\n[a:3, b:2]\n[b:2]\ntrue\n[a:1]\n1\n6 1 [3:6]\n[the:3, cat:1, and:2, dog:1, bird:1]\nk=v k v\n[:] true [a:1, b:2]\ntrue\n",
+  "ending": {
+    "status": "completed"
+  }
+}

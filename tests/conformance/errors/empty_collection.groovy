@@ -1,0 +1,2 @@
+println([] as Set)
+[].first()

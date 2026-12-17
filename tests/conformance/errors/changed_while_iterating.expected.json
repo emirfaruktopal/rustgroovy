@@ -1,0 +1,9 @@
+{
+  "script_hash": "f2d4d0d6b8bd545b",
+  "stdout": "1\n",
+  "ending": {
+    "status": "exception",
+    "class": "java.util.ConcurrentModificationException",
+    "message": null
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "script_hash": "5c728e8f6e7d9e75",
+  "stdout": "n is 1\nn is 2\nn is 3!\n6\n2 3 1 1\ntrue\n1\nclosure\n",
+  "ending": {
+    "status": "completed"
+  }
+}

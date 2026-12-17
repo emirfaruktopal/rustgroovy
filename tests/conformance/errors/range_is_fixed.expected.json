@@ -1,0 +1,9 @@
+{
+  "script_hash": "3ec998131f321ed2",
+  "stdout": "false\n",
+  "ending": {
+    "status": "exception",
+    "class": "java.lang.UnsupportedOperationException",
+    "message": null
+  }
+}
