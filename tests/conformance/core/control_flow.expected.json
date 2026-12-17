@@ -1,0 +1,7 @@
+{
+  "script_hash": "bd4dea9746799d4d",
+  "stdout": "[digit, string, round, other]\n11\n321\n",
+  "ending": {
+    "status": "completed"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "script_hash": "823f6f2fd6f0521b",
+  "stdout": "Hello, Ada!\nHi, Ada!\nstring\ninteger\nobject\n610\n",
+  "ending": {
+    "status": "completed"
+  }
+}

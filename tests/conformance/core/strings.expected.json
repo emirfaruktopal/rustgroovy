@@ -1,0 +1,7 @@
+{
+  "script_hash": "7297497c1b3ad574",
+  "stdout": "HI\nbcd\nc\nac\nababab\na\tbc\\d\ntwo\nlines\n4\n22\n",
+  "ending": {
+    "status": "completed"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "script_hash": "2eae28ae0c1dd563",
+  "stdout": "",
+  "ending": {
+    "status": "exception",
+    "class": "org.codehaus.groovy.runtime.powerassert.PowerAssertionError",
+    "message": "assert (a + 2) * 2 == 7\n        | |    |   |\n        3 5    10  false"
+  }
+}

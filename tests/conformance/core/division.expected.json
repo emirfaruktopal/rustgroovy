@@ -1,0 +1,7 @@
+{
+  "script_hash": "122322bffce49733",
+  "stdout": "3.5\n2\n0.3333333333\n0.6666666667\nInfinity\n3\n-1\njava.math.BigDecimal\n",
+  "ending": {
+    "status": "completed"
+  }
+}

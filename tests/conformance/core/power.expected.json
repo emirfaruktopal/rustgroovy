@@ -1,0 +1,7 @@
+{
+  "script_hash": "9c90d42db07d60d2",
+  "stdout": "1024\njava.math.BigInteger\n0.5\n-4\n64\n2.25\n",
+  "ending": {
+    "status": "completed"
+  }
+}

@@ -1,0 +1,22 @@
+[package]
+name = "rustgroovy-conformance"
+description = "Compares this implementation with Apache Groovy"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "conformance"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+rustgroovy-diagnostics.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

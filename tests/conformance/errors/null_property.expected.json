@@ -1,0 +1,9 @@
+{
+  "script_hash": "c042dc0cb2660b47",
+  "stdout": "null\n",
+  "ending": {
+    "status": "exception",
+    "class": "java.lang.NullPointerException",
+    "message": "Cannot get property 'foo' on null object"
+  }
+}

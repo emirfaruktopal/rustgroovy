@@ -1,0 +1,9 @@
+{
+  "script_hash": "21d8020c043b8dba",
+  "stdout": "",
+  "ending": {
+    "status": "exception",
+    "class": "groovy.lang.MissingMethodException",
+    "message": "No signature of method: leaked for class: java.lang.Integer is applicable for argument types: () values: []\nPossible solutions: decode(java.lang.String), each(groovy.lang.Closure), takeIf(java.util.function.Predicate), sleep(long), and(java.lang.Number), sleep(long, groovy.lang.Closure)"
+  }
+}

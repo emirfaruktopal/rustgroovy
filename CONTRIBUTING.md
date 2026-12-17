@@ -1,0 +1,37 @@
+# Contributing
+
+## Before sending a change
+
+```sh
+cargo fmt --all
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo conformance check
+```
+
+## Rules
+
+- **Never give a silently wrong result.** If something is not implemented,
+  report `Diagnostic::unsupported`. A conformance mismatch blocks a merge; an
+  unsupported case does not.
+- **Ask Apache Groovy, not memory.** Behavior changes come with a conformance
+  case.
+- **No unsafe code.** The workspace forbids it. An exception needs its own
+  design decision in `docs/adr`.
+- **New dependencies need a reason** and a license compatible with Apache-2.0.
+- Code or tests adapted from Apache Groovy must keep their license header and
+  be listed in `NOTICE`.
+
+## Adding a conformance case
+
+This needs Apache Groovy 6.0.1 on a current JDK. Set `GROOVY` if it is not on
+the `PATH`.
+
+1. Add `tests/conformance/<area>/<name>.groovy`, using only `a-z`, `0-9` and
+   `_` in the name. Print what you want to compare.
+2. Run `cargo conformance record`.
+3. Read the new `.expected.json` and check that it shows what you meant to
+   test, then commit both files.
+
+Scripts must give the same output every time, and must not call `System.exit`,
+because all cases share one JVM while recording.

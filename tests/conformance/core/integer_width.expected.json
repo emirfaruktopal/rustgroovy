@@ -1,0 +1,7 @@
+{
+  "script_hash": "f6ac14da242651b3",
+  "stdout": "-2147483648\n2147483648\n-9223372036854775808\njava.lang.Long\njava.math.BigInteger\n1\n4294967296\n-56\n",
+  "ending": {
+    "status": "completed"
+  }
+}

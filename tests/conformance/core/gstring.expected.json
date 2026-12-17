@@ -1,0 +1,7 @@
+{
+  "script_hash": "196343d579fb9764",
+  "stdout": "x=1\nx=2\njava.lang.Integer $x 3\n",
+  "ending": {
+    "status": "completed"
+  }
+}

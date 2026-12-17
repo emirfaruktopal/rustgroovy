@@ -1,0 +1,7 @@
+{
+  "script_hash": "92a5f5dc170081f9",
+  "stdout": " -> false\na -> true\n0 -> true\n0 -> false\n0.0 -> false\n1 -> true\nnull -> false\n[] -> false\n[0] -> true\n[:] -> false\n[a:1] -> true\ndefault\n",
+  "ending": {
+    "status": "completed"
+  }
+}

@@ -1,0 +1,74 @@
+# rustgroovy (working title)
+
+An independent implementation of the Groovy language in Rust. The goal is to
+run a well-defined subset of Groovy scripts without a JVM, with the same
+results as [Apache Groovy](https://groovy-lang.org/) 6.0.1.
+
+> **Status: foundations only. It cannot run scripts yet.** Every script is
+> refused with a "not supported yet" message. The [roadmap](docs/roadmap.md)
+> shows what comes next.
+
+## What to expect
+
+- Scripts that need no Java libraries, with fast startup.
+- A clear error for anything unsupported, never a silently wrong result.
+- Behavior checked against the real Apache Groovy.
+
+It will not run Gradle builds, Jenkins pipelines, Spock, Grails or `@Grab`:
+those need a JVM. It also does not aim to beat a warmed-up JVM in long
+computations. [Compatibility](docs/compatibility.md) has the details.
+
+## Building
+
+You need a current stable Rust toolchain from [rustup](https://rustup.rs/).
+
+```sh
+cargo build --release
+./target/release/rustgroovy --version
+```
+
+## Usage
+
+```sh
+rustgroovy script.groovy arg1 arg2   # run a file
+rustgroovy -e 'println 6 * 7'        # run code from the command line
+rustgroovy check script.groovy       # check syntax only
+```
+
+| Exit code | Meaning |
+|---|---|
+| 0 | The script finished |
+| 1 | The script threw an exception, is not valid Groovy, or could not be read |
+| 2 | Wrong command line usage |
+| 3 | The script needs something not supported yet |
+
+## Testing
+
+```sh
+cargo test
+cargo conformance check    # compare with the recorded Apache Groovy results
+```
+
+Neither needs a JVM. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to add
+cases.
+
+## Documentation
+
+- [Architecture](docs/architecture.md)
+- [Compatibility and how it is tested](docs/compatibility.md)
+- [Roadmap](docs/roadmap.md)
+- [Design decisions](docs/adr)
+- [Türkçe: onaylanan ilk plan](docs/tr/plan.md)
+
+## Related projects
+
+- [groovyrs](https://github.com/MenkeTechnologies/groovyrs) also runs Groovy
+  without a JVM, as a frontend for the fusevm virtual machine. It is further
+  along today.
+- [Ristretto](https://github.com/theseus-rs/ristretto) is a JVM written in Rust
+  that states it can run Groovy.
+
+## License
+
+[Apache License 2.0](LICENSE). This project is not affiliated with the Apache
+Software Foundation; see [NOTICE](NOTICE).

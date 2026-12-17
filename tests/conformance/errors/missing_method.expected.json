@@ -1,0 +1,9 @@
+{
+  "script_hash": "6c9e0a2ec1e3ac6f",
+  "stdout": "",
+  "ending": {
+    "status": "exception",
+    "class": "groovy.lang.MissingMethodException",
+    "message": "No signature of method: noSuchMethod for class: java.lang.Integer is applicable for argument types: (String, Integer) values: [a, 2]"
+  }
+}
