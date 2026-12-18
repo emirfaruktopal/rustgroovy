@@ -287,6 +287,8 @@ pub enum StmtKind {
         condition: Expr,
         /// The message, if there is one.
         message: Option<Expr>,
+        /// The source from `assert` to the end of the statement.
+        text: String,
     },
     /// `try (resources) { ... } catch (Type name) { ... } finally { ... }`
     Try {

@@ -13,6 +13,8 @@ enum Style {
     Limited(usize),
     /// What Java's own `toString` returns, such as `{a=1}`.
     Java,
+    /// What `inspect` returns, with strings in quotes, such as `['a':1]`.
+    Inspect,
 }
 
 /// What `println` prints.
@@ -34,6 +36,13 @@ pub fn write_to(host: &mut dyn Host, value: Value, out: &mut TextBuilder) -> Res
 pub fn to_java_text(host: &mut dyn Host, value: Value) -> Result<Text> {
     let mut out = TextBuilder::new();
     write(host, value, &mut out, Style::Java)?;
+    Ok(out.finish())
+}
+
+/// What Groovy's `inspect` returns.
+pub fn inspect(host: &mut dyn Host, value: Value) -> Result<Text> {
+    let mut out = TextBuilder::new();
+    write(host, value, &mut out, Style::Inspect)?;
     Ok(out.finish())
 }
 
@@ -90,6 +99,18 @@ fn write_simple(heap: &Heap, value: Value, out: &mut TextBuilder) -> bool {
 }
 
 fn write(host: &mut dyn Host, value: Value, out: &mut TextBuilder, style: Style) -> Result<()> {
+    if style == Style::Inspect {
+        let quoted = match host.object(value) {
+            Some(Object::String(text)) => Some((text.clone(), b'\'')),
+            Some(Object::Buffer(buffer)) => Some((buffer.text.clone().finish(), b'"')),
+            Some(Object::GString(_)) => Some((to_text(host, value)?, b'"')),
+            _ => None,
+        };
+        if let Some((text, quote)) = quoted {
+            write_quoted(&text, quote, out);
+            return Ok(());
+        }
+    }
     if write_simple(host.heap(), value, out) {
         return Ok(());
     }
@@ -128,12 +149,17 @@ fn write(host: &mut dyn Host, value: Value, out: &mut TextBuilder, style: Style)
         Object::Range(range) => {
             let range = range.clone();
             let left = if range.exclude_from { "<.." } else { ".." };
-            write(host, range.from, out, Style::Java)?;
+            let style = if style == Style::Inspect {
+                style
+            } else {
+                Style::Java
+            };
+            write(host, range.from, out, style)?;
             out.push_str(left);
             if range.exclude_to {
                 out.push_str("<");
             }
-            write(host, range.to, out, Style::Java)?;
+            write(host, range.to, out, style)?;
         }
         Object::Closure(closure) => {
             let name = match &closure.kind {
@@ -167,6 +193,28 @@ fn write(host: &mut dyn Host, value: Value, out: &mut TextBuilder, style: Style)
         | Object::Pattern(_) => unreachable!("these are simple"),
     }
     Ok(())
+}
+
+/// Adds a string in quotes, with the characters escaped that `inspect` escapes.
+fn write_quoted(text: &Text, quote: u8, out: &mut TextBuilder) {
+    let (quote, backslash) = (u16::from(quote), u16::from(b'\\'));
+    out.push_unit(quote);
+    for unit in text.units() {
+        let escaped = match unit {
+            0x0a => b'n'.into(),
+            0x0d => b'r'.into(),
+            0x09 => b't'.into(),
+            0x0c => b'f'.into(),
+            _ if unit == quote || unit == backslash => unit,
+            _ => {
+                out.push_unit(unit);
+                continue;
+            }
+        };
+        out.push_unit(backslash);
+        out.push_unit(escaped);
+    }
+    out.push_unit(quote);
 }
 
 /// Calls a closure that was embedded into a string.

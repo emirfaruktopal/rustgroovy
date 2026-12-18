@@ -8,7 +8,7 @@ use crate::{Parent, Resolver, Result};
 impl Resolver<'_> {
     /// Checks for null where a conversion to a primitive type unboxes its value.
     pub(crate) fn converted(&self, value: Expr, to: Class) -> Expr {
-        let name = match &value.kind {
+        let name = match &unrecorded(&value).kind {
             ExprKind::Read(Variable::Local(slot, _) | Variable::Shared(slot, _)) => {
                 self.scope.name(*slot)
             }
@@ -189,7 +189,7 @@ impl Resolver<'_> {
             }
             E::Range { .. } => ExprKind::Range(Box::new(self.range(expr)?)),
         };
-        Ok(Expr { kind, span })
+        Ok(self.record(expr, Expr { kind, span }))
     }
 
     fn literal(&mut self, literal: &Literal) -> ExprKind {
@@ -761,7 +761,7 @@ fn check_operand(op: Operator, left: &Expr, right: Box<Expr>) -> Result<Box<Expr
 /// conversion does not accept null then.
 pub(crate) fn unboxed(value: Expr, class: Class, name: Option<String>) -> Expr {
     let known = static_class(&value);
-    let is_character = match value.kind {
+    let is_character = match unrecorded(&value).kind {
         ExprKind::Read(variable) => variable.class() == Some(Class::Character),
         ExprKind::Cast(class, _) => class == Class::Character,
         _ => false,
@@ -826,7 +826,7 @@ fn width(class: Class) -> Option<usize> {
 /// The number type that Groovy's compiler knows for an expression: a primitive
 /// type or its class. It does not know the type of most operators and calls.
 fn static_class(expr: &Expr) -> Option<Class> {
-    match &expr.kind {
+    match &unrecorded(expr).kind {
         ExprKind::Read(variable) => variable.class().filter(|class| width(*class).is_some()),
         ExprKind::Unbox { value, .. } => static_class(value),
         _ => inner_class(expr),
@@ -836,7 +836,7 @@ fn static_class(expr: &Expr) -> Option<Class> {
 /// The same for a part of another expression. There Groovy takes variables of
 /// primitive types for objects.
 fn inner_class(expr: &Expr) -> Option<Class> {
-    let class = match &expr.kind {
+    let class = match &unrecorded(expr).kind {
         ExprKind::Integer(_) => Class::PrimitiveInt,
         ExprKind::Long(_) => Class::PrimitiveLong,
         ExprKind::Float(_) => Class::PrimitiveFloat,
@@ -856,8 +856,17 @@ fn inner_class(expr: &Expr) -> Option<Class> {
     width(class).map(|_| class)
 }
 
+/// The expression whose value an assertion records.
+fn unrecorded(expr: &Expr) -> &Expr {
+    match &expr.kind {
+        ExprKind::Record(_, value) => value,
+        _ => expr,
+    }
+}
+
 /// The type of an expression if Groovy calculates with it as a primitive number.
 fn primitive_class(expr: &Expr) -> Option<Class> {
+    let expr = unrecorded(expr);
     match &expr.kind {
         ExprKind::Integer(_)
         | ExprKind::Long(_)

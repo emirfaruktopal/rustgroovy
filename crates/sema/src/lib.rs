@@ -1,6 +1,7 @@
 //! Resolves names and types, checks the rules that Groovy's compiler checks,
 //! and builds the tree that the interpreter runs.
 
+mod assertion;
 mod class;
 mod expression;
 pub mod hir;
@@ -90,6 +91,7 @@ impl Session {
             current: Parent::Main,
             scope: Scope::default(),
             returns: hir::Returns::Value(Class::Object),
+            assertion: None,
         };
         let first_class = resolver.classes.len();
         let classes = resolver.declare_classes(&script.classes)?;
@@ -195,6 +197,8 @@ struct Resolver<'a> {
     /// The local variables of the method that is being resolved.
     scope: Scope,
     returns: hir::Returns,
+    /// The power assertion whose condition is being resolved.
+    assertion: Option<assertion::Assertion>,
 }
 
 impl Resolver<'_> {

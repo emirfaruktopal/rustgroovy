@@ -178,6 +178,7 @@ impl Parser<'_> {
                 Ok(StmtKind::Return(value))
             }
             Keyword::Assert => {
+                let start = self.span().start;
                 self.advance();
                 let condition = self.expression()?;
                 let parenthesized = self.is_parenthesized(&condition);
@@ -192,7 +193,13 @@ impl Parser<'_> {
                 } else {
                     None
                 };
-                Ok(StmtKind::Assert { condition, message })
+                let end = message.as_ref().unwrap_or(&condition).span.end;
+                let text = self.source[start as usize..end as usize].to_owned();
+                Ok(StmtKind::Assert {
+                    condition,
+                    message,
+                    text,
+                })
             }
             Keyword::Try => self.try_statement(),
             Keyword::Throw => {

@@ -33,7 +33,7 @@ pub use equality::{
 };
 pub use fault::{Fault, Result};
 pub use float::{double_to_string, float_to_string};
-pub use format::{class_name, entry_value, identity, to_java_text, to_text, write_to};
+pub use format::{class_name, entry_value, identity, inspect, to_java_text, to_text, write_to};
 pub use heap::{Handle, Heap};
 pub use host::Host;
 pub use instance::{default_text, throwable_parts};

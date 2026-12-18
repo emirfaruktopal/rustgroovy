@@ -261,6 +261,9 @@ pub enum Stmt {
         condition: Expr,
         /// The message.
         message: Option<Expr>,
+        /// The first line of the message if the condition fails, or the
+        /// feature that this message needs.
+        text: std::result::Result<String, &'static str>,
     },
 }
 
@@ -579,6 +582,9 @@ pub enum ExprKind {
     },
     /// `value instanceof class`
     InstanceOf(Class, Box<Expr>),
+    /// A part of an assertion whose value the message shows below this column
+    /// of the text.
+    Record(usize, Box<Expr>),
 }
 
 /// Operators that compare.

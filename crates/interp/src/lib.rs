@@ -1,5 +1,6 @@
 //! Runs resolved scripts by walking their tree.
 
+mod assertion;
 mod call;
 mod eval;
 mod exec;
@@ -89,6 +90,7 @@ impl State {
             this: Value::Script,
             class: None,
             kept: Vec::new(),
+            records: Vec::new(),
             stack_start: address_of_stack(),
         };
         interpreter.enter(program.main.slots);
@@ -152,6 +154,9 @@ struct Interpreter<'a> {
     class: Option<usize>,
     /// Values that library methods still need.
     kept: Vec<Value>,
+    /// The values of the parts of the running assertions, and the columns
+    /// where their messages show them.
+    records: Vec<(usize, Value)>,
     stack_start: usize,
 }
 
@@ -218,7 +223,12 @@ impl Interpreter<'_> {
             let globals = self.state.globals.iter().flatten();
             let roots = self.stack.iter().chain(&self.state.constants);
             let statics = self.state.statics.iter().flatten().flatten();
-            let roots = roots.chain(globals).chain(&self.kept).chain(statics);
+            let records = self.records.iter().map(|(_, value)| value);
+            let roots = roots
+                .chain(globals)
+                .chain(&self.kept)
+                .chain(statics)
+                .chain(records);
             self.state.heap.collect(roots.copied());
         }
     }

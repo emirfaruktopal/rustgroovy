@@ -6,10 +6,11 @@ results as [Apache Groovy](https://groovy-lang.org/) 6.0.1.
 
 > **Status: early.** It runs scripts that use numbers, strings, lists, maps,
 > ranges, closures, regular expressions, functions, and their own classes,
-> interfaces, enums and exceptions with `try`, `catch` and `finally`. Power
-> assertions, annotations, methods with a variable number of arguments and most
-> of the Java library do not work yet and are refused with a "not supported yet"
-> message. The [roadmap](docs/roadmap.md) shows what comes next.
+> interfaces, enums and exceptions with `try`, `catch` and `finally`. A failed
+> `assert` shows the values of its condition like Groovy's power assertions.
+> Assertions with their own message, annotations, methods with a variable number
+> of arguments and most of the Java library do not work yet and are refused with
+> a "not supported yet" message. The [roadmap](docs/roadmap.md) shows what comes next.
 
 ## What to expect
 

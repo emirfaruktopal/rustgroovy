@@ -2,6 +2,7 @@ use rustgroovy_ast as ast;
 use rustgroovy_diagnostics::{Diagnostic, Span};
 use rustgroovy_runtime::Class;
 
+use crate::assertion::Assertion;
 use crate::expression::unboxed;
 use crate::hir::{self, Stmt};
 use crate::{Resolver, Result};
@@ -191,13 +192,29 @@ impl Resolver<'_> {
                 finally,
             } => self.try_statement(resources, body, catches, finally.as_deref())?,
             StmtKind::Throw(value) => Stmt::Throw(self.expression(value)?),
-            StmtKind::Assert { condition, message } => Stmt::Assert {
-                condition: self.expression(condition)?,
-                message: match message {
-                    Some(message) => Some(self.expression(message)?),
-                    None => None,
-                },
-            },
+            StmtKind::Assert {
+                condition,
+                message,
+                text,
+            } => {
+                let is_power = message.as_ref().is_none_or(|message| {
+                    message.kind == ast::ExprKind::Literal(ast::Literal::Null)
+                });
+                let assertion =
+                    is_power.then(|| Assertion::new(text, statement.span.start, self.current));
+                let outer = std::mem::replace(&mut self.assertion, assertion);
+                let condition = self.expression(condition);
+                let assertion = std::mem::replace(&mut self.assertion, outer);
+                Stmt::Assert {
+                    condition: condition?,
+                    message: match message {
+                        Some(message) => Some(self.expression(message)?),
+                        None => None,
+                    },
+                    text: assertion
+                        .map_or(Err("the message of a failed `assert`"), Assertion::finish),
+                }
+            }
         };
         out.push(resolved);
         Ok(())

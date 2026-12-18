@@ -1,4 +1,3 @@
 # Cases that need a feature that does not exist yet. All others must pass.
 # `cargo conformance check` also fails if a case listed here passes.
-errors/power_assert
 isolation/a_changes_metaclass

@@ -121,12 +121,9 @@ impl Interpreter<'_> {
                 }
                 return Err(Box::new(Fault::Thrown(value, expr.span)));
             }
-            Stmt::Assert { condition, .. } => {
-                if !self.condition(condition)? {
-                    let feature = "the message of a failed `assert`";
-                    return Err(Box::new(Diagnostic::unsupported(feature, condition.span)).into());
-                }
-            }
+            Stmt::Assert {
+                condition, text, ..
+            } => self.assert(condition, text)?,
         }
         Ok(Flow::Next)
     }
@@ -380,7 +377,7 @@ impl Interpreter<'_> {
 
 /// Whether a fault is something that this implementation cannot do, which no
 /// `catch` or `finally` hides.
-fn is_unsupported(fault: &Fault) -> bool {
+pub(crate) fn is_unsupported(fault: &Fault) -> bool {
     match fault {
         Fault::Unsupported(_) => true,
         Fault::Located(diagnostic) => matches!(diagnostic.kind(), Kind::Unsupported { .. }),

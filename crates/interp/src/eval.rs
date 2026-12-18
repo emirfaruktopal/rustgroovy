@@ -102,6 +102,11 @@ impl Interpreter<'_> {
     fn eval_rare(&mut self, expr: &Expr) -> Result<Value> {
         let span = expr.span;
         Ok(match &expr.kind {
+            ExprKind::Record(column, value) => {
+                let value = self.eval(value)?;
+                self.records.push((*column, value));
+                value
+            }
             ExprKind::Declare(variable, value) => {
                 let value = match value {
                     Some(value) => Some(self.eval(value)?),
