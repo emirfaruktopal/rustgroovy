@@ -1,0 +1,7 @@
+{
+  "script_hash": "38ca665493fdb48b",
+  "stdout": "[hi!, hi!!!, 99, x!!, in!]\nnested?\nback!\nresult of the closure\nafter use: MissingMethodException\nlast wins?\nlist!\n[integer, number, object, 9]\n[category show, category show, category show, category size10, category size1]\ncategory size\nlabel set\nmake Box\ncalled later!\noutside again: MissingMethodException\nthrown\nafter a throw: MissingMethodException\nescaped closure: MissingMethodException\n[3, 5]\n6\nnot a class: IllegalArgumentException\nno closure: IllegalArgumentException\n",
+  "ending": {
+    "status": "completed"
+  }
+}

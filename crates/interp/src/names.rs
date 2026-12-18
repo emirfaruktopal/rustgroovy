@@ -142,6 +142,9 @@ impl Interpreter<'_> {
         if name == "metaClass" {
             return self.meta_class(receiver);
         }
+        if let Some(value) = self.read_category(receiver, name)? {
+            return Ok(value);
+        }
         if let Some(value) = self.read_member(receiver, name)? {
             return Ok(value);
         }
@@ -245,6 +248,9 @@ impl Interpreter<'_> {
         }
         if name == "metaClass" {
             return self.refuse("replacing a metaclass");
+        }
+        if self.write_category(receiver, name, value)? {
+            return Ok(());
         }
         if self.write_member(receiver, name, value)? {
             return Ok(());

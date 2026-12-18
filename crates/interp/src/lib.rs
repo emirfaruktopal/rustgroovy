@@ -2,6 +2,7 @@
 
 mod assertion;
 mod call;
+mod category;
 mod eval;
 mod exec;
 mod meta;
@@ -94,6 +95,7 @@ impl State {
             class: None,
             kept: Vec::new(),
             records: Vec::new(),
+            categories: Vec::new(),
             stack_start: address_of_stack(),
         };
         interpreter.enter(program.main.slots);
@@ -160,6 +162,8 @@ struct Interpreter<'a> {
     /// The values of the parts of the running assertions, and the columns
     /// where their messages show them.
     records: Vec<(usize, Value)>,
+    /// The classes of the categories in use, the last one first to try.
+    categories: Vec<usize>,
     stack_start: usize,
 }
 

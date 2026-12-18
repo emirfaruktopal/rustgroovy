@@ -12,7 +12,7 @@ use crate::object::superclasses;
 
 /// Methods that this implementation calls on its own, or that Groovy finds
 /// in other ways. Changing them would not change those calls.
-const FIXED: &[&str] = &[
+pub(crate) const FIXED: &[&str] = &[
     "and",
     "asBoolean",
     "asType",

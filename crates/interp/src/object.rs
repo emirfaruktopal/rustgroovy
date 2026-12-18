@@ -22,7 +22,7 @@ type MethodRef = (usize, usize);
 type Chosen = (usize, Vec<usize>);
 
 impl<'a> Interpreter<'a> {
-    fn code(&self, index: usize) -> &'a hir::ClassCode {
+    pub(crate) fn code(&self, index: usize) -> &'a hir::ClassCode {
         &self.program.classes[index]
     }
 
@@ -36,7 +36,7 @@ impl<'a> Interpreter<'a> {
     }
 
     /// Runs the static initializers of a class unless they ran.
-    fn initialize(&mut self, index: usize) -> Result<()> {
+    pub(crate) fn initialize(&mut self, index: usize) -> Result<()> {
         if self.state.statics.len() <= index {
             self.state.statics.resize(index + 1, None);
         }
@@ -312,7 +312,7 @@ impl<'a> Interpreter<'a> {
 
     /// The methods with this name that the code that runs can call on an
     /// object or class, those of subclasses first.
-    fn methods(&self, index: usize, name: &str, only_static: bool) -> Vec<MethodRef> {
+    pub(crate) fn methods(&self, index: usize, name: &str, only_static: bool) -> Vec<MethodRef> {
         let chain = superclasses(self.code(index).class);
         let sender = self.class;
         let sender_in_chain = chain
@@ -361,6 +361,9 @@ impl<'a> Interpreter<'a> {
         };
         if is_class {
             self.initialize(index)?;
+        }
+        if let Some(value) = self.call_category(receiver, name, start)? {
+            return Ok(Some(value));
         }
         let has_own = |this: &Self| !this.methods(index, name, is_class).is_empty();
         if let Some(value) = self.call_added(receiver, name, start, &has_own)? {
@@ -520,11 +523,14 @@ impl<'a> Interpreter<'a> {
         if let Some(value) = self.print_call(name, start)? {
             return Ok(value);
         }
+        if name == "use" {
+            return self.use_categories(start);
+        }
         let args = self.args(start);
         call_method(self, receiver, name, &args)
     }
 
-    fn run_method(
+    pub(crate) fn run_method(
         &mut self,
         receiver: Value,
         class: usize,

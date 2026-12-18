@@ -99,8 +99,20 @@ impl<'a> Interpreter<'a> {
         {
             return self.call_closure(value, start, "doCall").map(Some);
         }
+        self.call_script_rest(name, start)
+    }
+
+    /// The rest of `call_script`, apart so that the common calls stay fast.
+    #[inline(never)]
+    fn call_script_rest(&mut self, name: &str, start: usize) -> Result<Option<Value>> {
         if script_accepts_call(&self.state.heap, name, &self.stack[start..]) {
+            if name == "use" {
+                return self.use_categories(start).map(Some);
+            }
             return Ok(None);
+        }
+        if let Some(value) = self.call_category(Value::Script, name, start)? {
+            return Ok(Some(value));
         }
         if let Some(value) = self.call_added(Value::Script, name, start, &|_| false)? {
             return Ok(Some(value));
@@ -526,6 +538,9 @@ impl<'a> Interpreter<'a> {
         name: &str,
         start: usize,
     ) -> Result<Option<Value>> {
+        if let Some(value) = self.call_category(receiver, name, start)? {
+            return Ok(Some(value));
+        }
         if receiver == Value::Null {
             return Ok(None);
         }
