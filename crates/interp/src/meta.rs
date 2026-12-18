@@ -1,0 +1,364 @@
+//! What scripts add to classes and objects through `metaClass`, as Groovy's
+//! `ExpandoMetaClass` does. Where Groovy's result depends on when it first
+//! used the metaclass of a class, the change is refused.
+
+use std::collections::{HashMap, HashSet};
+
+use rustgroovy_runtime::{Class, ClosureKind, Handle, Heap, Object, Result, Value, capitalized};
+use rustgroovy_sema::hir;
+
+use crate::Interpreter;
+use crate::object::superclasses;
+
+/// Methods that this implementation calls on its own, or that Groovy finds
+/// in other ways. Changing them would not change those calls.
+const FIXED: &[&str] = &[
+    "and",
+    "asBoolean",
+    "asType",
+    "bitwiseNegate",
+    "call",
+    "close",
+    "compareTo",
+    "constructor",
+    "div",
+    "doCall",
+    "equals",
+    "get",
+    "getAt",
+    "getClass",
+    "getKey",
+    "getLocalizedMessage",
+    "getMessage",
+    "getMetaClass",
+    "getProperty",
+    "getValue",
+    "hashCode",
+    "hasNext",
+    "intdiv",
+    "invokeMethod",
+    "isCase",
+    "iterator",
+    "leftShift",
+    "methodMissing",
+    "minus",
+    "mod",
+    "multiply",
+    "negative",
+    "next",
+    "or",
+    "plus",
+    "positive",
+    "power",
+    "previous",
+    "propertyMissing",
+    "putAt",
+    "remainder",
+    "rightShift",
+    "rightShiftUnsigned",
+    "set",
+    "setMetaClass",
+    "setProperty",
+    "toString",
+    "xor",
+];
+
+/// What was added through `metaClass`.
+#[derive(Debug, Default)]
+pub(crate) struct Meta {
+    classes: HashMap<Class, Added>,
+    objects: HashMap<Handle, Added>,
+    /// The values of added properties that single objects set.
+    values: HashMap<(Handle, String), Value>,
+    /// The objects of a class that existed when its metaclass first changed.
+    /// Groovy keeps their old metaclass, so they do not see what was added.
+    older: HashMap<Class, HashSet<Handle>>,
+}
+
+/// What was added to one class or object.
+#[derive(Debug, Default)]
+struct Added {
+    /// Closures by name. One with the same parameters replaces another.
+    methods: HashMap<String, Vec<Value>>,
+    statics: HashMap<String, Vec<Value>>,
+    /// Properties and the values that objects start with.
+    properties: HashMap<String, Value>,
+}
+
+impl Meta {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.classes.is_empty() && self.objects.is_empty()
+    }
+
+    /// The values that must stay alive.
+    pub(crate) fn values(&self) -> impl Iterator<Item = Value> + '_ {
+        let added = self.classes.values().chain(self.objects.values());
+        let added = added.flat_map(|added| {
+            let closures = added.methods.values().chain(added.statics.values());
+            closures.flatten().chain(added.properties.values())
+        });
+        added.chain(self.values.values()).copied()
+    }
+}
+
+impl Interpreter<'_> {
+    /// `value.metaClass`
+    pub(crate) fn meta_class(&mut self, target: Value) -> Result<Value> {
+        let fits = match target {
+            Value::Class(class) => {
+                !class.is_primitive() && !matches!(class, Class::Closure | Class::Script)
+            }
+            _ => self.own_class(target).is_some(),
+        };
+        if !fits {
+            return self.refuse("the metaclass of this value");
+        }
+        let is_static = false;
+        let meta = Object::MetaClass { target, is_static };
+        Ok(self.state.heap.allocate(meta))
+    }
+
+    /// Reads `metaClass.static`, the only property of a metaclass that is known.
+    pub(crate) fn read_meta_class(&mut self, meta: Value, name: &str) -> Result<Value> {
+        match self.state.heap.object(meta) {
+            Some(&Object::MetaClass {
+                target: target @ Value::Class(_),
+                is_static: false,
+            }) if name == "static" => {
+                let is_static = true;
+                let meta = Object::MetaClass { target, is_static };
+                Ok(self.state.heap.allocate(meta))
+            }
+            _ => self.refuse(&format!("reading {name} of a metaclass")),
+        }
+    }
+
+    /// `metaClass.name = value`: adds a method if the value is a closure, or
+    /// else a property.
+    pub(crate) fn add_to_meta_class(
+        &mut self,
+        meta: Value,
+        name: &str,
+        value: Value,
+    ) -> Result<()> {
+        let Some(&Object::MetaClass { target, is_static }) = self.state.heap.object(meta) else {
+            unreachable!("the receiver is a metaclass")
+        };
+        if FIXED.contains(&name) {
+            return self.refuse(&format!("changing {name} through metaClass"));
+        }
+        let program = self.program;
+        let function = match value
+            .as_closure(&self.state.heap)
+            .map(|closure| &closure.kind)
+        {
+            Some(&ClosureKind::Code { index, .. }) => Some(&program.closures[index].function),
+            Some(_) => return self.refuse("adding this kind of closure through metaClass"),
+            None => None,
+        };
+        let is_class = matches!(target, Value::Class(_));
+        if function.is_none() && (is_static || !is_class) {
+            return self.refuse("adding a property with a value to this metaclass");
+        }
+        let state = &mut *self.state;
+        if let Value::Class(class @ Class::Defined(_)) = target
+            && !state.meta.classes.contains_key(&class)
+        {
+            let objects = state
+                .heap
+                .objects()
+                .filter_map(|(handle, object)| match object {
+                    Object::Instance(instance) if instance.class == class => Some(handle),
+                    _ => None,
+                });
+            state.meta.older.insert(class, objects.collect());
+        }
+        let added = match target {
+            Value::Class(class) => state.meta.classes.entry(class).or_default(),
+            Value::Object(handle) => state.meta.objects.entry(handle).or_default(),
+            _ => unreachable!("metaclasses belong to classes and objects"),
+        };
+        let Some(function) = function else {
+            added.properties.insert(name.to_owned(), value);
+            return Ok(());
+        };
+        let methods = match is_static {
+            true => &mut added.statics,
+            false => &mut added.methods,
+        };
+        let closures = methods.entry(name.to_owned()).or_default();
+        let heap = &state.heap;
+        closures.retain(|&old| !same_params(code(heap, program, old), function));
+        closures.push(value);
+        Ok(())
+    }
+
+    /// Calls a method that was added for the receiver. Returns `None` if
+    /// none was added or none takes the arguments. `has_own` tells whether
+    /// the receiver has such a method without `metaClass`.
+    pub(crate) fn call_added(
+        &mut self,
+        receiver: Value,
+        name: &str,
+        start: usize,
+        has_own: &dyn Fn(&Self) -> bool,
+    ) -> Result<Option<Value>> {
+        if self.state.meta.is_empty() {
+            return Ok(None);
+        }
+        let is_static = matches!(receiver, Value::Class(_));
+        let closures = self.find_added(receiver, is_static, has_own, |added| {
+            let methods = if is_static {
+                &added.statics
+            } else {
+                &added.methods
+            };
+            methods.get(name).cloned()
+        })?;
+        let Some(closures) = closures else {
+            return Ok(None);
+        };
+        let (program, heap) = (self.program, &self.state.heap);
+        let functions = closures.iter().map(|&closure| code(heap, program, closure));
+        let Some((number, _)) = self.choose_variant(functions, start, &[])? else {
+            return Ok(None);
+        };
+        let Some(mut closure) = closures[number].as_closure(&self.state.heap).cloned() else {
+            unreachable!("only closures are added as methods")
+        };
+        closure.delegate = receiver;
+        let closure = self.state.heap.allocate(Object::Closure(Box::new(closure)));
+        self.kept.push(closure);
+        self.call_closure(closure, start, "doCall").map(Some)
+    }
+
+    /// Reads a property that was added for the receiver, or calls an added
+    /// getter. Returns `None` if neither was added.
+    pub(crate) fn read_added(
+        &mut self,
+        receiver: Value,
+        name: &str,
+        has_own: &dyn Fn(&Self) -> bool,
+    ) -> Result<Option<Value>> {
+        if self.state.meta.is_empty() || matches!(receiver, Value::Class(_)) {
+            return Ok(None);
+        }
+        let getter = format!("get{}", capitalized(name));
+        if let Some(value) = self.call_added(receiver, &getter, self.stack.len(), has_own)? {
+            return Ok(Some(value));
+        }
+        let Some(start) = self.find_added(receiver, false, has_own, |added| {
+            added.properties.get(name).copied()
+        })?
+        else {
+            return Ok(None);
+        };
+        let set = match receiver {
+            Value::Object(handle) => self.state.meta.values.get(&(handle, name.to_owned())),
+            _ => None,
+        };
+        Ok(Some(set.copied().unwrap_or(start)))
+    }
+
+    /// Sets a property that was added for the receiver, or calls an added
+    /// setter. Returns `false` if neither was added.
+    pub(crate) fn write_added(
+        &mut self,
+        receiver: Value,
+        name: &str,
+        value: Value,
+        has_own: &dyn Fn(&Self) -> bool,
+    ) -> Result<bool> {
+        if self.state.meta.is_empty() || matches!(receiver, Value::Class(_)) {
+            return Ok(false);
+        }
+        let setter = format!("set{}", capitalized(name));
+        let top = self.stack.len();
+        self.stack.push(value);
+        let set = self.call_added(receiver, &setter, top, has_own);
+        self.stack.truncate(top);
+        if set?.is_some() {
+            return Ok(true);
+        }
+        let found = self.find_added(receiver, false, has_own, |added| {
+            added.properties.get(name).map(drop)
+        })?;
+        if found.is_none() {
+            return Ok(false);
+        }
+        let Value::Object(handle) = receiver else {
+            return self.refuse("setting a property that metaClass added to this value");
+        };
+        self.state
+            .meta
+            .values
+            .insert((handle, name.to_owned()), value);
+        Ok(true)
+    }
+
+    /// Finds what `get` takes from what was added for the receiver: to the
+    /// object itself, to its class, or to a class or interface above it.
+    fn find_added<T>(
+        &self,
+        receiver: Value,
+        is_static: bool,
+        has_own: &dyn Fn(&Self) -> bool,
+        get: impl Fn(&Added) -> Option<T>,
+    ) -> Result<Option<T>> {
+        let meta = &self.state.meta;
+        let class = match receiver {
+            Value::Class(class) if is_static => class,
+            _ => receiver.class(&self.state.heap).unwrap_or(Class::Object),
+        };
+        let older = match receiver {
+            Value::Object(handle) => meta
+                .older
+                .get(&class)
+                .is_some_and(|older| older.contains(&handle)),
+            _ => false,
+        };
+        let mut found = superclasses(class).into_iter().filter_map(|above| {
+            if older && above == class {
+                return None;
+            }
+            let added = meta.classes.get(&above)?;
+            Some((above, get(added)?))
+        });
+        if let Value::Object(handle) = receiver
+            && let Some(added) = meta.objects.get(&handle)
+        {
+            // Groovy copies the class's additions when the object gets a
+            // metaclass of its own, so later ones do not reach it.
+            return match (get(added), found.next()) {
+                (Some(own), _) => Ok(Some(own)),
+                (None, None) => Ok(None),
+                (None, Some(_)) => self.refuse(
+                    "a member that metaClass added to the class of an object with a metaclass of its own",
+                ),
+            };
+        }
+        match found.next() {
+            None => Ok(None),
+            Some((above, value)) if above == class || !has_own(self) => Ok(Some(value)),
+            // Groovy's result depends on whether it used the class before.
+            Some(_) => self.refuse(
+                "a member that metaClass added to a superclass and that the class has itself",
+            ),
+        }
+    }
+}
+
+/// The function of a closure that was added through `metaClass`.
+fn code<'p>(heap: &Heap, program: &'p hir::Program, closure: Value) -> &'p hir::Function {
+    match closure.as_closure(heap).map(|closure| &closure.kind) {
+        Some(&ClosureKind::Code { index, .. }) => &program.closures[index].function,
+        _ => unreachable!("only closures with code are added"),
+    }
+}
+
+fn same_params(a: &hir::Function, b: &hir::Function) -> bool {
+    let classes = |function: &hir::Function| -> Vec<Class> {
+        function.params.iter().map(|param| param.class).collect()
+    };
+    classes(a) == classes(b)
+}

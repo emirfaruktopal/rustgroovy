@@ -102,6 +102,9 @@ impl<'a> Interpreter<'a> {
         if script_accepts_call(&self.state.heap, name, &self.stack[start..]) {
             return Ok(None);
         }
+        if let Some(value) = self.call_added(Value::Script, name, start, &|_| false)? {
+            return Ok(Some(value));
+        }
         let array = self.args_array(start);
         self.call_script_hook("methodMissing", name, Some(array))
     }
@@ -480,6 +483,7 @@ impl<'a> Interpreter<'a> {
             };
         }
         match self.state.heap.object(receiver) {
+            Some(Object::MetaClass { .. }) => return self.refuse("calling methods of a metaclass"),
             _ if receiver == Value::Script => {
                 if let ("is", &[other]) = (name, &self.stack[start..]) {
                     return Ok(Value::Boolean(other == Value::Script));
@@ -508,8 +512,26 @@ impl<'a> Interpreter<'a> {
             }
             _ => {}
         }
+        if let Some(value) = self.call_library_added(receiver, name, start)? {
+            return Ok(value);
+        }
         let args = self.args(start);
         call_method(self, receiver, name, &args)
+    }
+
+    /// Calls a method that `metaClass` added for a value of a library.
+    fn call_library_added(
+        &mut self,
+        receiver: Value,
+        name: &str,
+        start: usize,
+    ) -> Result<Option<Value>> {
+        if receiver == Value::Null {
+            return Ok(None);
+        }
+        let has_own =
+            |this: &Self| has_method(&this.state.heap, receiver, name, &this.stack[start..]);
+        self.call_added(receiver, name, start, &has_own)
     }
 
     /// The closure in a map that acts as a method.
@@ -583,6 +605,9 @@ impl<'a> Interpreter<'a> {
         }
         if self.own_class(target).is_some() {
             return self.call_member(target, name, start);
+        }
+        if let Some(value) = self.call_library_added(target, name, start)? {
+            return Ok(Some(value));
         }
         if let Some(value) = self.print_call(name, start)? {
             return Ok(Some(value));

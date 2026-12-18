@@ -1,8 +1,8 @@
 //! Properties and variables, with the rules by which closures find them.
 
 use rustgroovy_runtime::{
-    Class, Closure, ClosureKind, Fault, Object, Result, Value, class_name, missing_property,
-    missing_variable, script_has_property,
+    Class, Closure, ClosureKind, Fault, Object, Result, Value, class_name, has_property,
+    missing_property, missing_variable, script_has_property,
 };
 use rustgroovy_sema::hir::Variable;
 use rustgroovy_stdlib::{closure_property, get_property, set_closure_property, set_property};
@@ -136,7 +136,17 @@ impl Interpreter<'_> {
             }
             return self.read_in_closure(receiver, name);
         }
+        if let Some(Object::MetaClass { .. }) = self.state.heap.object(receiver) {
+            return self.read_meta_class(receiver, name);
+        }
+        if name == "metaClass" {
+            return self.meta_class(receiver);
+        }
         if let Some(value) = self.read_member(receiver, name)? {
+            return Ok(value);
+        }
+        let has_own = |this: &Self| has_library_property(this, receiver, name);
+        if let Some(value) = self.read_added(receiver, name, &has_own)? {
             return Ok(value);
         }
         get_property(self, receiver, name)
@@ -230,7 +240,17 @@ impl Interpreter<'_> {
             }
             return self.write_in_closure(receiver, name, value);
         }
+        if let Some(Object::MetaClass { .. }) = self.state.heap.object(receiver) {
+            return self.add_to_meta_class(receiver, name, value);
+        }
+        if name == "metaClass" {
+            return self.refuse("replacing a metaclass");
+        }
         if self.write_member(receiver, name, value)? {
+            return Ok(());
+        }
+        let has_own = |this: &Self| has_library_property(this, receiver, name);
+        if self.write_added(receiver, name, value, &has_own)? {
             return Ok(());
         }
         set_property(self, receiver, name, value)
@@ -251,6 +271,12 @@ impl Interpreter<'_> {
             result => result,
         }
     }
+}
+
+/// Whether a value of a library has a property without `metaClass`.
+fn has_library_property(this: &Interpreter<'_>, receiver: Value, name: &str) -> bool {
+    let class = receiver.class(&this.state.heap);
+    class.is_some_and(|class| has_property(class, name))
 }
 
 pub(crate) fn is_missing_property(fault: &Fault) -> bool {

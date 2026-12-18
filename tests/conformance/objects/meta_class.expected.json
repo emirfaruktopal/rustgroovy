@@ -1,0 +1,7 @@
+{
+  "script_hash": "a11e3f869a09d5e1",
+  "stdout": "created before the change: MissingMethodException\nmethod: box of 1!\nfield of the receiver: 5\n[int again 1, string a, string null, two]\nno overload fits: MissingMethodException\n[3, 6]\n[it is null, it is 3]\n2\n4\n[blue, red]\n[2, 0]\nreplaced\nown metaclass: only this one\nanother object: MissingMethodException\n7\nsubclass: from Box\n[hey!, 10, 5, 2, hello]\n[everywhere in Integer, everywhere in Box]\nreplaced!\n",
+  "ending": {
+    "status": "completed"
+  }
+}

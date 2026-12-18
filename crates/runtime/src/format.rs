@@ -185,6 +185,7 @@ fn write(host: &mut dyn Host, value: Value, out: &mut TextBuilder, style: Style)
         }
         Object::Iterator(_) => return host.unsupported("the text of an iterator"),
         Object::Matcher(_) => return host.unsupported("the text of a matcher"),
+        Object::MetaClass { .. } => return host.unsupported("the text of a metaclass"),
         Object::Variable(_) => unreachable!("shared variables are no values"),
         Object::String(_)
         | Object::BigInteger(_)

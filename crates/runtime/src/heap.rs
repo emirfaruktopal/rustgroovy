@@ -6,7 +6,7 @@ use crate::{BigDecimal, Class, GString, List, Map, Object, Set, Table, Text, Val
 
 /// Refers to an object on the [`Heap`]. It becomes invalid when the object is
 /// collected, and using it after that is detected.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Handle {
     index: u32,
     generation: u32,
@@ -219,6 +219,18 @@ impl Heap {
             Some(object) if slot.generation == handle.generation => object,
             _ => panic!("an object was collected while it was still in use"),
         }
+    }
+
+    /// The objects that are not collected yet.
+    pub fn objects(&self) -> impl Iterator<Item = (Handle, &Object)> {
+        let slots = self.slots.iter().enumerate();
+        slots.filter_map(|(index, slot)| {
+            let handle = Handle {
+                index: index as u32,
+                generation: slot.generation,
+            };
+            Some((handle, slot.object.as_ref()?))
+        })
     }
 
     /// The number of objects.

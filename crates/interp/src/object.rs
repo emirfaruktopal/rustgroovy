@@ -218,7 +218,7 @@ impl<'a> Interpreter<'a> {
 
     /// Chooses among the variants of methods, and those of a library that
     /// take part too, which are numbered after the methods.
-    fn choose_variant<'f>(
+    pub(crate) fn choose_variant<'f>(
         &self,
         functions: impl Iterator<Item = &'f hir::Function>,
         start: usize,
@@ -361,6 +361,10 @@ impl<'a> Interpreter<'a> {
         };
         if is_class {
             self.initialize(index)?;
+        }
+        let has_own = |this: &Self| !this.methods(index, name, is_class).is_empty();
+        if let Some(value) = self.call_added(receiver, name, start, &has_own)? {
+            return Ok(Some(value));
         }
         let candidates = self.methods(index, name, is_class);
         if let Some(value) = self.call_candidates(receiver, &candidates, name, start)? {
@@ -727,6 +731,10 @@ impl<'a> Interpreter<'a> {
         {
             return Ok(Some(value));
         }
+        let has_own = |this: &Self| this.has_member_property(index, name, is_class);
+        if let Some(value) = self.read_added(receiver, name, &has_own)? {
+            return Ok(Some(value));
+        }
         if let Some((class, method)) = self.getter(index, name, is_class) {
             let top = self.stack.len();
             return self.run_method(receiver, class, method, &[], top).map(Some);
@@ -819,6 +827,10 @@ impl<'a> Interpreter<'a> {
                 .call_hook(receiver, index, "setProperty", name, Some(value))?
                 .is_some()
         {
+            return Ok(true);
+        }
+        let has_own = |this: &Self| this.has_member_property(index, name, is_class);
+        if self.write_added(receiver, name, value, &has_own)? {
             return Ok(true);
         }
         let setters = self.methods(index, &format!("set{}", capitalized(name)), is_class);
@@ -947,7 +959,7 @@ fn is_enum(class: Class) -> bool {
 }
 
 /// A class and all classes and interfaces above it, closest first.
-fn superclasses(class: Class) -> Vec<Class> {
+pub(crate) fn superclasses(class: Class) -> Vec<Class> {
     fn add(class: Class, out: &mut Vec<Class>) {
         if out.contains(&class) {
             return;

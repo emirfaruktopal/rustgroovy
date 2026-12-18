@@ -4,6 +4,7 @@ mod assertion;
 mod call;
 mod eval;
 mod exec;
+mod meta;
 mod names;
 mod object;
 
@@ -41,6 +42,8 @@ pub struct State {
     locals: Vec<Value>,
     /// The static fields of each class, once it is initialized.
     statics: Vec<Option<Vec<Value>>>,
+    /// What scripts added through `metaClass`.
+    meta: meta::Meta,
 }
 
 /// Runs a script that prints to `out`.
@@ -228,8 +231,10 @@ impl Interpreter<'_> {
                 .chain(globals)
                 .chain(&self.kept)
                 .chain(statics)
-                .chain(records);
-            self.state.heap.collect(roots.copied());
+                .chain(records)
+                .copied()
+                .chain(self.state.meta.values());
+            self.state.heap.collect(roots);
         }
     }
 }

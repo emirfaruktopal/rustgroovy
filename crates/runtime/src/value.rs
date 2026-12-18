@@ -71,6 +71,13 @@ pub enum Object {
     Instance(Box<Instance>),
     /// A local variable that closures share with the code around them.
     Variable(Value),
+    /// `target.metaClass`, or `target.metaClass.static` if `is_static`.
+    MetaClass {
+        /// A class or an object of the script.
+        target: Value,
+        /// Whether what is added to it belongs to the class.
+        is_static: bool,
+    },
 }
 
 /// An object of a class that the script or a library defines.
@@ -314,7 +321,7 @@ impl Object {
                 out.extend([range.from, range.to]);
                 out.extend(&range.items);
             }
-            Self::Variable(value) => out.push(*value),
+            Self::Variable(value) | Self::MetaClass { target: value, .. } => out.push(*value),
             Self::Iterator(cursor) => out.push(cursor.source()),
             Self::Instance(instance) => {
                 out.extend(&instance.fields);
@@ -360,7 +367,8 @@ impl Object {
             | Self::Entry(_)
             | Self::Pattern(_)
             | Self::Iterator(_)
-            | Self::Variable(_) => 0,
+            | Self::Variable(_)
+            | Self::MetaClass { .. } => 0,
         }
     }
 }
@@ -396,6 +404,9 @@ impl Value {
                 Object::Buffer(buffer) => buffer.class,
                 Object::Pattern(_) => Class::Pattern,
                 Object::Matcher(_) => Class::Matcher,
+                // The interpreter refuses to call methods of a metaclass, so
+                // its own class does not show.
+                Object::MetaClass { .. } => Class::Object,
                 Object::Closure(_) => Class::Closure,
                 Object::Instance(instance) => instance.class,
                 Object::Iterator(_) => Class::iterator(),
