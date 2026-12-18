@@ -25,7 +25,7 @@ pub fn run(input: &mut dyn BufRead, out: &mut dyn Write, options: &Options) -> i
             env!("CARGO_PKG_VERSION")
         )?;
     }
-    let mut session = Session::new();
+    let mut session = Session::new(&options.class);
     let mut state = State::default();
     // All code that is still in use, so that messages can show it.
     let mut known = String::new();

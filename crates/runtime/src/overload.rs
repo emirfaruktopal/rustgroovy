@@ -144,6 +144,19 @@ fn distance(param: Class, arg: Option<Class>) -> u64 {
     (CLASSES.len() as u64 + 1 + steps) << OBJECT_SHIFT
 }
 
+/// The same for a class whose interfaces are known exactly.
+fn longest_way(class: Class, interface: Class) -> Option<u64> {
+    if class == interface {
+        return Some(0);
+    }
+    let interfaces = class.interfaces().iter();
+    let direct = interfaces.filter_map(|above| Some(longest_way(*above, interface)? + 1));
+    // Going to a superclass does not count.
+    let above = class.superclass();
+    let inherited = above.and_then(|above| longest_way(above, interface));
+    direct.chain(inherited).max()
+}
+
 /// The length of the longest way from a class to an interface that it implements.
 fn interface_distance(class: Class, interface: Class) -> u64 {
     use Class::{
@@ -151,6 +164,9 @@ fn interface_distance(class: Class, interface: Class) -> u64 {
         IntRange, Iterable, KeySet, LinkedHashMap, LinkedHashSet, List, Map, MapEntry, NumberRange,
         ObjectRange, Range, Set, StringBuffer, StringBuilder, TreeMap, Values,
     };
+    if let Class::Defined(_) = class {
+        return longest_way(class, interface).unwrap_or(1);
+    }
     match (class, interface) {
         (ArrayList | IntRange | NumberRange | ObjectRange | EmptyRange, _) => match interface {
             Iterable => 5,

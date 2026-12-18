@@ -127,7 +127,7 @@ fn with_stack<T: Send>(call: impl FnOnce() -> T + Send) -> Result<T, String> {
 /// Runs or checks a script.
 fn execute(source: &SourceFile, check_only: bool, options: &Options) -> Result<(), Diagnostic> {
     let script = rustgroovy_parser::parse(source.text())?;
-    let program = rustgroovy_sema::resolve(&script)?;
+    let program = rustgroovy_sema::resolve(&script, &options.class)?;
     if check_only {
         return Ok(());
     }

@@ -5,12 +5,14 @@ mod class;
 mod convert;
 mod cursor;
 mod decimal;
+mod definition;
 mod equality;
 mod fault;
 mod float;
 mod format;
 mod heap;
 mod host;
+mod instance;
 mod matcher;
 mod methods;
 mod operators;
@@ -24,19 +26,22 @@ pub use class::Class;
 pub use convert::{cast, cast_argument, convert_as, is_true, parse_number, to_number, widen_float};
 pub use cursor::{Cursor, items_of, ordered_ids};
 pub use decimal::{BigDecimal, DecimalError};
+pub use definition::{ClassKind, Definition};
 pub use equality::{
     compile, contains, equal, find_key, is_case, is_in, java_equals, java_hash, map_get, map_put,
     map_remove, new_set,
 };
 pub use fault::{Fault, Result};
 pub use float::{double_to_string, float_to_string};
-pub use format::{class_name, entry_value, to_java_text, to_text, write_to};
+pub use format::{class_name, entry_value, identity, to_java_text, to_text, write_to};
 pub use heap::{Handle, Heap};
 pub use host::Host;
+pub use instance::{default_text, throwable_parts};
 pub use methods::{
-    Signature, has_method, has_property, is_assignable, method_params, missing_call,
-    missing_function, missing_method, missing_property, missing_variable, script_accepts_call,
-    script_has_method, script_has_property,
+    Signature, capitalized, has_method, has_property, is_assignable, library_overloads,
+    method_params, missing_call, missing_function, missing_in_class, missing_in_object,
+    missing_method, missing_property, missing_variable, script_accepts_call, script_has_method,
+    script_has_property,
 };
 pub use operators::{
     Operator, binary, bit_not, compare, compare_any, concatenate, integer_divide, java_power,
@@ -47,6 +52,6 @@ pub use range::{RangeItems, new_range};
 pub use table::Table;
 pub use text::{Text, TextBuilder};
 pub use value::{
-    Array, Buffer, Closure, ClosureKind, Entry, GString, List, Map, Matcher, Object, Range, Set,
-    Value, View,
+    Array, Buffer, Closure, ClosureKind, Entry, GString, Instance, List, Map, Matcher, Object,
+    Range, Set, Value, View,
 };

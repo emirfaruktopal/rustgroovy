@@ -45,8 +45,38 @@ pub fn cast(host: &mut dyn Host, value: Value, class: Class) -> Result<Value> {
             };
             to_number(host.heap_mut(), number, class.boxed())
         }
+        _ if class.index().is_some()
+            && (from.extends(Class::Collection) || from.extends(Class::Map)) =>
+        {
+            construct_from(host, value, from, class)
+        }
         _ => Err(cast_error(host, value, class)),
     }
+}
+
+/// Creates an object of a script class with the items of a list as the
+/// arguments of its constructor, or with the properties in a map.
+fn construct_from(host: &mut dyn Host, value: Value, from: Class, class: Class) -> Result<Value> {
+    let is_map = from.extends(Class::Map);
+    let args = if is_map {
+        vec![value]
+    } else {
+        items_of(host, value)?
+    };
+    match host.construct(class, &args) {
+        Err(fault) if is_missing_constructor(&fault) => Err(cast_error(host, value, class)),
+        result => result,
+    }
+}
+
+fn is_missing_constructor(fault: &Fault) -> bool {
+    matches!(
+        fault,
+        Fault::Exception {
+            class: "groovy.lang.GroovyRuntimeException",
+            message: Some(message),
+        } if message.starts_with("Could not find matching constructor")
+    )
 }
 
 /// Makes an array of the items of a value.
@@ -101,7 +131,7 @@ fn cast_error(host: &mut dyn Host, value: Value, class: Class) -> Box<Fault> {
     let from = value.class(host.heap()).unwrap_or(Class::Object);
     let is_map = from.extends(Class::Map);
     if (is_map || from.extends(Class::Collection)) && !class.boxed().is_number() {
-        if !class.is_interface() {
+        if !class.is_interface() && class.index().is_none() {
             return Fault::unsupported("calling a constructor with a list or map");
         }
         return match constructor_error(host, value, is_map, class) {
@@ -196,6 +226,11 @@ pub fn is_true(host: &mut dyn Host, value: Value) -> Result<bool> {
             }
             Object::Buffer(buffer) => !buffer.text.is_empty(),
             Object::Matcher(_) => host.matcher_mut(value).find(),
+            Object::Instance(_) => {
+                let result = host.invoke(value, "asBoolean", &[])?;
+                result == Value::Boolean(true)
+            }
+            Object::Iterator(cursor) => cursor.clone().has_next(host)?,
             Object::Entry(_) | Object::Pattern(_) | Object::Closure(_) | Object::Variable(_) => {
                 true
             }

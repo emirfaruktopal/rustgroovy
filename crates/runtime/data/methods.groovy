@@ -14,11 +14,11 @@ def types = [Integer, Long, Short, Byte, Character, Boolean, Float, Double, BigI
 def closure = { -> }.getClass()
 def script = new GroovyShell().parse('1').class
 def signature = { "${it.name}(${it.parameterTypes*.name.join(',')})".toString() }
-(types + script).each { type ->
+def show = { type, name ->
     // Groovy only suggests what it lists for the class of a single closure.
     def metaClass = ClassInfo.getClassInfo(type == Closure ? closure : type).metaClass
-    println "# ${type == script ? 'groovy.lang.Script' : type.name}"
-    println "@ ${ClassInfo.getClassInfo(type).metaClass.properties*.name.join(' ')}"
+    println "# $name"
+    println "@ ${(ClassInfo.getClassInfo(type).metaClass.properties*.name - 'A').join(' ')}"
     def methods = metaClass.methods.collect(signature) - 'doCall()'
     methods.each { println it }
     // The script's own methods go here.
@@ -29,4 +29,29 @@ def signature = { "${it.name}(${it.parameterTypes*.name.join(',')})".toString() 
     println '+'
     def hidden = type.methods.findAll { it.default || type == Closure }.collect(signature)
     (hidden - methods - added).unique().each { println it }
+}
+types.each { show(it, it.name) }
+show(script, 'groovy.lang.Script')
+// What every class, enum and exception of a script has.
+show(new GroovyShell().evaluate('class Sample {}; Sample'), 'java.lang.Object')
+show(new GroovyShell().evaluate('enum Sample { A }; Sample'), 'java.lang.Enum')
+show(Throwable, 'java.lang.Throwable')
+show(Class, 'java.lang.Class')
+// What the interfaces add that a class of a script can implement.
+def shell = new GroovyShell()
+def sample = shell.evaluate('abstract class Sample {}; Sample')
+def all = { metaClass -> metaClass.methods.collect(signature) + metaClass.metaMethods.collect(signature) }
+def known = all(ClassInfo.getClassInfo(sample).metaClass)
+'''java.lang.Iterable java.lang.Comparable java.lang.AutoCloseable java.io.Closeable java.lang.Runnable
+java.util.Comparator java.util.Iterator java.util.concurrent.Callable java.util.function.BiFunction
+java.util.function.Consumer java.util.function.Function java.util.function.Predicate java.util.function.Supplier
+'''.split().each { name ->
+    def metaClass = ClassInfo.getClassInfo(shell.evaluate("abstract class Sample implements $name {}; Sample")).metaClass
+    println "# $name"
+    println '@ ' + (metaClass.properties*.name - 'class').join(' ')
+    (metaClass.methods.collect(signature) - known).unique().each { println it }
+    println '-'
+    (metaClass.metaMethods.collect(signature) - known).unique().each { println it }
+    println '+'
+    Class.forName(name).methods.findAll { it.default }.collect(signature).unique().each { println it }
 }

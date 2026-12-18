@@ -52,7 +52,7 @@ impl Resolver<'_> {
                 let value = self.expression(value)?;
                 let mut declared = Vec::new();
                 for variable in variables {
-                    let class = Self::class(variable.ty.as_ref())?;
+                    let class = self.class(variable.ty.as_ref())?;
                     let is_final = variable.is_final;
                     let variable = self.declare(&variable.name, class, is_final, variable.span)?;
                     declared.push((variable, true));
@@ -66,11 +66,15 @@ impl Resolver<'_> {
                 let value = self.expression(value)?;
                 let mut variables = Vec::new();
                 for target in targets {
-                    if !matches!(target.kind, ast::ExprKind::Name(_)) {
+                    let variable = match &target.kind {
+                        ast::ExprKind::Name(_) => self.target_variable(target)?,
+                        _ => None,
+                    };
+                    let Some(variable) = variable else {
                         let feature = "multiple assignment to this";
                         return Err(Diagnostic::unsupported(feature, target.span));
-                    }
-                    variables.push((self.target_variable(target)?, false));
+                    };
+                    variables.push((variable, false));
                 }
                 Stmt::AssignMany { variables, value }
             }
@@ -129,7 +133,7 @@ impl Resolver<'_> {
                 iterable,
                 body,
             } => {
-                let class = Self::class(ty.as_ref())?;
+                let class = self.class(ty.as_ref())?;
                 let items = match &iterable.kind {
                     ast::ExprKind::Range { .. } => hir::Items::Range(self.range(iterable)?),
                     _ => hir::Items::Value(self.expression(iterable)?),
@@ -139,7 +143,7 @@ impl Resolver<'_> {
                 let (slot, shared) = match variable {
                     hir::Variable::Local(slot, _) => (slot, false),
                     hir::Variable::Shared(slot, _) => (slot, true),
-                    hir::Variable::Global(_) => unreachable!("declared variables are local"),
+                    _ => unreachable!("declared variables are local"),
                 };
                 let body = self.loop_body(body, label)?;
                 self.scope.close(&mark);
@@ -180,6 +184,13 @@ impl Resolver<'_> {
                     None => None,
                 })
             }
+            StmtKind::Try {
+                resources,
+                body,
+                catches,
+                finally,
+            } => self.try_statement(resources, body, catches, finally.as_deref())?,
+            StmtKind::Throw(value) => Stmt::Throw(self.expression(value)?),
             StmtKind::Assert { condition, message } => Stmt::Assert {
                 condition: self.expression(condition)?,
                 message: match message {
@@ -190,6 +201,100 @@ impl Resolver<'_> {
         };
         out.push(resolved);
         Ok(())
+    }
+
+    /// Resolves statements that have a scope of their own.
+    fn in_scope(&mut self, statements: &[ast::Stmt]) -> Result<Vec<Stmt>> {
+        let mark = self.scope.open();
+        let resolved = self.statements(statements)?;
+        self.scope.close(&mark);
+        Ok(resolved)
+    }
+
+    fn try_statement(
+        &mut self,
+        resources: &[ast::Stmt],
+        body: &[ast::Stmt],
+        catches: &[ast::Catch],
+        finally: Option<&[ast::Stmt]>,
+    ) -> Result<Stmt> {
+        let mark = self.scope.open();
+        let mut opened = Vec::new();
+        for resource in resources {
+            let mut declared = Vec::new();
+            self.statement(resource, None, &mut declared)?;
+            for statement in declared {
+                let Stmt::Expr(declaration) = statement else {
+                    return Err(Diagnostic::unsupported("this resource", resource.span));
+                };
+                let hir::ExprKind::Declare(variable, Some(_)) = declaration.kind else {
+                    return Err(Diagnostic::unsupported("this resource", resource.span));
+                };
+                opened.push((variable, declaration));
+            }
+        }
+        let mut body = self.in_scope(body)?;
+        self.scope.close(&mark);
+        for (resource, declaration) in opened.into_iter().rev() {
+            body = vec![Stmt::With {
+                resource,
+                declaration,
+                body,
+            }];
+        }
+        let throwable = Class::find("java.lang.Throwable");
+        let mut handlers = Vec::new();
+        for catch in catches {
+            let mut classes = Vec::new();
+            for ty in &catch.types {
+                let class = self.class(Some(ty))?;
+                if !class.is_throwable() && class != Class::Object {
+                    let message = "only exceptions can be caught";
+                    return Err(Diagnostic::invalid(message, ty.span));
+                }
+                classes.push(class);
+            }
+            // `def` and no type mean `Exception`.
+            if classes.is_empty() {
+                classes.extend(Class::find("java.lang.Exception"));
+            }
+            for class in &mut classes {
+                if *class == Class::Object {
+                    *class = throwable.unwrap_or(*class);
+                }
+            }
+            let mark = self.scope.open();
+            let class = match classes[..] {
+                [class] => class,
+                _ => Class::Object,
+            };
+            let variable = self.declare(&catch.name, class, false, catch.span)?;
+            let body = self.in_scope(&catch.body)?;
+            self.scope.close(&mark);
+            let (slot, shared) = match variable {
+                hir::Variable::Local(slot, _) => (slot, false),
+                hir::Variable::Shared(slot, _) => (slot, true),
+                _ => unreachable!("declared variables are local"),
+            };
+            handlers.push(hir::Catch {
+                classes,
+                slot,
+                shared,
+                body,
+            });
+        }
+        let finally = match finally {
+            Some(finally) => self.in_scope(finally)?,
+            None => Vec::new(),
+        };
+        if handlers.is_empty() && finally.is_empty() {
+            return Ok(Stmt::Block(body));
+        }
+        Ok(Stmt::Try {
+            body,
+            catches: handlers,
+            finally,
+        })
     }
 
     fn jump(&self, label: Option<&str>, needs_loop: bool, span: Span) -> Result<usize> {
@@ -204,7 +309,7 @@ impl Resolver<'_> {
     }
 
     fn declaration(&mut self, declaration: &ast::Declaration, out: &mut Vec<Stmt>) -> Result<()> {
-        let class = Self::class(declaration.ty.as_ref())?;
+        let class = self.class(declaration.ty.as_ref())?;
         if matches!(class, Class::Math) {
             let span = declaration.variables[0].span;
             return Err(Diagnostic::unsupported("variables of this type", span));
@@ -285,6 +390,33 @@ pub(crate) fn return_last_value(statements: &mut Vec<Stmt>, class: Class) {
                 condition,
                 then,
                 otherwise,
+            }
+        }
+        Stmt::Try {
+            mut body,
+            mut catches,
+            finally,
+        } => {
+            return_last_value(&mut body, class);
+            for catch in &mut catches {
+                return_last_value(&mut catch.body, class);
+            }
+            Stmt::Try {
+                body,
+                catches,
+                finally,
+            }
+        }
+        Stmt::With {
+            resource,
+            declaration,
+            mut body,
+        } => {
+            return_last_value(&mut body, class);
+            Stmt::With {
+                resource,
+                declaration,
+                body,
             }
         }
         Stmt::Switch { subject, mut cases } => {

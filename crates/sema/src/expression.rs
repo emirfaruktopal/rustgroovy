@@ -41,7 +41,11 @@ impl Resolver<'_> {
                 name,
                 access,
             } => {
-                if let Some(class) = self.qualified_class(expr) {
+                if let E::Super = object.kind {
+                    ExprKind::SuperProperty(name.clone())
+                } else if let Some(field) = self.this_field(expr) {
+                    ExprKind::Read(field.0)
+                } else if let Some(class) = self.qualified_class(expr) {
                     ExprKind::Class(class)
                 } else if let Some(class) = self.qualified_class(object)
                     && name == "class"
@@ -94,6 +98,23 @@ impl Resolver<'_> {
             E::Spread(value) => ExprKind::Spread(self.boxed(value)?),
             E::Closure(closure) => ExprKind::Closure(self.closure(closure)?),
             E::This => ExprKind::This,
+            E::Super => return Err(Diagnostic::unsupported("`super` without a member", span)),
+            E::OuterThis(ty) => self.outer_this(ty)?,
+            E::Attribute {
+                object,
+                name,
+                access,
+            } => ExprKind::Attribute {
+                object: self.boxed(object)?,
+                name: name.clone(),
+                access: *access,
+            },
+            E::New { ty, args, body } => self.creation(ty, args, body.as_deref(), span)?,
+            E::CallConstructor { .. } => {
+                let message =
+                    "another constructor can only be called at the start of a constructor";
+                return Err(Diagnostic::invalid(message, span));
+            }
             E::Call {
                 target,
                 name,
@@ -131,30 +152,30 @@ impl Resolver<'_> {
                 prefix,
                 increment,
                 target,
-            } => match self.place(target)? {
-                Some(place) => ExprKind::StepPlace {
+            } => match self.target(target)? {
+                Target::Place(place) => ExprKind::StepPlace {
                     place: Box::new(place),
                     prefix: *prefix,
                     increment: *increment,
                 },
-                None => ExprKind::Step {
-                    variable: self.target_variable(target)?,
+                Target::Variable(variable) => ExprKind::Step {
+                    variable,
                     prefix: *prefix,
                     increment: *increment,
                 },
             },
             E::Cast(ty, value) => {
-                let class = Self::class(Some(ty))?;
+                let class = self.class(Some(ty))?;
                 let value = self.expression(value)?;
                 ExprKind::Cast(class, Box::new(self.converted(value, class)))
             }
             E::As(value, ty) => {
-                let class = Self::class(Some(ty))?;
+                let class = self.class(Some(ty))?;
                 let value = self.expression(value)?;
                 ExprKind::As(class, Box::new(unboxed(value, class, None)))
             }
             E::InstanceOf { value, ty, negated } => {
-                let class = Self::class(Some(ty))?;
+                let class = self.class(Some(ty))?;
                 if class.is_primitive() {
                     let message = "`instanceof` does not work with primitive types";
                     return Err(Diagnostic::invalid(message, ty.span));
@@ -221,15 +242,61 @@ impl Resolver<'_> {
                 access: Access::Plain,
             });
         }
-        if let Some(class) = Class::find(name) {
+        let in_closure = matches!(self.current, Parent::Closure(_));
+        if let Some(class) = self.context.class
+            && !in_closure
+            && let Some((field, _)) = self.own_field(class, name)
+            && !(self.context.is_static && matches!(field, Variable::Field(..)))
+        {
+            return Ok(ExprKind::Read(field));
+        }
+        if let Some(class) = self.find_class(name) {
             return Ok(ExprKind::Class(class));
+        }
+        if let Some(object) = self.implicit_object(name, span)? {
+            return Ok(ExprKind::Property {
+                object: Box::new(object),
+                name: name.to_owned(),
+                access: Access::Plain,
+            });
         }
         self.check_global(name, span)?;
         Ok(ExprKind::Read(Variable::Global(self.global(name))))
     }
 
+    /// The object whose property a name stands for in the code of a class.
+    fn implicit_object(&self, name: &str, span: Span) -> Result<Option<Expr>> {
+        if self.context.class.is_none() || matches!(self.current, Parent::Closure(_)) {
+            return Ok(None);
+        }
+        if self.context.is_static && !self.has_static(name) {
+            let message = format!("there is no variable or static field {name} here");
+            return Err(Diagnostic::invalid(message, span));
+        }
+        let kind = ExprKind::This;
+        Ok(Some(Expr { kind, span }))
+    }
+
+    /// The field behind `this.name`, and whether it is final.
+    fn this_field(&self, expr: &ast::Expr) -> Option<(Variable, bool)> {
+        let (ast::ExprKind::Property { object, name, .. }
+        | ast::ExprKind::Attribute { object, name, .. }) = &expr.kind
+        else {
+            return None;
+        };
+        if object.kind != ast::ExprKind::This || matches!(self.current, Parent::Closure(_)) {
+            return None;
+        }
+        let field = self.own_field(self.context.class?, name)?;
+        let fits = !self.context.is_static || matches!(field.0, Variable::Static(..));
+        fits.then_some(field)
+    }
+
     /// Refuses names that mean something else than a variable in Groovy.
     fn check_global(&self, name: &str, span: Span) -> Result<()> {
+        if self.context.class.is_some() {
+            return Ok(());
+        }
         let is_package = matches!(name, "java" | "javax" | "groovy" | "org");
         if script_has_property(name) || name == "args" || is_package {
             return Err(Diagnostic::unsupported(format!("`{name}`"), span));
@@ -269,7 +336,7 @@ impl Resolver<'_> {
         if self.scope.find(first).is_some() {
             return None;
         }
-        Class::find(&path)
+        self.find_class(&path)
     }
 
     fn call(
@@ -280,6 +347,12 @@ impl Resolver<'_> {
         access: Access,
         span: Span,
     ) -> Result<ExprKind> {
+        if let Some(target) = target
+            && target.kind == ast::ExprKind::Super
+        {
+            let args = check_arguments(self.expressions(args)?)?;
+            return Ok(ExprKind::CallSuper(name.to_owned(), args));
+        }
         if let Some(target) = target {
             // The target comes first, so that closures get their numbers in
             // the order of the source.
@@ -308,6 +381,15 @@ impl Resolver<'_> {
                 name: name.to_owned(),
                 args,
                 access: Access::Plain,
+            });
+        }
+        if self.context.class.is_some() {
+            let functions = Vec::new();
+            let name = name.to_owned();
+            return Ok(ExprKind::Call {
+                name,
+                functions,
+                args,
             });
         }
         let functions = (0..self.names.len())
@@ -365,10 +447,29 @@ impl Resolver<'_> {
         use ast::ExprKind as E;
 
         if let Some(op) = op.and_then(operator) {
-            if let Some(place) = self.place(target)? {
-                let value = self.boxed(value)?;
-                return Ok(ExprKind::UpdatePlace(Box::new(place), op, value));
-            }
+            let target = self.target(target)?;
+            let value = self.boxed(value)?;
+            return Ok(match target {
+                Target::Place(place) => ExprKind::UpdatePlace(Box::new(place), op, value),
+                Target::Variable(variable) => ExprKind::Update(variable, op, value),
+            });
+        }
+        if let Some(field) = self.this_field(target) {
+            self.check_final(field, target.span)?;
+            let value = self.boxed(value)?;
+            return Ok(ExprKind::Assign(field.0, value));
+        }
+        if let E::Attribute {
+            object,
+            name,
+            access: Access::Plain,
+        } = &target.kind
+        {
+            return Ok(ExprKind::SetAttribute {
+                object: self.boxed(object)?,
+                name: name.clone(),
+                value: self.boxed(value)?,
+            });
         } else if let E::Property {
             object,
             name,
@@ -408,17 +509,55 @@ impl Resolver<'_> {
             });
         }
         let value = self.boxed(value)?;
-        let variable = self.target_variable(target)?;
-        Ok(match op.and_then(operator) {
-            Some(op) => ExprKind::Update(variable, op, value),
+        let Some(variable) = self.target_variable(target)? else {
+            let (kind, span) = (ExprKind::This, target.span);
+            let E::Name(name) = &target.kind else {
+                unreachable!("only names have an implicit object")
+            };
+            return Ok(ExprKind::SetProperty {
+                object: Box::new(Expr { kind, span }),
+                name: name.clone(),
+                value,
+                safe: false,
+            });
+        };
+        let value = match variable.class() {
+            Some(class) => Box::new(self.converted(*value, class)),
+            None => value,
+        };
+        Ok(ExprKind::Assign(variable, value))
+    }
+
+    /// What an operator such as `+=` or `++` changes.
+    fn target(&mut self, target: &ast::Expr) -> Result<Target> {
+        if let Some(field) = self.this_field(target) {
+            self.check_final(field, target.span)?;
+            return Ok(Target::Variable(field.0));
+        }
+        if let Some(place) = self.place(target)? {
+            return Ok(Target::Place(place));
+        }
+        Ok(match self.target_variable(target)? {
+            Some(variable) => Target::Variable(variable),
             None => {
-                let value = match variable.class() {
-                    Some(class) => Box::new(self.converted(*value, class)),
-                    None => value,
+                let (kind, span) = (ExprKind::This, target.span);
+                let ast::ExprKind::Name(name) = &target.kind else {
+                    unreachable!("only names have an implicit object")
                 };
-                ExprKind::Assign(variable, value)
+                Target::Place(hir::Place::Property(Expr { kind, span }, name.clone()))
             }
         })
+    }
+
+    fn check_final(&self, (field, is_final): (Variable, bool), span: Span) -> Result<()> {
+        if is_final
+            && !(self.context.initializes
+                && self.context.is_static == matches!(field, Variable::Static(..)))
+        {
+            let message = "this final field can only be set when the object is created";
+            return Err(Diagnostic::invalid(message, span));
+        }
+        Ok(())
     }
 
     /// The property or item that an assignment or `++` changes, or `None` for
@@ -431,7 +570,9 @@ impl Resolver<'_> {
                 object,
                 name,
                 access: Access::Plain,
-            } => Some(hir::Place::Property(self.expression(object)?, name.clone())),
+            } if object.kind != E::Super => {
+                Some(hir::Place::Property(self.expression(object)?, name.clone()))
+            }
             E::Index {
                 object,
                 index,
@@ -444,8 +585,9 @@ impl Resolver<'_> {
         })
     }
 
-    /// The variable that an assignment or `++` changes.
-    pub(crate) fn target_variable(&mut self, target: &ast::Expr) -> Result<Variable> {
+    /// The variable that an assignment or `++` changes, or `None` for a
+    /// property of `this`.
+    pub(crate) fn target_variable(&mut self, target: &ast::Expr) -> Result<Option<Variable>> {
         let ast::ExprKind::Name(name) = &target.kind else {
             return Err(Diagnostic::unsupported(
                 "changing this in place",
@@ -457,15 +599,36 @@ impl Resolver<'_> {
                 let message = format!("the final variable {name} cannot be changed");
                 return Err(Diagnostic::invalid(message, target.span));
             }
-            return Ok(local.variable);
+            return Ok(Some(local.variable));
         }
-        if Class::find(name).is_some() {
+        let in_closure = matches!(self.current, Parent::Closure(_));
+        if let Some(class) = self.context.class
+            && let Some(field) = self.own_field(class, name)
+        {
+            if in_closure && field.1 {
+                let message = format!("the final field {name} cannot be changed in a closure");
+                return Err(Diagnostic::invalid(message, target.span));
+            }
+            if !in_closure && !(self.context.is_static && matches!(field.0, Variable::Field(..))) {
+                self.check_final(field, target.span)?;
+                return Ok(Some(field.0));
+            }
+        } else if self.find_class(name).is_some() {
             let message = format!("{name} is a class, not a variable");
             return Err(Diagnostic::invalid(message, target.span));
         }
+        if self.implicit_object(name, target.span)?.is_some() {
+            return Ok(None);
+        }
         self.check_global(name, target.span)?;
-        Ok(Variable::Global(self.global(name)))
+        Ok(Some(Variable::Global(self.global(name))))
     }
+}
+
+/// What an operator changes.
+enum Target {
+    Variable(Variable),
+    Place(hir::Place),
 }
 
 /// The properties of a closure that its code finds before all others.
@@ -559,7 +722,7 @@ fn check_argument(arg: &Expr) -> Result<()> {
     }
 }
 
-fn check_arguments(args: Vec<Expr>) -> Result<Vec<Expr>> {
+pub(crate) fn check_arguments(args: Vec<Expr>) -> Result<Vec<Expr>> {
     args.iter().try_for_each(check_argument)?;
     Ok(args)
 }

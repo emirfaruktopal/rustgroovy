@@ -1,0 +1,7 @@
+{
+  "script_hash": "88cab755e3d5ac1c",
+  "stdout": "[square, circle]\nSquare with area 4.0\nround: Circle with area 3.0\n7.0\ntrue\n1.5\ninheritance$1\n[String, Integer, Object, Object]\n[A.p, B.q]\n[V1, V2, V3]\nV3\ntrue\nfalse\n",
+  "ending": {
+    "status": "completed"
+  }
+}

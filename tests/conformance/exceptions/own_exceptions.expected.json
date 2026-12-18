@@ -1,0 +1,9 @@
+{
+  "script_hash": "ba3351df6a8521de",
+  "stdout": "AppError: outer\ninner\nouter\nquiet Quiet: quiet\nbody\nclose b\nclose a\ncaught failed\nfinally\n",
+  "ending": {
+    "status": "exception",
+    "class": "AppError",
+    "message": "the end"
+  }
+}

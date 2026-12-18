@@ -1,0 +1,9 @@
+{
+  "script_hash": "735746923feb4179",
+  "stdout": "g\n[RED, GREEN]\n0\ntrue\nRED\ngreen\nREDGREEN\n5\n[7, 12]\n",
+  "ending": {
+    "status": "exception",
+    "class": "java.lang.IllegalArgumentException",
+    "message": "No enum constant Op.NOPE"
+  }
+}

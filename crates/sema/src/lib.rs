@@ -1,6 +1,7 @@
 //! Resolves names and types, checks the rules that Groovy's compiler checks,
 //! and builds the tree that the interpreter runs.
 
+mod class;
 mod expression;
 pub mod hir;
 mod scope;
@@ -16,9 +17,13 @@ use scope::Scope;
 
 type Result<T> = std::result::Result<T, Diagnostic>;
 
-/// Turns the syntax tree into a tree that can run.
-pub fn resolve(script: &ast::Script) -> Result<hir::Program> {
-    let mut resolved = Session::default();
+/// Turns the syntax tree into a tree that can run. `class` is the name of the
+/// script's class, which is a part of the names of other classes.
+pub fn resolve(script: &ast::Script, class: &str) -> Result<hir::Program> {
+    let mut resolved = Session {
+        class: class.to_owned(),
+        ..Session::default()
+    };
     resolved.add(script)?;
     Ok(resolved.program)
 }
@@ -27,7 +32,10 @@ pub fn resolve(script: &ast::Script) -> Result<hir::Program> {
 /// variables, methods and closures of those before, and can replace them.
 #[derive(Debug, Clone, Default)]
 pub struct Session {
+    /// The name of the script's class.
+    class: String,
     program: hir::Program,
+    infos: Vec<class::Info>,
     /// What is around each closure.
     parents: Vec<Parent>,
     /// The local variables outside of methods.
@@ -35,9 +43,12 @@ pub struct Session {
 }
 
 impl Session {
-    /// Starts without any code.
-    pub fn new() -> Self {
-        let mut session = Self::default();
+    /// Starts without any code, in a class with this name.
+    pub fn new(class: &str) -> Self {
+        let mut session = Self {
+            class: class.to_owned(),
+            ..Self::default()
+        };
         session.program.kept = Some(0);
         session.scope.keep_variables();
         session
@@ -64,6 +75,11 @@ impl Session {
         let new = script.functions.iter();
         let mut resolver = Resolver {
             functions: &script.functions,
+            script_class: self.class.clone(),
+            classes: program.classes,
+            infos: std::mem::take(&mut self.infos),
+            context: class::Context::default(),
+            type_params: Vec::new(),
             names: names
                 .chain(new.map(|function| function.name.clone()))
                 .collect(),
@@ -75,8 +91,13 @@ impl Session {
             scope: Scope::default(),
             returns: hir::Returns::Value(Class::Object),
         };
+        let first_class = resolver.classes.len();
+        let classes = resolver.declare_classes(&script.classes)?;
         resolver.check_signatures()?;
         let first_closure = resolver.closures.len();
+        for (index, class) in classes {
+            resolver.class_code(index, class)?;
+        }
         let mut functions = Vec::new();
         for (index, function) in script.functions.iter().enumerate() {
             resolver.current = Parent::Function(old.len() + index);
@@ -87,8 +108,9 @@ impl Session {
         resolver.scope.expect_captured(&script.captured);
         resolver.returns = hir::Returns::Value(Class::Object);
         let statements = resolver.statements(&script.statements)?;
-        resolver.name_closures(first_closure, old.len());
+        resolver.name_closures(first_closure, old.len(), first_class);
         self.parents = resolver.parents;
+        self.infos = resolver.infos;
         self.program = hir::Program {
             main: hir::Body {
                 slots: resolver.scope.slots(),
@@ -98,6 +120,7 @@ impl Session {
             globals: resolver.globals,
             closures: resolver.closures,
             functions: replaced(old, functions),
+            classes: resolver.classes,
             kept: program.kept,
         };
         self.scope = resolver.scope;
@@ -140,6 +163,11 @@ const HOOKS: &[&str] = &[
 enum Parent {
     Main,
     Function(usize),
+    /// The constructors and fields of a class.
+    Initializer(usize),
+    /// A method of a class, as the numbers of both.
+    Method(usize, usize),
+    StaticInitializer(usize),
     /// Another closure. Its number is known once it is resolved.
     Closure(usize),
 }
@@ -149,6 +177,14 @@ struct Resolver<'a> {
     functions: &'a [ast::Function],
     /// The names of all methods, also of those before.
     names: Vec<String>,
+    /// The name of the script's class.
+    script_class: String,
+    classes: Vec<hir::ClassCode>,
+    infos: Vec<class::Info>,
+    /// The class whose code is being resolved.
+    context: class::Context,
+    /// What the names of type parameters stand for.
+    type_params: Vec<(String, Class)>,
     constants: Vec<ast::Literal>,
     globals: Vec<String>,
     closures: Vec<hir::Closure>,
@@ -163,17 +199,17 @@ struct Resolver<'a> {
 
 impl Resolver<'_> {
     /// Finds the class of a declared type.
-    fn class(ty: Option<&ast::TypeRef>) -> Result<Class> {
+    fn class(&self, ty: Option<&ast::TypeRef>) -> Result<Class> {
         let Some(ty) = ty else {
             return Ok(Class::Object);
         };
-        Class::find(&ty.name)
+        self.find_class(&ty.name)
             .ok_or_else(|| Diagnostic::unsupported(format!("the type {}", ty.name), ty.span))
     }
 
     /// Checks that no two methods accept the same arguments. A method with
     /// default values counts as several methods.
-    fn check_signatures(&self) -> Result<()> {
+    fn check_signatures(&mut self) -> Result<()> {
         let mut seen = HashSet::new();
         for function in self.functions {
             let span = function.name_span;
@@ -184,11 +220,13 @@ impl Resolver<'_> {
                 let feature = format!("a method named {}", function.name);
                 return Err(Diagnostic::unsupported(feature, span));
             }
+            self.type_params = self.type_params(&function.type_params)?;
             let params = function
                 .params
                 .iter()
-                .map(|param| Self::class(param.ty.as_ref()))
+                .map(|param| self.class(param.ty.as_ref()))
                 .collect::<Result<Vec<_>>>()?;
+            self.type_params.clear();
             for used in overloads(&function.params) {
                 let classes: Vec<_> = used.into_iter().map(|index| params[index]).collect();
                 if is_built_in(&function.name, &classes) {
@@ -207,24 +245,25 @@ impl Resolver<'_> {
     }
 
     fn function(&mut self, function: &ast::Function) -> Result<hir::Function> {
-        self.scope = Scope::new(&function.captured);
-        self.returns = match &function.return_type {
-            Some(ty) if ty.name == "void" => hir::Returns::Void,
-            ty => hir::Returns::Value(Self::class(ty.as_ref())?),
-        };
-        self.code(&function.name, &function.params, &function.body)
+        self.scope = self.new_scope(&function.captured);
+        let known = self.type_params.len();
+        let own = self.type_params(&function.type_params)?;
+        self.type_params.extend(own);
+        self.returns = self.returned(function.return_type.as_ref())?;
+        for ty in &function.throws {
+            self.class(Some(ty))?;
+        }
+        let body = function.body.as_deref().unwrap_or_default();
+        let code = self.code(&function.name, &function.params, body);
+        self.type_params.truncate(known);
+        code
     }
 
-    /// Resolves the parameters and the body of a method or closure.
-    fn code(
-        &mut self,
-        name: &str,
-        declared: &[ast::Param],
-        body: &[ast::Stmt],
-    ) -> Result<hir::Function> {
+    /// Declares the parameters of a method.
+    fn params(&mut self, declared: &[ast::Param]) -> Result<Vec<hir::Param>> {
         let mut params = Vec::new();
         for param in declared {
-            let class = Self::class(param.ty.as_ref())?;
+            let class = self.class(param.ty.as_ref())?;
             let default = match &param.default {
                 Some(value) => {
                     let value = self.expression(value)?;
@@ -235,11 +274,23 @@ impl Resolver<'_> {
             let variable = self.declare(&param.name, class, param.is_final, param.span)?;
             params.push(parameter(variable, class, default));
         }
+        Ok(params)
+    }
+
+    /// Resolves the parameters and the body of a method or closure.
+    fn code(
+        &mut self,
+        name: &str,
+        declared: &[ast::Param],
+        body: &[ast::Stmt],
+    ) -> Result<hir::Function> {
+        let params = self.params(declared)?;
         let mut statements = self.statements(body)?;
         if let hir::Returns::Value(class) = self.returns {
             statement::return_last_value(&mut statements, class);
         }
         Ok(hir::Function {
+            class: self.context.class,
             name: name.to_owned(),
             params,
             overloads: overloads(declared),
@@ -260,6 +311,7 @@ impl Resolver<'_> {
             class: String::new(),
             captures: Vec::new(),
             function: hir::Function {
+                class: self.context.class,
                 name: "doCall".into(),
                 params: Vec::new(),
                 overloads: Vec::new(),
@@ -306,24 +358,47 @@ impl Resolver<'_> {
     }
 
     /// Gives the classes of closures the same names as Groovy, which numbers
-    /// them level by level. Only those from `first` on have no name yet.
-    fn name_closures(&mut self, first: usize, first_function: usize) {
-        let mut parents = vec![Parent::Main];
-        parents.extend((first_function..self.names.len()).map(Parent::Function));
-        let mut number = first;
+    /// them level by level for each class. Only those from `first` on have no
+    /// name yet.
+    fn name_closures(&mut self, first: usize, first_function: usize, first_class: usize) {
+        let script = &self.script_class;
+        let mut roots = vec![(Parent::Main, format!("{script}$_run"))];
+        let functions = self.names.iter().enumerate().skip(first_function);
+        roots.extend(
+            functions.map(|(index, name)| (Parent::Function(index), format!("{script}$_{name}"))),
+        );
+        self.number_closures(first, first, roots);
+        for index in first_class..self.classes.len() {
+            let code = &self.classes[index];
+            let class = code.class.name();
+            let mut roots = vec![(Parent::Initializer(index), format!("{class}$"))];
+            roots.extend(code.methods.iter().enumerate().map(|(number, method)| {
+                let name = format!("{class}$_{}", method.function.name);
+                (Parent::Method(index, number), name)
+            }));
+            roots.push((
+                Parent::StaticInitializer(index),
+                format!("{class}$__clinit_"),
+            ));
+            self.number_closures(first, 0, roots);
+        }
+    }
+
+    fn number_closures(
+        &mut self,
+        first: usize,
+        mut number: usize,
+        mut parents: Vec<(Parent, String)>,
+    ) {
         let mut next = 0;
-        while let Some(parent) = parents.get(next).copied() {
+        while let Some((parent, prefix)) = parents.get(next).cloned() {
             next += 1;
-            let prefix = match parent {
-                Parent::Main => "$_run".to_owned(),
-                Parent::Function(index) => format!("$_{}", self.names[index]),
-                Parent::Closure(index) => format!("{}$", self.closures[index].class),
-            };
             for index in first..self.closures.len() {
                 if self.parents[index] == parent {
                     number += 1;
-                    self.closures[index].class = format!("{prefix}_closure{number}");
-                    parents.push(Parent::Closure(index));
+                    let class = format!("{prefix}_closure{number}");
+                    parents.push((Parent::Closure(index), format!("{class}$")));
+                    self.closures[index].class = class;
                 }
             }
         }
@@ -355,7 +430,7 @@ fn parameter(variable: hir::Variable, class: Class, default: Option<hir::Expr>) 
     let (slot, shared) = match variable {
         hir::Variable::Local(slot, _) => (slot, false),
         hir::Variable::Shared(slot, _) => (slot, true),
-        hir::Variable::Global(_) => unreachable!("parameters are local"),
+        _ => unreachable!("parameters are local"),
     };
     hir::Param {
         slot,

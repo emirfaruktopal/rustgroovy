@@ -152,6 +152,12 @@ fn write(host: &mut dyn Host, value: Value, out: &mut TextBuilder, style: Style)
             };
             out.push_str(&format!("{name}@{:x}", identity(value)));
         }
+        Object::Instance(_) => {
+            let text = host.invoke(value, "toString", &[])?;
+            host.keep(text);
+            write(host, text, out, Style::Java)?;
+        }
+        Object::Iterator(_) => return host.unsupported("the text of an iterator"),
         Object::Matcher(_) => return host.unsupported("the text of a matcher"),
         Object::Variable(_) => unreachable!("shared variables are no values"),
         Object::String(_)
@@ -175,10 +181,15 @@ fn lazy_value(host: &mut dyn Host, value: Value) -> Result<Value> {
 }
 
 /// Replaces the hash code that Java derives from the place in memory.
-pub(crate) fn identity(value: Value) -> i32 {
+pub fn identity(value: Value) -> i32 {
     match value {
         Value::Object(handle) => handle.number().wrapping_mul(0x0101_4a35) & 0x7fff_ffff,
-        Value::Class(class) => 0x2000 + class as i32,
+        Value::Class(class) => {
+            let units = class.name().bytes();
+            units.fold(7, |hash: i32, unit| {
+                hash.wrapping_mul(31).wrapping_add(unit.into())
+            }) & 0x7fff_ffff
+        }
         _ => 1,
     }
 }

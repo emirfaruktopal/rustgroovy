@@ -5,9 +5,11 @@ run a well-defined subset of Groovy scripts without a JVM, with the same
 results as [Apache Groovy](https://groovy-lang.org/) 6.0.1.
 
 > **Status: early.** It runs scripts that use numbers, strings, lists, maps,
-> ranges, closures, regular expressions and functions. Classes, `new`, `try` and
-> most of the Java library do not work yet and are refused with a "not supported
-> yet" message. The [roadmap](docs/roadmap.md) shows what comes next.
+> ranges, closures, regular expressions, functions, and their own classes,
+> interfaces, enums and exceptions with `try`, `catch` and `finally`. Power
+> assertions, annotations, methods with a variable number of arguments and most
+> of the Java library do not work yet and are refused with a "not supported yet"
+> message. The [roadmap](docs/roadmap.md) shows what comes next.
 
 ## What to expect
 

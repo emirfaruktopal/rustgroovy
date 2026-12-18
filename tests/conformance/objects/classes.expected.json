@@ -1,0 +1,7 @@
+{
+  "script_hash": "3ae5fe564426a9cd",
+  "stdout": "(4, 6)\n(5, 6)\n(7, 8)\nBob 41 Bob\nBase\nDerived.hook null\nblock 1\nDerived\n3\n4\n5\n30\n<< 1\n<< 2\nfalse\nnegative\ncalled 4\n",
+  "ending": {
+    "status": "completed"
+  }
+}

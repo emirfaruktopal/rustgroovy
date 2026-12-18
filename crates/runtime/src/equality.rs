@@ -120,6 +120,10 @@ pub fn java_equals(host: &mut dyn Host, a: Value, b: Value) -> Result<bool> {
         (Value::Float(a), Value::Float(b)) => a.to_bits() == b.to_bits(),
         (Value::Double(a), Value::Double(b)) => a.to_bits() == b.to_bits(),
         _ if a == b => true,
+        (Value::Object(_), _) if a.as_instance(heap).is_some() => {
+            let equal = host.invoke(a, "equals", &[b])?;
+            is_true(host, equal)?
+        }
         (Value::Object(x), Value::Object(y)) => match (heap.get(x), heap.get(y)) {
             (Object::String(a), Object::String(b)) => a == b,
             (Object::GString(_), Object::GString(_)) => to_text(host, a)? == to_text(host, b)?,
@@ -216,6 +220,10 @@ pub fn java_hash(host: &mut dyn Host, value: Value) -> Result<i32> {
                 }
                 hash
             }
+            Object::Instance(_) => match host.invoke(value, "hashCode", &[])? {
+                Value::Integer(hash) => hash,
+                _ => return host.unsupported("this result of `hashCode`"),
+            },
             _ => identity(value),
         },
     })
@@ -365,6 +373,10 @@ pub fn is_case(host: &mut dyn Host, case: Value, value: Value) -> Result<bool> {
         });
     }
     match heap.object(case) {
+        Some(Object::Instance(_)) => {
+            let found = host.invoke(case, "isCase", &[value])?;
+            return is_true(host, found);
+        }
         Some(Object::Closure(_)) => {
             let result = host.call(case, &[value])?;
             return is_true(host, result);

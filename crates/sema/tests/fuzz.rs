@@ -148,7 +148,7 @@ fn damage(text: &mut String, other: &str, random: &mut Random) {
 }
 
 fn check(text: &str) {
-    let Err(diagnostic) = parse(text).and_then(|script| resolve(&script)) else {
+    let Err(diagnostic) = parse(text).and_then(|script| resolve(&script, "test")) else {
         return;
     };
     let span = diagnostic.span();

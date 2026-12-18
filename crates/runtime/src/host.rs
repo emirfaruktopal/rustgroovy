@@ -1,4 +1,4 @@
-use crate::{Fault, Heap, Object, Result, Table, Text, Value};
+use crate::{Class, Fault, Heap, Object, Result, Table, Text, Value};
 
 /// What the operations on values need from whoever runs the script, because
 /// some of them call closures.
@@ -18,6 +18,9 @@ pub trait Host {
 
     /// Calls a method of any value, also one that the script defines.
     fn invoke(&mut self, receiver: Value, name: &str, args: &[Value]) -> Result<Value>;
+
+    /// Creates an object of a class that the script or a library defines.
+    fn construct(&mut self, class: Class, args: &[Value]) -> Result<Value>;
 
     /// Reads a property of any value.
     fn property(&mut self, receiver: Value, name: &str) -> Result<Value>;
@@ -110,6 +113,9 @@ impl Host for Plain {
     }
     fn invoke(&mut self, _: Value, _: &str, _: &[Value]) -> Result<Value> {
         unimplemented!("methods")
+    }
+    fn construct(&mut self, _: Class, _: &[Value]) -> Result<Value> {
+        unimplemented!("classes")
     }
     fn property(&mut self, _: Value, _: &str) -> Result<Value> {
         unimplemented!("properties")

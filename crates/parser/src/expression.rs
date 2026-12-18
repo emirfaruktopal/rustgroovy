@@ -684,13 +684,29 @@ impl Parser<'_> {
             TokenKind::GStringStart(_) | TokenKind::Symbol(Symbol::ParenOpen) => {
                 return self.unsupported("computed member names");
             }
-            TokenKind::Symbol(Symbol::At) => return self.unsupported("direct field access"),
+            TokenKind::Symbol(Symbol::At) => {
+                self.advance();
+                let (name, _) = self.expect_name()?;
+                return Ok(ExprKind::Attribute {
+                    object,
+                    name,
+                    access,
+                });
+            }
             TokenKind::Symbol(Symbol::Less) => return self.unsupported("generic types"),
             TokenKind::Symbol(Symbol::BraceOpen) => {
                 return self.unsupported("a closure as a member");
             }
+            TokenKind::Keyword(Keyword::This) if access == Access::Plain => {
+                self.advance();
+                let span = object.span;
+                return match dotted_name(&object) {
+                    Some(name) => Ok(ExprKind::OuterThis(TypeRef { name, span })),
+                    None => Err(Diagnostic::invalid("expected a class", span)),
+                };
+            }
             TokenKind::Keyword(Keyword::New | Keyword::This | Keyword::Super) => {
-                return self.unsupported("classes");
+                return self.unsupported("this kind of member");
             }
             TokenKind::Keyword(keyword) => keyword.text().to_owned(),
             _ => return Err(self.unexpected().with_help("expected a name")),
@@ -861,7 +877,7 @@ impl Parser<'_> {
         Ok(MapEntry::Pair(key, self.expression()?))
     }
 
-    fn arguments(&mut self) -> Result<Vec<Expr>> {
+    pub(crate) fn arguments(&mut self) -> Result<Vec<Expr>> {
         self.expect(Symbol::ParenOpen)?;
         let mut args = Arguments::default();
         if self.eat(Symbol::ParenClose) {
@@ -933,7 +949,22 @@ impl Parser<'_> {
                 Keyword::Null => Literal::Null,
                 Keyword::True => Literal::Boolean(true),
                 Keyword::False => Literal::Boolean(false),
-                Keyword::New => return self.unsupported("creating objects"),
+                Keyword::New => {
+                    let kind = self.creation()?;
+                    let span = self.span_since(token.span);
+                    return Ok(Expr { kind, span });
+                }
+                Keyword::This | Keyword::Super
+                    if self.is_symbol_ahead(1, Symbol::ParenOpen)
+                        && !self.ahead(1).newline_before =>
+                {
+                    self.advance();
+                    let is_super = keyword == Keyword::Super;
+                    let args = self.arguments()?;
+                    let kind = ExprKind::CallConstructor { is_super, args };
+                    let span = self.span_since(token.span);
+                    return Ok(Expr { kind, span });
+                }
                 Keyword::This => {
                     self.advance();
                     return Ok(Expr {
@@ -941,7 +972,16 @@ impl Parser<'_> {
                         span: token.span,
                     });
                 }
-                Keyword::Super => return self.unsupported("`super`"),
+                Keyword::Super => {
+                    self.advance();
+                    if !self.is_symbol(Symbol::Dot) {
+                        return self.unsupported("`super` without a member");
+                    }
+                    return Ok(Expr {
+                        kind: ExprKind::Super,
+                        span: token.span,
+                    });
+                }
                 Keyword::Switch => return self.unsupported("switch expressions"),
                 Keyword::As | Keyword::In => return self.unsupported("`as` and `in` as names"),
                 _ if self.at_primitive(0) || keyword == Keyword::Void => {
@@ -1003,6 +1043,19 @@ fn range(exclude_from: bool, exclude_to: bool) -> Infix {
     }
 }
 
+/// The name that an expression such as `a.b.C` spells.
+fn dotted_name(expr: &Expr) -> Option<String> {
+    match &expr.kind {
+        ExprKind::Name(name) => Some(name.clone()),
+        ExprKind::Property {
+            object,
+            name,
+            access: Access::Plain,
+        } => Some(format!("{}.{name}", dotted_name(object)?)),
+        _ => None,
+    }
+}
+
 /// Groovy also allows `++` on other values, which leaves them unchanged.
 fn check_step(target: &Expr) -> Result<()> {
     check_target(target, target.span)
@@ -1011,7 +1064,10 @@ fn check_step(target: &Expr) -> Result<()> {
 
 fn check_target(target: &Expr, span: Span) -> Result<()> {
     match target.kind {
-        ExprKind::Name(_) | ExprKind::Property { .. } | ExprKind::Index { .. } => Ok(()),
+        ExprKind::Name(_)
+        | ExprKind::Property { .. }
+        | ExprKind::Index { .. }
+        | ExprKind::Attribute { .. } => Ok(()),
         _ => Err(Diagnostic::invalid("cannot assign to this", span)
             .with_help("expected a variable, property or index")),
     }

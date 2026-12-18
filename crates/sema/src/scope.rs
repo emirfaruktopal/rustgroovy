@@ -34,6 +34,8 @@ pub(crate) struct Scope {
     keeps_variables: bool,
     /// The number of open inner scopes.
     depth: usize,
+    /// How many of the first variables can be hidden by others.
+    hidden: usize,
 }
 
 /// Marks where an inner scope starts.
@@ -54,6 +56,11 @@ impl Scope {
     /// Sets the names that closures in the next code use.
     pub(crate) fn expect_captured(&mut self, captured: &BTreeSet<String>) {
         self.captured.clone_from(captured);
+    }
+
+    /// Lets other variables hide those that exist now.
+    pub(crate) fn hide_all(&mut self) {
+        self.hidden = self.locals.len();
     }
 
     /// The number of variables that are visible now.
@@ -81,7 +88,8 @@ impl Scope {
     /// not allow that in an inner scope either.
     pub(crate) fn declare(&mut self, name: &str, class: Class, is_final: bool) -> Option<Variable> {
         let stays = self.keeps_variables && self.depth == 0;
-        if !stays && self.find(name).is_some() {
+        let visible = self.locals[self.hidden..].iter();
+        if !stays && visible.rev().any(|local| local.name == name) {
             return None;
         }
         let shared = stays || self.captured.contains(name);

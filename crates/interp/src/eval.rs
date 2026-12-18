@@ -198,7 +198,7 @@ impl Interpreter<'_> {
                 self.stack.push(object);
                 let index = self.eval(index)?;
                 self.stack.push(index);
-                let result = get_at(self, object, index).map_err(at(span))?;
+                let result = self.get_index(object, index).map_err(at(span))?;
                 self.stack.truncate(top);
                 result
             }
@@ -217,7 +217,7 @@ impl Interpreter<'_> {
                     unreachable!("three values were pushed")
                 };
                 if !*safe || object != Value::Null {
-                    put_at(self, object, index, value).map_err(at(span))?;
+                    self.put_index(object, index, value).map_err(at(span))?;
                 }
                 self.stack.truncate(top);
                 value
@@ -259,7 +259,75 @@ impl Interpreter<'_> {
                 result
             }
             ExprKind::Closure(index) => self.closure(*index),
-            ExprKind::This => Value::Script,
+            ExprKind::This => self.this,
+            ExprKind::Outer(class) => self.outer_object(*class).map_err(at(span))?,
+            ExprKind::SuperProperty(name) => self.super_property(name).map_err(at(span))?,
+            ExprKind::CallSuper(name, args) => {
+                let top = self.stack.len();
+                self.push_all(args)?;
+                let result = self.call_super(name, top).map_err(at(span))?;
+                self.stack.truncate(top);
+                result
+            }
+            ExprKind::Attribute {
+                object,
+                name,
+                access,
+            } => {
+                let object = self.eval(object)?;
+                if *access != Access::Plain && object == Value::Null {
+                    return Ok(Value::Null);
+                }
+                if *access == Access::Spread {
+                    return Err(at(span)(Fault::unsupported("`*.@`")));
+                }
+                self.attribute(object, name).map_err(at(span))?
+            }
+            ExprKind::SetAttribute {
+                object,
+                name,
+                value,
+            } => {
+                let top = self.stack.len();
+                let object = self.eval(object)?;
+                self.stack.push(object);
+                let value = self.eval(value)?;
+                self.stack.push(value);
+                self.set_attribute(object, name, value).map_err(at(span))?;
+                self.stack.truncate(top);
+                value
+            }
+            ExprKind::New {
+                class,
+                args,
+                outer,
+                constant,
+            } => {
+                let top = self.stack.len();
+                let outer = match outer {
+                    Some(outer) => Some(self.eval(outer)?),
+                    None => None,
+                };
+                self.stack.extend(outer);
+                let constant = constant.as_ref().map(|(name, ordinal)| {
+                    let name = self.state.heap.string(name.as_str());
+                    self.stack.push(name);
+                    (name, *ordinal)
+                });
+                let start = self.stack.len();
+                self.push_all(args)?;
+                let result = self.construct(*class, start, outer, constant);
+                let result = result.map_err(at(span))?;
+                self.stack.truncate(top);
+                result
+            }
+            ExprKind::CallConstructor { is_super, args } => {
+                let top = self.stack.len();
+                self.push_all(args)?;
+                self.call_constructor(*is_super, top).map_err(at(span))?;
+                self.stack.truncate(top);
+                Value::Null
+            }
             ExprKind::ThisClosure => self.closure,
             ExprKind::MethodPointer(object, name) => {
                 let object = self.eval(object)?;
@@ -438,6 +506,11 @@ impl Interpreter<'_> {
         if is_simple(left) && !is_pattern(right) {
             return binary(self, op, left, right);
         }
+        if self.own_class(left).is_some() {
+            return self.with_args(&[left, right], |this, start| {
+                this.call_value(left, op.method(), start + 1)
+            });
+        }
         self.with_args(&[left, right], |this, _| {
             call_method(this, left, op.method(), &[right])
         })
@@ -451,6 +524,9 @@ impl Interpreter<'_> {
         apply: impl FnOnce(&mut dyn Host, Value) -> rustgroovy_runtime::Result<Value>,
     ) -> rustgroovy_runtime::Result<Value> {
         let heap = &self.state.heap;
+        if self.own_class(value).is_some() {
+            return self.invoke(value, method, &[]);
+        }
         if value.class(heap) == Some(Class::ArrayList) {
             return self.with_args(&[value], |this, _| call_method(this, value, method, &[]));
         }
@@ -469,7 +545,7 @@ impl Interpreter<'_> {
             Place::Index(_, index) => {
                 let index = self.eval(index)?;
                 self.stack.push(index);
-                get_at(self, object, index)
+                self.get_index(object, index)
             }
         };
         let old = old.map_err(at(span))?;
@@ -492,12 +568,37 @@ impl Interpreter<'_> {
             Place::Property(_, name) => self.write_property(object, name, new),
             Place::Index(..) => {
                 let index = self.stack[top + 1];
-                put_at(self, object, index, new)
+                self.put_index(object, index, new)
             }
         }
         .map_err(at(span))?;
         self.stack.truncate(top);
         Ok(())
+    }
+
+    /// `object[index]`
+    pub(crate) fn get_index(
+        &mut self,
+        object: Value,
+        index: Value,
+    ) -> rustgroovy_runtime::Result<Value> {
+        match self.own_class(object) {
+            Some(_) => self.invoke(object, "getAt", &[index]),
+            None => get_at(self, object, index),
+        }
+    }
+
+    /// `object[index] = value`
+    fn put_index(
+        &mut self,
+        object: Value,
+        index: Value,
+        value: Value,
+    ) -> rustgroovy_runtime::Result<()> {
+        match self.own_class(object) {
+            Some(_) => self.invoke(object, "putAt", &[index, value]).map(drop),
+            None => put_at(self, object, index, value),
+        }
     }
 
     /// `[a: 1, *: b]`
@@ -510,7 +611,7 @@ impl Interpreter<'_> {
                 let other = self.eval(expr)?;
                 if !other.is(&self.state.heap, Class::Map) {
                     let feature = "spreading this value in a map";
-                    return Err(Box::new(Diagnostic::unsupported(feature, expr.span)));
+                    return Err(Box::new(Diagnostic::unsupported(feature, expr.span)).into());
                 }
                 self.stack.push(other);
                 for entry in items_of(self, other).map_err(at(expr.span))? {
@@ -541,12 +642,13 @@ impl Interpreter<'_> {
         let captures = code.captures.iter();
         let captured = captures.map(|slot| self.stack[self.base + slot]).collect();
         let owner = match self.closure {
-            Value::Null => Value::Script,
+            Value::Null => self.this,
             closure => closure,
         };
         let closure = Closure {
             kind: ClosureKind::Code { index, captured },
             owner,
+            this: self.this,
             delegate: owner,
             strategy: 0,
             max_params: code.function.params.len(),

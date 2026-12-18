@@ -1,10 +1,10 @@
 use num_bigint::BigInt;
-use rustgroovy_diagnostics::Diagnostic;
+use rustgroovy_diagnostics::{Diagnostic, Span};
 
 use crate::{BigDecimal, Class, DecimalError, Heap, Host, Value, class_name, to_java_text};
 
 /// Why a script stopped.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Fault {
     /// Groovy throws this too.
     Exception {
@@ -17,6 +17,8 @@ pub enum Fault {
     Unsupported(String),
     /// Either of them in a closure, where the place is known already.
     Located(Box<Diagnostic>),
+    /// An exception that is a value already, and where it was thrown.
+    Thrown(Value, Span),
 }
 
 /// The result of an operation that can stop the script.

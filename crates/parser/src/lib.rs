@@ -4,6 +4,7 @@
 //! implementation does not is reported as unsupported, never as an error in
 //! the script.
 
+mod class;
 mod expression;
 mod literal;
 mod statement;
@@ -43,6 +44,7 @@ pub fn parse_from(source: &str, start: usize) -> Result<Script> {
         at: 0,
         depth: 0,
         names: vec![Names::default()],
+        anonymous: vec![0],
     };
     parser.script()
 }
@@ -54,6 +56,8 @@ struct Parser<'a> {
     depth: u32,
     /// The names in the code that is being parsed and in the code around it.
     names: Vec<Names>,
+    /// How many anonymous classes each class around the code has so far.
+    anonymous: Vec<usize>,
 }
 
 /// The names that a method or closure uses.
@@ -199,7 +203,7 @@ impl Parser<'_> {
     }
 
     /// The number of tokens of the dotted name that starts here, or 0.
-    fn qualified_name_length(&self) -> usize {
+    pub(crate) fn qualified_name_length(&self) -> usize {
         if self.name_ahead(0).is_none() {
             return 0;
         }

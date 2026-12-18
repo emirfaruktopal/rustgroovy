@@ -3,7 +3,7 @@ use std::rc::Rc;
 use num_bigint::BigInt;
 use rustgroovy_regex::Regex;
 
-use crate::{BigDecimal, Class, Handle, Heap, Table, Text, TextBuilder};
+use crate::{BigDecimal, Class, Cursor, Handle, Heap, Table, Text, TextBuilder};
 
 /// A Groovy value. Everything that Java keeps in an object with an identity or
 /// of variable size is on the [`Heap`].
@@ -65,8 +65,25 @@ pub enum Object {
     Matcher(Box<Matcher>),
     /// A closure.
     Closure(Box<Closure>),
+    /// What `iterator()` returns.
+    Iterator(Cursor),
+    /// An object of a class that the script or a library defines.
+    Instance(Box<Instance>),
     /// A local variable that closures share with the code around them.
     Variable(Value),
+}
+
+/// An object of a class that the script or a library defines.
+#[derive(Debug, Clone)]
+pub struct Instance {
+    /// Its class.
+    pub class: Class,
+    /// The fields, those of the highest class first. Exceptions start with
+    /// their message and cause, enum constants with their name and number.
+    pub fields: Vec<Value>,
+    /// The local variables that an anonymous class shares with the code around
+    /// it.
+    pub captured: Rc<[Value]>,
 }
 
 /// A string with embedded values. There is one more text than there are
@@ -236,6 +253,8 @@ pub struct Closure {
     pub kind: ClosureKind,
     /// The closure or script around it.
     pub owner: Value,
+    /// What `this` is in its code.
+    pub this: Value,
     /// Where else names are looked up.
     pub delegate: Value,
     /// Where names are looked up first.
@@ -296,8 +315,13 @@ impl Object {
                 out.extend(&range.items);
             }
             Self::Variable(value) => out.push(*value),
+            Self::Iterator(cursor) => out.push(cursor.source()),
+            Self::Instance(instance) => {
+                out.extend(&instance.fields);
+                out.extend(instance.captured.iter());
+            }
             Self::Closure(closure) => {
-                out.extend([closure.owner, closure.delegate]);
+                out.extend([closure.owner, closure.this, closure.delegate]);
                 match &closure.kind {
                     ClosureKind::Code { captured, .. } => out.extend(captured.iter()),
                     ClosureKind::Curried { closure, args, .. } => {
@@ -330,10 +354,12 @@ impl Object {
             Self::Buffer(buffer) => buffer.text.len(),
             Self::Matcher(matcher) => size_of::<Matcher>() + matcher.text.len(),
             Self::Closure(_) => size_of::<Closure>(),
+            Self::Instance(instance) => size_of::<Instance>() + size_of_val(&instance.fields[..]),
             Self::MapWithDefault { .. }
             | Self::View(_)
             | Self::Entry(_)
             | Self::Pattern(_)
+            | Self::Iterator(_)
             | Self::Variable(_) => 0,
         }
     }
@@ -371,6 +397,8 @@ impl Value {
                 Object::Pattern(_) => Class::Pattern,
                 Object::Matcher(_) => Class::Matcher,
                 Object::Closure(_) => Class::Closure,
+                Object::Instance(instance) => instance.class,
+                Object::Iterator(_) => Class::iterator(),
                 Object::Variable(value) => return value.class(heap),
             },
         })
@@ -393,6 +421,14 @@ impl Value {
     pub fn as_closure(self, heap: &Heap) -> Option<&Closure> {
         match heap.object(self) {
             Some(Object::Closure(closure)) => Some(closure),
+            _ => None,
+        }
+    }
+
+    /// The object behind a value whose class the script or a library defines.
+    pub fn as_instance(self, heap: &Heap) -> Option<&Instance> {
+        match heap.object(self) {
+            Some(Object::Instance(instance)) => Some(instance),
             _ => None,
         }
     }

@@ -19,7 +19,7 @@ fn run_once(source: &str, always_collect: bool) -> (String, Result<(), Diagnosti
     };
     thread::scope(|scope| {
         let run = || {
-            let program = parse(source).and_then(|script| resolve(&script));
+            let program = parse(source).and_then(|script| resolve(&script, "test"));
             let program = program.unwrap_or_else(|e| panic!("{source}: {e:?}"));
             let mut out = Vec::new();
             let result = run(&program, &options, &mut out);
@@ -172,7 +172,7 @@ fn closed_output_is_ignored() {
         }
     }
 
-    let program = resolve(&parse("println 1; println 2").unwrap()).unwrap();
+    let program = resolve(&parse("println 1; println 2").unwrap(), "test").unwrap();
     let options = Options {
         class: "test".into(),
         stack: 1 << 20,

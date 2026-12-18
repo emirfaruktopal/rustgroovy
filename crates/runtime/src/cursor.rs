@@ -1,6 +1,6 @@
 //! Goes through the items of any value.
 
-use crate::{Class, Entry, Fault, Host, Object, Result, Table, Text, Value};
+use crate::{Class, Entry, Fault, Host, Object, Result, Table, Text, Value, is_true};
 
 /// Goes through the items of a value like an iterator of Java. The value must
 /// be kept meanwhile.
@@ -20,6 +20,8 @@ enum State {
     Fixed(usize),
     Text(Text, usize),
     Once(Option<Value>),
+    /// Another iterator, which can be an object of the script.
+    Through(Value),
     /// The matches of a matcher, and whether the search has started.
     Matches(bool),
     Table {
@@ -66,7 +68,13 @@ pub fn ordered_ids(host: &dyn Host, value: Value) -> Vec<u64> {
 impl Cursor {
     /// Starts with the first item. Null has no items, a map has its entries, a
     /// string its characters as strings, and any other value is its only item.
-    pub fn new(host: &dyn Host, source: Value) -> Result<Self> {
+    ///
+    /// The iterator that an object of the script returns is kept.
+    pub fn new(host: &mut dyn Host, source: Value) -> Result<Self> {
+        let is_enum = matches!(source, Value::Class(class) if class.is_enum());
+        if is_enum || source.as_instance(host.heap()).is_some() {
+            return Self::of_object(host, source, is_enum);
+        }
         let table = |map: Value, part: Part, class: Class| {
             let table: &Table = host.table(map);
             let mut order = has_java_order(class).then(|| {
@@ -109,12 +117,35 @@ impl Cursor {
                 table(view.map, part, class)
             }
             Some(Object::Matcher(_)) => State::Matches(false),
+            Some(Object::Iterator(_)) => State::Through(source),
             Some(Object::GString(_)) => {
                 return host.unsupported("going through the items of this value");
             }
             _ => State::Once(Some(source).filter(|value| *value != Value::Null)),
         };
         Ok(Self { source, state })
+    }
+
+    fn of_object(host: &mut dyn Host, source: Value, is_enum: bool) -> Result<Self> {
+        if is_enum {
+            let constants = host.invoke(source, "values", &[])?;
+            host.keep(constants);
+            return Self::new(host, constants);
+        }
+        let iterator = host.invoke(source, "iterator", &[])?;
+        host.keep(iterator);
+        let is_iterator = matches!(host.object(iterator), Some(Object::Iterator(_)))
+            || iterator
+                .as_instance(host.heap())
+                .is_some_and(|object| Some(object.class) != source.class(host.heap()))
+            || iterator == source;
+        if !is_iterator {
+            return host.unsupported("this result of `iterator()`");
+        }
+        Ok(Self {
+            source: iterator,
+            state: State::Through(iterator),
+        })
     }
 
     /// Goes through the characters of a text.
@@ -131,6 +162,34 @@ impl Cursor {
             source: value,
             state: State::Once(Some(value)),
         }
+    }
+
+    /// The value that the cursor depends on.
+    pub fn source(&self) -> Value {
+        self.source
+    }
+
+    /// Whether there is another item.
+    pub fn has_next(&self, host: &mut dyn Host) -> Result<bool> {
+        Ok(match &self.state {
+            State::List { at, .. } => match host.object(self.source) {
+                Some(Object::List(list)) => *at != list.items.len(),
+                _ => false,
+            },
+            State::Fixed(at) => match host.object(self.source) {
+                Some(Object::Array(array)) => *at < array.items.len(),
+                Some(Object::Range(range)) => *at < range.len(),
+                _ => false,
+            },
+            State::Text(text, at) => *at < text.len(),
+            State::Once(item) => item.is_some(),
+            State::Through(iterator) => {
+                let more = host.invoke(*iterator, "hasNext", &[])?;
+                is_true(host, more)?
+            }
+            State::Matches(_) => return host.unsupported("the iterator of a matcher"),
+            State::Table { next, .. } => next.is_some(),
+        })
     }
 
     /// The next item. Nothing keeps entries and characters.
@@ -167,6 +226,13 @@ impl Cursor {
                 Some(host.string(item))
             }
             State::Once(item) => item.take(),
+            State::Through(iterator) => {
+                let iterator = *iterator;
+                if !self.has_next(host)? {
+                    return Ok(None);
+                }
+                Some(host.invoke(iterator, "next", &[])?)
+            }
             State::Matches(started) => {
                 let matcher = host.matcher_mut(source);
                 if !*started {
@@ -236,6 +302,10 @@ pub fn items_of(host: &mut dyn Host, value: Value) -> Result<Vec<Value>> {
     let mut cursor = Cursor::new(host, value)?;
     let mut items = Vec::new();
     while let Some(item) = cursor.next(host)? {
+        if let State::Through(_) = cursor.state {
+            // Getting the next one can run code of the script.
+            host.keep(item);
+        }
         items.push(item);
     }
     Ok(items)

@@ -5,7 +5,7 @@
 
 use std::rc::Rc;
 
-use rustgroovy_ast::{Access, Literal};
+use rustgroovy_ast::{Access, Literal, Visibility};
 use rustgroovy_diagnostics::Span;
 use rustgroovy_runtime::{Class, Operator, Text};
 
@@ -20,6 +20,8 @@ pub struct Program {
     pub functions: Vec<Function>,
     /// The closures of the script.
     pub closures: Vec<Closure>,
+    /// The classes of the script. Their number is [`Class::index`].
+    pub classes: Vec<ClassCode>,
     /// The statements outside of methods.
     pub main: Body,
     /// The number of local variables that stay when the statements are done, if
@@ -36,9 +38,94 @@ pub struct Body {
     pub statements: Vec<Stmt>,
 }
 
+/// What a class of the script consists of.
+#[derive(Debug, Clone)]
+pub struct ClassCode {
+    /// The class.
+    pub class: Class,
+    /// The class around it.
+    pub outer: Option<usize>,
+    /// Whether the class has no name.
+    pub is_anonymous: bool,
+    /// The local variables of the code around an anonymous class that it
+    /// shares. They become the first local variables of all its code.
+    pub captures: Vec<usize>,
+    /// The fields of an object, starting with those of the superclass.
+    pub fields: Vec<Field>,
+    /// The static fields that this class declares.
+    pub statics: Vec<Field>,
+    /// The methods that this class declares, also those that a property makes.
+    pub methods: Vec<Method>,
+    /// The constructors. Each starts with a call of another one.
+    pub constructors: Vec<Constructor>,
+    /// Gives the fields of this class their first values.
+    pub initializer: Body,
+    /// Runs when the class is used for the first time.
+    pub static_initializer: Body,
+    /// The static fields with the constants of an enum.
+    pub constants: usize,
+    /// The class of arrays of this class.
+    pub array: Class,
+}
+
+/// A field of a class.
+#[derive(Debug, Clone)]
+pub struct Field {
+    /// Its name.
+    pub name: String,
+    /// The declared type.
+    pub class: Class,
+    /// The class that declares it, or `None` for a class of a library.
+    pub owner: Option<usize>,
+    /// Who can use it.
+    pub visibility: Visibility,
+    /// Whether it cannot be assigned again.
+    pub is_final: bool,
+}
+
+/// The name of the field with the object around an object of an inner class.
+pub const OUTER_FIELD: &str = "this$0";
+
+/// A method of a class.
+#[derive(Debug, Clone)]
+pub struct Method {
+    /// Its name, parameters and code.
+    pub function: Function,
+    /// Who can use it.
+    pub visibility: Visibility,
+    /// Whether it belongs to the class instead of its objects.
+    pub is_static: bool,
+    /// Whether subclasses cannot replace it.
+    pub is_final: bool,
+    /// What it does.
+    pub action: Action,
+}
+
+/// What a method does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    /// Runs its code.
+    Run,
+    /// Nothing, because subclasses have to say it.
+    Abstract,
+    /// Reads the field with this number, which is static if the method is.
+    Get(usize),
+    /// Writes the field with this number.
+    Set(usize),
+}
+
+/// A constructor of a class.
+#[derive(Debug, Clone)]
+pub struct Constructor {
+    /// Its parameters and code.
+    pub function: Function,
+}
+
 /// A method of the script.
 #[derive(Debug, Clone)]
 pub struct Function {
+    /// The class whose code this is, or `None` for the script.
+    pub class: Option<usize>,
     /// The method's name.
     pub name: String,
     /// The parameters.
@@ -55,7 +142,7 @@ pub struct Function {
 /// The code of a closure.
 #[derive(Debug, Clone)]
 pub struct Closure {
-    /// What its class is called after the name of the script's class.
+    /// What its class is called.
     pub class: String,
     /// The local variables of the code around it that it shares. They become
     /// its first local variables.
@@ -148,6 +235,26 @@ pub enum Stmt {
     Continue(usize),
     /// `return`
     Return(Option<Expr>),
+    /// `try`
+    Try {
+        /// The statements that can fail.
+        body: Vec<Stmt>,
+        /// The handlers in order.
+        catches: Vec<Catch>,
+        /// Runs at the end in any case.
+        finally: Vec<Stmt>,
+    },
+    /// `try (resource) { ... }` with a single resource and nothing else.
+    With {
+        /// The variable with the resource.
+        resource: Variable,
+        /// Declares the variable.
+        declaration: Expr,
+        /// The statements before the resource is closed.
+        body: Vec<Stmt>,
+    },
+    /// `throw`
+    Throw(Expr),
     /// `assert`
     Assert {
         /// The condition.
@@ -155,6 +262,19 @@ pub enum Stmt {
         /// The message.
         message: Option<Expr>,
     },
+}
+
+/// A `catch` block.
+#[derive(Debug, Clone)]
+pub struct Catch {
+    /// The exceptions that it handles.
+    pub classes: Vec<Class>,
+    /// The local variable with the exception.
+    pub slot: usize,
+    /// Whether closures share the variable.
+    pub shared: bool,
+    /// The statements.
+    pub body: Vec<Stmt>,
 }
 
 /// What a `for` loop runs over.
@@ -207,6 +327,10 @@ pub enum Variable {
     /// A variable that all methods share, or in a closure whatever its owner
     /// or delegate has with this name. It may not exist yet.
     Global(usize),
+    /// A field of `this`.
+    Field(usize, Class),
+    /// A static field: the number of the class, and that of the field.
+    Static(usize, usize, Class),
 }
 
 impl Variable {
@@ -214,7 +338,7 @@ impl Variable {
     pub fn class(self) -> Option<Class> {
         match self {
             Self::Local(_, class) | Self::Shared(_, class) => Some(class),
-            Self::Global(_) => None,
+            _ => None,
         }
     }
 }
@@ -294,6 +418,48 @@ pub enum ExprKind {
     Closure(usize),
     /// `this`
     This,
+    /// The closest object around `this`, itself included, that has this class.
+    Outer(Class),
+    /// `super.name`
+    SuperProperty(String),
+    /// `super.name(args)`
+    CallSuper(String, Vec<Expr>),
+    /// `object.@name`
+    Attribute {
+        /// The object.
+        object: Box<Expr>,
+        /// The field's name.
+        name: String,
+        /// Which operator is used.
+        access: Access,
+    },
+    /// `object.@name = value`
+    SetAttribute {
+        /// The object.
+        object: Box<Expr>,
+        /// The field's name.
+        name: String,
+        /// The new value.
+        value: Box<Expr>,
+    },
+    /// `new Type(args)`
+    New {
+        /// The class.
+        class: Class,
+        /// The arguments.
+        args: Vec<Expr>,
+        /// The object around the new one, for an inner class.
+        outer: Option<Box<Expr>>,
+        /// For the constant of an enum, its name and number.
+        constant: Option<(String, i32)>,
+    },
+    /// `this(args)` and `super(args)`, the start of every constructor.
+    CallConstructor {
+        /// Whether a constructor of the superclass is called.
+        is_super: bool,
+        /// The arguments.
+        args: Vec<Expr>,
+    },
     /// The closure whose code this is.
     ThisClosure,
     /// `object.&name`

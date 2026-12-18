@@ -1,0 +1,7 @@
+{
+  "script_hash": "e7e11c7b055dbc48",
+  "stdout": "[inner finally, IllegalStateException: inner, outer finally]\nDivision by zero\njava.lang.IndexOutOfBoundsException\nCannot invoke method foo() on null object\nNo such property: undefinedVariable for class: try_catch\nCannot throw exception because \"null\" is null\nmulti either\nfinally runs\ntry\n2\n123\noverflow null\n",
+  "ending": {
+    "status": "completed"
+  }
+}

@@ -1,0 +1,875 @@
+//! Objects of the script's classes: creating them, their fields, methods and
+//! properties.
+
+use rustgroovy_ast::Visibility;
+use rustgroovy_runtime::{
+    Array, Choice, Class, ClassKind, Fault, Instance, Object, Result, Value, capitalized, cast,
+    cast_argument, choose, entry_value, has_method, items_of, library_overloads, missing_in_class,
+    missing_in_object, to_text,
+};
+use rustgroovy_sema::hir::{self, Action, OUTER_FIELD};
+use rustgroovy_stdlib::{call_method, get_property};
+
+use crate::call::signatures;
+use crate::names::is_missing_property;
+use crate::{Interpreter, default_value};
+
+/// A method as the number of its class and its own number there.
+type MethodRef = (usize, usize);
+
+/// A chosen constructor or method variant: its number and the parameters that
+/// get the arguments.
+type Chosen = (usize, Vec<usize>);
+
+impl<'a> Interpreter<'a> {
+    fn code(&self, index: usize) -> &'a hir::ClassCode {
+        &self.program.classes[index]
+    }
+
+    /// The number of the script class of a value, and whether the value is the
+    /// class itself.
+    pub(crate) fn own_class(&self, value: Value) -> Option<(usize, bool)> {
+        match value {
+            Value::Class(class) => Some((class.index()?, true)),
+            _ => Some((value.as_instance(&self.state.heap)?.class.index()?, false)),
+        }
+    }
+
+    /// Runs the static initializers of a class unless they ran.
+    fn initialize(&mut self, index: usize) -> Result<()> {
+        if self.state.statics.len() <= index {
+            self.state.statics.resize(index + 1, None);
+        }
+        if self.state.statics[index].is_some() {
+            return Ok(());
+        }
+        let code = self.code(index);
+        if let Some(above) = code.class.superclass().and_then(Class::index) {
+            self.initialize(above)?;
+        }
+        let values = code.statics.iter().map(|field| default_value(field.class));
+        self.state.statics[index] = Some(values.collect());
+        self.run_body(&code.static_initializer, Value::Class(code.class), index)
+    }
+
+    pub(crate) fn static_value(&mut self, class: usize, slot: usize) -> Result<Value> {
+        self.initialize(class)?;
+        let values = self.state.statics[class].as_ref();
+        Ok(values.map_or(Value::Null, |values| values[slot]))
+    }
+
+    pub(crate) fn set_static(&mut self, class: usize, slot: usize, value: Value) -> Result<()> {
+        self.initialize(class)?;
+        if let Some(values) = &mut self.state.statics[class] {
+            values[slot] = value;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn field(&self, object: Value, slot: usize) -> Value {
+        let object = object.as_instance(&self.state.heap);
+        object.map_or(Value::Null, |object| object.fields[slot])
+    }
+
+    pub(crate) fn set_field(&mut self, object: Value, slot: usize, value: Value) {
+        if let Some(Object::Instance(object)) = self.state.heap.object_mut(object) {
+            object.fields[slot] = value;
+        }
+    }
+
+    /// Runs initializers of a class.
+    fn run_body(&mut self, body: &'a hir::Body, this: Value, class: usize) -> Result<()> {
+        let run = |interpreter: &mut Self| interpreter.body(&body.statements);
+        self.in_frame(body.slots, Value::Null, this, Some(class), run)?;
+        Ok(())
+    }
+
+    /// Creates an object. The arguments are on the stack from `start` on.
+    pub(crate) fn construct(
+        &mut self,
+        class: Class,
+        start: usize,
+        outer: Option<Value>,
+        constant: Option<(Value, i32)>,
+    ) -> Result<Value> {
+        let Some(index) = class.index() else {
+            return self.construct_library(class, start);
+        };
+        self.initialize(index)?;
+        let code = self.code(index);
+        let captured = code.captures.iter();
+        let captured = captured.map(|slot| self.stack[self.base + slot]).collect();
+        let mut fields: Vec<_> = code.fields.iter().map(|f| default_value(f.class)).collect();
+        if let Some(slot) = code.fields.iter().position(|f| f.name == OUTER_FIELD) {
+            fields[slot] = outer.unwrap_or(Value::Null);
+        }
+        if let Some((name, ordinal)) = constant {
+            fields[0] = name;
+            fields[1] = Value::Integer(ordinal);
+        }
+        let object = Instance {
+            class,
+            fields,
+            captured,
+        };
+        let object = self.state.heap.allocate(Object::Instance(Box::new(object)));
+        // Not on the stack, where the arguments end it.
+        self.kept.push(object);
+        if let Some(chosen) = self.choose_constructor(index, start)? {
+            self.run_constructor(object, index, chosen, start)?;
+            return Ok(object);
+        }
+        // Groovy sets the properties from a map after the constructor without
+        // parameters.
+        let args = self.args(start);
+        if let [map] = args[..]
+            && map.is(&self.state.heap, Class::Map)
+            && let top = self.stack.len()
+            && let Some(chosen) = self.choose_constructor(index, top)?
+        {
+            self.run_constructor(object, index, chosen, top)?;
+            for entry in items_of(self, map)? {
+                let Some(Object::Entry(parts)) = self.state.heap.object(entry) else {
+                    continue;
+                };
+                let key = parts.key;
+                let value = entry_value(&self.state.heap, entry);
+                let name = to_text(self, key)?.to_output();
+                self.write_property(object, &name, value)?;
+            }
+            return Ok(object);
+        }
+        Err(self.no_constructor(class, start))
+    }
+
+    fn no_constructor(&self, class: Class, start: usize) -> Box<Fault> {
+        let heap = &self.state.heap;
+        let args = self.stack[start..].iter();
+        let classes = args.map(|arg| arg.class(heap).map_or("null", Class::simple_name));
+        let classes: Vec<_> = classes.collect();
+        Fault::exception(
+            "groovy.lang.GroovyRuntimeException",
+            format!(
+                "Could not find matching constructor for: {}({})",
+                class.name(),
+                classes.join(", ")
+            ),
+        )
+    }
+
+    /// Creates an exception of a library.
+    fn construct_library(&mut self, class: Class, start: usize) -> Result<Value> {
+        if !class.is_throwable() || class.is_abstract() {
+            return self.refuse(&format!("creating objects of {}", class.name()));
+        }
+        let (message, cause) = self.throwable_args(class, start)?;
+        let object = Instance {
+            class,
+            fields: vec![message, cause],
+            captured: Default::default(),
+        };
+        Ok(self.state.heap.allocate(Object::Instance(Box::new(object))))
+    }
+
+    /// The message and cause that a constructor of an exception of a library
+    /// gets from the arguments.
+    fn throwable_args(&mut self, class: Class, start: usize) -> Result<(Value, Value)> {
+        let heap = &self.state.heap;
+        let is_throwable = |value: Value| value.class(heap).is_some_and(Class::is_throwable);
+        let accepts = |params: &[&str]| {
+            let members = class.definition().map(|definition| &definition.members);
+            members.is_some_and(|members| members.iter().any(|(_, own)| own == params))
+        };
+        let parts = match self.stack[start..] {
+            [] if accepts(&[]) => None,
+            [message] if !is_throwable(message) && accepts(&["java.lang.String"]) => {
+                Some((message, Value::Null))
+            }
+            [cause] if is_throwable(cause) && accepts(&["java.lang.Throwable"]) => {
+                let text = to_text(self, cause)?;
+                return Ok((self.state.heap.string(text), cause));
+            }
+            [message, cause]
+                if (cause == Value::Null || is_throwable(cause))
+                    && accepts(&["java.lang.String", "java.lang.Throwable"]) =>
+            {
+                Some((message, cause))
+            }
+            _ => return self.refuse(&format!("this constructor of {}", class.name())),
+        };
+        Ok(match parts {
+            Some((message, cause)) => (cast(self, message, Class::String)?, cause),
+            None => (Value::Null, Value::Null),
+        })
+    }
+
+    /// The constructor for the arguments. A class without constructors has
+    /// one without parameters, which is numbered `usize::MAX`.
+    fn choose_constructor(&self, index: usize, start: usize) -> Result<Option<Chosen>> {
+        let code = self.code(index);
+        if code.constructors.is_empty() {
+            // An anonymous class passes its arguments on to its superclass.
+            let accepts = code.is_anonymous || self.stack.len() == start;
+            return Ok(accepts.then(|| (usize::MAX, Vec::new())));
+        }
+        let functions = code.constructors.iter().map(|c| &c.function);
+        self.choose_variant(functions, start, &[])
+    }
+
+    /// Chooses among the variants of methods, and those of a library that
+    /// take part too, which are numbered after the methods.
+    fn choose_variant<'f>(
+        &self,
+        functions: impl Iterator<Item = &'f hir::Function>,
+        start: usize,
+        library: &[Vec<Class>],
+    ) -> Result<Option<Chosen>> {
+        let mut variants = Vec::new();
+        let mut count = 0;
+        for (number, function) in functions.enumerate() {
+            count = number + 1;
+            for used in &function.overloads {
+                let params: Vec<_> = used.iter().map(|&p| function.params[p].class).collect();
+                variants.push((number, used.clone(), params));
+            }
+        }
+        for (number, params) in library.iter().enumerate() {
+            if !variants.iter().any(|(_, _, own)| own == params) {
+                variants.push((count + number, Vec::new(), params.clone()));
+            }
+        }
+        let params: Vec<&[Class]> = variants.iter().map(|(_, _, params)| &params[..]).collect();
+        let heap = &self.state.heap;
+        let classes: Vec<_> = self.stack[start..]
+            .iter()
+            .map(|arg| arg.class(heap))
+            .collect();
+        match choose(&params, &classes) {
+            Choice::Method(chosen) => {
+                let (number, used, _) = variants.swap_remove(chosen);
+                Ok(Some((number, used)))
+            }
+            Choice::None => Ok(None),
+            Choice::Ambiguous => self.refuse("calls that several methods accept equally well"),
+        }
+    }
+
+    fn run_constructor(
+        &mut self,
+        object: Value,
+        index: usize,
+        (number, used): Chosen,
+        start: usize,
+    ) -> Result<()> {
+        let code = self.code(index);
+        match code.constructors.get(number) {
+            Some(constructor) => {
+                let function = &constructor.function;
+                self.run(function, &used, start, Value::Null, object)?;
+            }
+            None => {
+                self.init_super(object, index, start)?;
+                self.run_body(&code.initializer, object, index)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Runs a constructor of the superclass with the arguments from `start` on.
+    fn init_super(&mut self, object: Value, index: usize, start: usize) -> Result<()> {
+        match self.code(index).class.superclass() {
+            Some(above) if let Some(above) = above.index() => {
+                let Some(chosen) = self.choose_constructor(above, start)? else {
+                    return Err(self.no_constructor(self.code(above).class, start));
+                };
+                self.run_constructor(object, above, chosen, start)
+            }
+            Some(above) if above.is_throwable() => {
+                let (message, cause) = self.throwable_args(above, start)?;
+                self.set_field(object, 0, message);
+                self.set_field(object, 1, cause);
+                Ok(())
+            }
+            Some(above) if self.stack.len() > start => Err(self.no_constructor(above, start)),
+            _ => Ok(()),
+        }
+    }
+
+    /// `this(args)` or `super(args)` at the start of a constructor.
+    pub(crate) fn call_constructor(&mut self, is_super: bool, start: usize) -> Result<()> {
+        let (object, Some(index)) = (self.this, self.class) else {
+            return self.refuse("calling a constructor here");
+        };
+        if !is_super {
+            let Some(chosen) = self.choose_constructor(index, start)? else {
+                return Err(self.no_constructor(self.code(index).class, start));
+            };
+            return self.run_constructor(object, index, chosen, start);
+        }
+        self.init_super(object, index, start)?;
+        self.run_body(&self.code(index).initializer, object, index)
+    }
+
+    /// The methods with this name that the code that runs can call on an
+    /// object or class, those of subclasses first.
+    fn methods(&self, index: usize, name: &str, only_static: bool) -> Vec<MethodRef> {
+        let chain = superclasses(self.code(index).class);
+        let sender = self.class;
+        let sender_in_chain = chain
+            .iter()
+            .any(|class| class.index().is_some_and(|c| Some(c) == sender));
+        let mut found: Vec<MethodRef> = Vec::new();
+        for class in chain {
+            let Some(other) = class.index() else {
+                continue;
+            };
+            for (number, method) in self.code(other).methods.iter().enumerate() {
+                // Private methods are those of the sender if it is in the chain.
+                let private_ok = match sender_in_chain {
+                    true => sender == Some(other),
+                    false => other == index,
+                };
+                if method.function.name != name
+                    || method.action == Action::Abstract
+                    || (only_static && !method.is_static)
+                    || (method.visibility == Visibility::Private && !private_ok)
+                    || (class.is_interface() && method.is_static && other != index)
+                {
+                    continue;
+                }
+                let replaced = found.iter().any(|&(c, m)| {
+                    same_params(&self.code(c).methods[m].function, &method.function)
+                });
+                if !replaced {
+                    found.push((other, number));
+                }
+            }
+        }
+        found
+    }
+
+    /// Calls a method of an object or class of the script. Returns `None` if
+    /// it has none for these arguments.
+    pub(crate) fn call_member(
+        &mut self,
+        receiver: Value,
+        name: &str,
+        start: usize,
+    ) -> Result<Option<Value>> {
+        let Some((index, is_class)) = self.own_class(receiver) else {
+            return Ok(None);
+        };
+        if is_class {
+            self.initialize(index)?;
+        }
+        let candidates = self.methods(index, name, is_class);
+        if let Some(value) = self.call_candidates(receiver, &candidates, name, start)? {
+            return Ok(Some(value));
+        }
+        let args = self.args(start);
+        if let [list] = args[..]
+            && list.is(&self.state.heap, Class::List)
+            && !candidates.is_empty()
+        {
+            // The items of a single list can be the arguments.
+            let items = items_of(self, list)?;
+            let found = self.with_args(&items, |this, start| {
+                this.call_candidates(receiver, &candidates, name, start)
+            })?;
+            if found.is_some() {
+                return Ok(found);
+            }
+        }
+        if is_class && let Some(value) = self.call_on_enum(index, name, start)? {
+            return Ok(Some(value));
+        }
+        if has_method(&self.state.heap, receiver, name, &args) {
+            return self.call_library(receiver, name, start).map(Some);
+        }
+        if self.has_member_property(index, name, is_class) {
+            let value = self.read_property(receiver, name)?;
+            if value.as_closure(&self.state.heap).is_some() {
+                self.kept.push(value);
+                // If the closure does not take the arguments, the method is missing.
+                return match self.call_closure(value, start, "doCall") {
+                    Err(fault) if is_unplaced_missing_method(&fault) => Ok(None),
+                    result => result.map(Some),
+                };
+            }
+        }
+        match self.outer(receiver, index) {
+            Some(outer) => self.with_args(&args, |this, start| {
+                this.try_call(outer, name, start, false)
+            }),
+            None => Ok(None),
+        }
+    }
+
+    /// Calls the best of these methods and those of Groovy for the arguments,
+    /// or returns `None` if none of them fits.
+    fn call_candidates(
+        &mut self,
+        receiver: Value,
+        candidates: &[MethodRef],
+        name: &str,
+        start: usize,
+    ) -> Result<Option<Value>> {
+        if candidates.is_empty() {
+            return Ok(None);
+        }
+        let program = self.program;
+        let functions = candidates
+            .iter()
+            .map(|&(c, m)| &program.classes[c].methods[m].function);
+        let heap = &self.state.heap;
+        let args = &self.stack[start..];
+        let library = receiver
+            .class(heap)
+            .and_then(|class| library_overloads(class, heap, name, args));
+        let library = match library {
+            Some(library) => library,
+            None if has_method(heap, receiver, name, args) => {
+                return self.refuse("a method that Groovy also has with other parameter types");
+            }
+            None => Vec::new(),
+        };
+        let Some((number, used)) = self.choose_variant(functions, start, &library)? else {
+            return Ok(None);
+        };
+        let Some(&(class, method)) = candidates.get(number) else {
+            return self.call_library(receiver, name, start).map(Some);
+        };
+        self.run_method(receiver, class, method, &used, start)
+            .map(Some)
+    }
+
+    /// Calls a method that Groovy has for every object or class.
+    fn call_library(&mut self, receiver: Value, name: &str, start: usize) -> Result<Value> {
+        if let Some(value) = self.print_call(name, start)? {
+            return Ok(value);
+        }
+        let args = self.args(start);
+        call_method(self, receiver, name, &args)
+    }
+
+    fn run_method(
+        &mut self,
+        receiver: Value,
+        class: usize,
+        number: usize,
+        used: &[usize],
+        start: usize,
+    ) -> Result<Value> {
+        let method = &self.code(class).methods[number];
+        let this = match method.is_static {
+            true => Value::Class(self.code(class).class),
+            false => receiver,
+        };
+        match method.action {
+            Action::Run => self.run(&method.function, used, start, Value::Null, this),
+            Action::Abstract => unreachable!("abstract methods are not called"),
+            Action::Get(slot) if method.is_static => self.static_value(class, slot),
+            Action::Get(slot) => Ok(self.field(this, slot)),
+            Action::Set(slot) => {
+                let value = self.stack.get(start).copied().unwrap_or(Value::Null);
+                let value = cast_argument(self, value, method.function.params[0].class)?;
+                match method.is_static {
+                    true => self.set_static(class, slot, value)?,
+                    false => self.set_field(this, slot, value),
+                }
+                Ok(Value::Null)
+            }
+        }
+    }
+
+    /// `values()` and `valueOf(name)` of an enum.
+    fn call_on_enum(&mut self, index: usize, name: &str, start: usize) -> Result<Option<Value>> {
+        let code = self.code(index);
+        if !is_enum(code.class) {
+            return Ok(None);
+        }
+        Ok(Some(match (name, &self.stack[start..]) {
+            ("values", []) => {
+                let items = (0..code.constants).map(|slot| self.static_value(index, slot));
+                let items = items.collect::<Result<Vec<_>>>()?;
+                let array = Array {
+                    class: code.array,
+                    items,
+                };
+                self.state.heap.allocate(Object::Array(array))
+            }
+            ("valueOf", &[text]) if text.is_text(&self.state.heap) => {
+                let text = to_text(self, text)?.to_output();
+                let mut constants = 0..code.constants;
+                match constants.find(|&slot| code.statics[slot].name == text) {
+                    Some(slot) => self.static_value(index, slot)?,
+                    None => {
+                        let class = code.class.name();
+                        let message = format!("No enum constant {class}.{text}");
+                        return Err(Fault::illegal_argument(message));
+                    }
+                }
+            }
+            _ => return Ok(None),
+        }))
+    }
+
+    /// `super.name(args)`
+    pub(crate) fn call_super(&mut self, name: &str, start: usize) -> Result<Value> {
+        let receiver = self.this;
+        let above = self
+            .class
+            .and_then(|index| self.code(index).class.superclass());
+        if let Some(above) = above.and_then(Class::index) {
+            let only_static = matches!(receiver, Value::Class(_));
+            let candidates = self.methods(above, name, only_static);
+            if let Some(value) = self.call_candidates(receiver, &candidates, name, start)? {
+                return Ok(value);
+            }
+        }
+        self.call_library(receiver, name, start)
+    }
+
+    /// The object or class that one of an inner class falls back on.
+    fn outer(&self, receiver: Value, index: usize) -> Option<Value> {
+        let code = self.code(index);
+        if !matches!(receiver, Value::Class(_))
+            && let Some(slot) = code.fields.iter().position(|f| f.name == OUTER_FIELD)
+        {
+            return Some(self.field(receiver, slot));
+        }
+        code.outer.map(|outer| Value::Class(self.code(outer).class))
+    }
+
+    /// The closest object around `this`, itself included, of a class.
+    pub(crate) fn outer_object(&self, class: Class) -> Result<Value> {
+        let mut object = self.this;
+        loop {
+            let heap = &self.state.heap;
+            if object.class(heap).is_some_and(|own| own.extends(class)) {
+                return Ok(object);
+            }
+            match self.own_class(object) {
+                Some((index, false)) if let Some(outer) = self.outer(object, index) => {
+                    object = outer;
+                }
+                _ => return self.refuse("this object around another one"),
+            }
+        }
+    }
+
+    /// The fault for a method that an object or class of the script lacks.
+    pub(crate) fn missing_member(
+        &mut self,
+        receiver: Value,
+        name: &str,
+        start: usize,
+    ) -> Box<Fault> {
+        let Some((index, is_class)) = self.own_class(receiver) else {
+            return Fault::unsupported("calling methods of this value");
+        };
+        let program = self.program;
+        let class = program.classes[index].class;
+        let mut own = Vec::new();
+        let classes = superclasses(class)
+            .into_iter()
+            .filter(|class| !class.is_interface());
+        for other in classes.filter_map(Class::index) {
+            for method in &program.classes[other].methods {
+                if method.visibility != Visibility::Private || other == index {
+                    own.extend(signatures(&method.function));
+                }
+            }
+        }
+        own.sort_by_key(|method| method.name);
+        let args = self.args(start);
+        missing_in_class(self, class, is_class, &own, name, &args)
+    }
+
+    /// The field with this name that the code that runs can see: the number
+    /// of the class whose statics hold it, its slot, and whether it is static.
+    fn visible_field(
+        &self,
+        index: usize,
+        name: &str,
+        only_static: bool,
+    ) -> Option<(usize, usize, bool)> {
+        let sender = self.class;
+        let visible = |field: &hir::Field| {
+            field.name == name
+                && (field.visibility != Visibility::Private
+                    || field.owner == Some(index)
+                    || (sender.is_some() && field.owner == sender))
+        };
+        let code = self.code(index);
+        if !only_static {
+            // The code of a superclass sees its own field first.
+            let fields = &code.fields;
+            let own = sender.and_then(|sender| {
+                let own = |f: &hir::Field| f.name == name && f.owner == Some(sender);
+                fields.iter().position(own)
+            });
+            if let Some(slot) = own.or_else(|| fields.iter().rposition(visible)) {
+                return Some((index, slot, false));
+            }
+        }
+        for class in superclasses(code.class)
+            .iter()
+            .filter_map(|class| class.index())
+        {
+            if let Some(slot) = self.code(class).statics.iter().position(visible) {
+                return Some((class, slot, true));
+            }
+        }
+        None
+    }
+
+    /// The getter of a property.
+    fn getter(&self, index: usize, name: &str, only_static: bool) -> Option<MethodRef> {
+        let name = capitalized(name);
+        let no_params = |&(c, m): &MethodRef| {
+            let function = &self.code(c).methods[m].function;
+            function.overloads.iter().any(Vec::is_empty)
+        };
+        let get = self.methods(index, &format!("get{name}"), only_static);
+        get.into_iter().find(no_params).or_else(|| {
+            let is = self.methods(index, &format!("is{name}"), only_static);
+            is.into_iter().filter(no_params).find(|&(c, m)| {
+                let returns = self.code(c).methods[m].function.returns;
+                returns == hir::Returns::Value(Class::PrimitiveBoolean)
+            })
+        })
+    }
+
+    fn has_member_property(&self, index: usize, name: &str, only_static: bool) -> bool {
+        self.getter(index, name, only_static).is_some()
+            || self.visible_field(index, name, only_static).is_some()
+    }
+
+    /// Reads a property of an object or class of the script. Returns `None`
+    /// for other values.
+    pub(crate) fn read_member(&mut self, receiver: Value, name: &str) -> Result<Option<Value>> {
+        let Some((index, is_class)) = self.own_class(receiver) else {
+            return Ok(None);
+        };
+        if is_class {
+            self.initialize(index)?;
+        }
+        if let Some((class, method)) = self.getter(index, name, is_class) {
+            let top = self.stack.len();
+            return self.run_method(receiver, class, method, &[], top).map(Some);
+        }
+        if let Some((class, slot, is_static)) = self.visible_field(index, name, is_class) {
+            return Ok(Some(match is_static {
+                true => self.static_value(class, slot)?,
+                false => self.field(receiver, slot),
+            }));
+        }
+        let code = self.code(index);
+        match name {
+            "MIN_VALUE" | "MAX_VALUE" if is_class && is_enum(code.class) && code.constants > 0 => {
+                let slot = if name == "MIN_VALUE" {
+                    0
+                } else {
+                    code.constants - 1
+                };
+                return self.static_value(index, slot).map(Some);
+            }
+            "name" | "simpleName" | "class" if is_class => {
+                return get_property(self, receiver, name).map(Some);
+            }
+            "class" => return Ok(Some(Value::Class(code.class))),
+            _ if !is_class
+                && rustgroovy_runtime::has_property(code.class.library_class(), name) =>
+            {
+                let getter = format!("get{}", capitalized(name));
+                return call_method(self, receiver, &getter, &[]).map(Some);
+            }
+            _ => {}
+        }
+        if let Some(outer) = self.outer(receiver, index) {
+            match self.read_property(outer, name) {
+                Err(fault) if is_missing_property(&fault) => {}
+                result => return result.map(Some),
+            }
+        }
+        Err(self.missing_property(index, name))
+    }
+
+    fn missing_property(&self, index: usize, name: &str) -> Box<Fault> {
+        let class = self.code(index).class;
+        let mut own: Vec<String> = Vec::new();
+        for other in superclasses(class).iter().filter_map(|class| class.index()) {
+            let code = self.code(other);
+            let fields = code.fields.iter().chain(&code.statics);
+            let fields = fields.filter(|f| f.owner == Some(other) && f.name != OUTER_FIELD);
+            let getters = code.methods.iter().filter_map(|method| {
+                let function = &method.function;
+                let name = function
+                    .name
+                    .strip_prefix("get")
+                    .or_else(|| function.name.strip_prefix("is"))?;
+                let no_params = function.overloads.iter().any(Vec::is_empty);
+                (no_params && !name.is_empty()).then(|| decapitalized(name))
+            });
+            for name in fields.map(|f| f.name.clone()).chain(getters) {
+                if !own.contains(&name) {
+                    own.push(name);
+                }
+            }
+        }
+        let own: Vec<&str> = own.iter().map(String::as_str).collect();
+        missing_in_object(class, &own, name)
+    }
+
+    /// Writes a property of an object or class of the script. Returns `false`
+    /// for other values.
+    pub(crate) fn write_member(
+        &mut self,
+        receiver: Value,
+        name: &str,
+        value: Value,
+    ) -> Result<bool> {
+        let Some((index, is_class)) = self.own_class(receiver) else {
+            return Ok(false);
+        };
+        if is_class {
+            self.initialize(index)?;
+        }
+        let setters = self.methods(index, &format!("set{}", capitalized(name)), is_class);
+        let top = self.stack.len();
+        self.stack.push(value);
+        let set = self.call_candidates(receiver, &setters, name, top)?;
+        self.stack.truncate(top);
+        if set.is_some() {
+            return Ok(true);
+        }
+        let field = self.visible_field(index, name, is_class);
+        if let Some((class, slot, is_static)) = field {
+            let declared = match is_static {
+                true => &self.code(class).statics[slot],
+                false => &self.code(index).fields[slot],
+            };
+            if !declared.is_final {
+                let value = cast(self, value, declared.class)?;
+                match is_static {
+                    true => self.set_static(class, slot, value)?,
+                    false => self.set_field(receiver, slot, value),
+                }
+                return Ok(true);
+            }
+        }
+        if field.is_some() || self.getter(index, name, is_class).is_some() {
+            let class = self.code(index).class.name();
+            return Err(Fault::exception(
+                "groovy.lang.ReadOnlyPropertyException",
+                format!("Cannot set read-only property: {name} for class: {class}"),
+            ));
+        }
+        if let Some(outer) = self.outer(receiver, index) {
+            match self.write_property(outer, name, value) {
+                Err(fault) if is_missing_property(&fault) => {}
+                result => return result.map(|()| true),
+            }
+        }
+        Err(self.missing_property(index, name))
+    }
+
+    /// `object.@name`
+    pub(crate) fn attribute(&mut self, object: Value, name: &str) -> Result<Value> {
+        let Some((index, is_class)) = self.own_class(object) else {
+            return self.refuse("`.@` on this value");
+        };
+        match self.visible_field(index, name, is_class) {
+            Some((class, slot, true)) => self.static_value(class, slot),
+            Some((_, slot, false)) => Ok(self.field(object, slot)),
+            None => Err(self.missing_property(index, name)),
+        }
+    }
+
+    /// `object.@name = value`
+    pub(crate) fn set_attribute(&mut self, object: Value, name: &str, value: Value) -> Result<()> {
+        let Some((index, is_class)) = self.own_class(object) else {
+            return self.refuse("`.@` on this value");
+        };
+        let Some((class, slot, is_static)) = self.visible_field(index, name, is_class) else {
+            return Err(self.missing_property(index, name));
+        };
+        let declared = match is_static {
+            true => &self.code(class).statics[slot],
+            false => &self.code(index).fields[slot],
+        };
+        let value = cast(self, value, declared.class)?;
+        match is_static {
+            true => self.set_static(class, slot, value)?,
+            false => self.set_field(object, slot, value),
+        }
+        Ok(())
+    }
+
+    /// `super.name`
+    pub(crate) fn super_property(&mut self, name: &str) -> Result<Value> {
+        let receiver = self.this;
+        let above = self
+            .class
+            .and_then(|index| self.code(index).class.superclass()?.index());
+        if let Some(above) = above {
+            let only_static = matches!(receiver, Value::Class(_));
+            if let Some((class, method)) = self.getter(above, name, only_static) {
+                let top = self.stack.len();
+                return self.run_method(receiver, class, method, &[], top);
+            }
+        }
+        self.read_property(receiver, name)
+    }
+}
+
+fn is_unplaced_missing_method(fault: &Fault) -> bool {
+    matches!(
+        fault,
+        Fault::Exception {
+            class: "groovy.lang.MissingMethodException",
+            ..
+        }
+    )
+}
+
+fn is_enum(class: Class) -> bool {
+    class.definition().map(|definition| definition.kind) == Some(ClassKind::Enum)
+}
+
+/// A class and all classes and interfaces above it, closest first.
+fn superclasses(class: Class) -> Vec<Class> {
+    fn add(class: Class, out: &mut Vec<Class>) {
+        if out.contains(&class) {
+            return;
+        }
+        out.push(class);
+        if let Some(above) = class.superclass() {
+            add(above, out);
+        }
+        for interface in class.interfaces() {
+            add(*interface, out);
+        }
+    }
+    let mut out = Vec::new();
+    add(class, &mut out);
+    out
+}
+
+fn same_params(a: &hir::Function, b: &hir::Function) -> bool {
+    let classes = |f: &hir::Function| f.params.iter().map(|p| p.class).collect::<Vec<_>>();
+    classes(a) == classes(b)
+}
+
+/// The property that a getter reads, by the rules of `java.beans.Introspector`.
+fn decapitalized(name: &str) -> String {
+    let mut letters = name.chars();
+    match (letters.next(), letters.next()) {
+        (Some(first), Some(second)) if first.is_uppercase() && second.is_uppercase() => {
+            name.to_owned()
+        }
+        (Some(first), _) => first.to_lowercase().chain(name.chars().skip(1)).collect(),
+        (None, _) => String::new(),
+    }
+}

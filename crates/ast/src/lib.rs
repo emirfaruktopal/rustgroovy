@@ -13,8 +13,119 @@ pub struct Script {
     pub statements: Vec<Stmt>,
     /// Methods declared at the top level.
     pub functions: Vec<Function>,
+    /// Classes declared at the top level.
+    pub classes: Vec<Class>,
     /// The names that closures in the statements use.
     pub captured: BTreeSet<String>,
+}
+
+/// A class, interface or enum, or the body of an anonymous class.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Class {
+    /// What was declared.
+    pub kind: ClassKind,
+    /// The modifiers in front of it.
+    pub modifiers: Modifiers,
+    /// The name. An anonymous class has its number in the class around it.
+    pub name: String,
+    /// Where the name is.
+    pub name_span: Span,
+    /// The type parameters, such as `T extends Number`.
+    pub type_params: Vec<TypeParam>,
+    /// What follows `extends` in a class.
+    pub superclass: Option<TypeRef>,
+    /// What follows `implements`, or `extends` in an interface.
+    pub interfaces: Vec<TypeRef>,
+    /// The constants of an enum.
+    pub constants: Vec<EnumConstant>,
+    /// Everything else in the body, in the order of the source.
+    pub members: Vec<Member>,
+    /// The names that the code in the body uses.
+    pub names: BTreeSet<String>,
+}
+
+/// The words that declare a class.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClassKind {
+    /// `class`
+    Class,
+    /// `interface`
+    Interface,
+    /// `enum`
+    Enum,
+}
+
+/// The modifiers of a class or of a member.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[allow(missing_docs, reason = "the names say it all")]
+pub struct Modifiers {
+    pub visibility: Option<Visibility>,
+    pub is_static: bool,
+    pub is_final: bool,
+    pub is_abstract: bool,
+    pub is_default: bool,
+    /// Whether `@Override` is there.
+    pub overrides: bool,
+}
+
+/// Who can use a member.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(missing_docs, reason = "the names say it all")]
+pub enum Visibility {
+    Public,
+    Protected,
+    Private,
+}
+
+/// A type parameter.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TypeParam {
+    /// Its name.
+    pub name: String,
+    /// The first type that it has to extend.
+    pub bound: Option<TypeRef>,
+}
+
+/// A constant of an enum.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EnumConstant {
+    /// Its name.
+    pub name: String,
+    /// Where the name is.
+    pub span: Span,
+    /// The arguments for the constructor.
+    pub args: Vec<Expr>,
+    /// The body, which makes a class of its own.
+    pub body: Option<Box<Class>>,
+}
+
+/// A part of the body of a class.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Member {
+    /// A field or property.
+    Field {
+        /// Its modifiers. It is a property without a visibility.
+        modifiers: Modifiers,
+        /// The declared type, or `None` for `def`.
+        ty: Option<TypeRef>,
+        /// The variable.
+        variable: Variable,
+    },
+    /// A method.
+    Method(Modifiers, Function),
+    /// A constructor. Its name is that of the class.
+    Constructor(Modifiers, Function),
+    /// `{ ... }` or `static { ... }`
+    Initializer {
+        /// Whether it runs once for the class.
+        is_static: bool,
+        /// The statements.
+        body: Vec<Stmt>,
+        /// The names that closures in it use.
+        captured: BTreeSet<String>,
+    },
+    /// A class in the class.
+    Class(Class),
 }
 
 /// A method declared in a script.
@@ -28,8 +139,12 @@ pub struct Function {
     pub params: Vec<Param>,
     /// The declared type, or `None` for `def`.
     pub return_type: Option<TypeRef>,
-    /// The statements of the body.
-    pub body: Vec<Stmt>,
+    /// The type parameters.
+    pub type_params: Vec<TypeParam>,
+    /// What follows `throws`.
+    pub throws: Vec<TypeRef>,
+    /// The statements of the body, or `None` for an abstract method.
+    pub body: Option<Vec<Stmt>>,
     /// The names that closures in the method use.
     pub captured: BTreeSet<String>,
 }
@@ -173,8 +288,34 @@ pub enum StmtKind {
         /// The message, if there is one.
         message: Option<Expr>,
     },
+    /// `try (resources) { ... } catch (Type name) { ... } finally { ... }`
+    Try {
+        /// The declarations in parentheses.
+        resources: Vec<Stmt>,
+        /// The statements that can fail.
+        body: Vec<Stmt>,
+        /// The handlers in order.
+        catches: Vec<Catch>,
+        /// Runs at the end in any case.
+        finally: Option<Vec<Stmt>>,
+    },
+    /// `throw value`
+    Throw(Expr),
     /// `;`
     Empty,
+}
+
+/// A `catch` block.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Catch {
+    /// The exceptions that it handles. No type means `Exception`.
+    pub types: Vec<TypeRef>,
+    /// The variable with the exception.
+    pub name: String,
+    /// Where the variable is.
+    pub span: Span,
+    /// The statements.
+    pub body: Vec<Stmt>,
 }
 
 /// A variable declaration.
@@ -279,6 +420,35 @@ pub enum ExprKind {
     Closure(Closure),
     /// `this`
     This,
+    /// `super`, which is only allowed in front of a member.
+    Super,
+    /// `Outer.this`
+    OuterThis(TypeRef),
+    /// `object.@name`
+    Attribute {
+        /// The object.
+        object: Box<Expr>,
+        /// The field's name.
+        name: String,
+        /// Which operator was used.
+        access: Access,
+    },
+    /// `new Type(args)`, or `new Type(args) { ... }`
+    New {
+        /// The class.
+        ty: TypeRef,
+        /// The arguments. Named arguments are a map in front of the others.
+        args: Vec<Expr>,
+        /// The body of an anonymous class.
+        body: Option<Box<Class>>,
+    },
+    /// `this(args)` and `super(args)` in a constructor
+    CallConstructor {
+        /// Whether it is `super`.
+        is_super: bool,
+        /// The arguments.
+        args: Vec<Expr>,
+    },
     /// An operator before its operand.
     Unary(UnaryOp, Box<Expr>),
     /// An operator between two operands that evaluates both.

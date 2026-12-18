@@ -1,6 +1,6 @@
 use rustgroovy_ast::{
-    Case, Closure, Declaration, Expr, ExprKind, Function, Param, Script, Stmt, StmtKind, TypeRef,
-    Variable,
+    Case, Catch, Closure, Declaration, Expr, ExprKind, Function, Param, Script, Stmt, StmtKind,
+    TypeRef, Variable,
 };
 use rustgroovy_diagnostics::Diagnostic;
 use rustgroovy_lexer::{Keyword, Symbol, TokenKind};
@@ -18,10 +18,16 @@ impl Parser<'_> {
         let mut script = Script {
             statements: Vec::new(),
             functions: Vec::new(),
+            classes: Vec::new(),
             captured: Default::default(),
         };
         while self.token().kind != TokenKind::End {
             if self.eat(Symbol::Semicolon) {
+                continue;
+            }
+            if self.class_starts() {
+                script.classes.push(self.class()?);
+                self.end_statement()?;
                 continue;
             }
             let start = self.span();
@@ -39,7 +45,7 @@ impl Parser<'_> {
         Ok(script)
     }
 
-    fn end_statement(&mut self) -> Result<()> {
+    pub(crate) fn end_statement(&mut self) -> Result<()> {
         let ended = self.eat(Symbol::Semicolon)
             || self.token().newline_before
             || self.is_symbol(Symbol::BraceClose)
@@ -51,7 +57,7 @@ impl Parser<'_> {
         }
     }
 
-    fn block(&mut self) -> Result<Vec<Stmt>> {
+    pub(crate) fn block(&mut self) -> Result<Vec<Stmt>> {
         self.expect(Symbol::BraceOpen)?;
         let statements = self.statements()?;
         self.expect(Symbol::BraceClose)?;
@@ -188,11 +194,73 @@ impl Parser<'_> {
                 };
                 Ok(StmtKind::Assert { condition, message })
             }
-            Keyword::Try => self.unsupported("`try`"),
-            Keyword::Throw => self.unsupported("`throw`"),
+            Keyword::Try => self.try_statement(),
+            Keyword::Throw => {
+                self.advance();
+                Ok(StmtKind::Throw(self.expression()?))
+            }
             Keyword::Synchronized => self.unsupported("`synchronized`"),
             _ => self.expression_statement(),
         }
+    }
+
+    fn try_statement(&mut self) -> Result<StmtKind> {
+        let start = self.span();
+        self.advance();
+        let mut resources = Vec::new();
+        if self.eat(Symbol::ParenOpen) {
+            while !self.eat(Symbol::ParenClose) {
+                let start = self.span();
+                let Some(Declared::Variables(kind)) = self.declaration()? else {
+                    return self.unsupported("resources that are not declared here");
+                };
+                resources.push(Stmt {
+                    kind,
+                    span: self.span_since(start),
+                });
+                if !self.is_symbol(Symbol::ParenClose) && !self.token().newline_before {
+                    self.expect(Symbol::Semicolon)?;
+                }
+            }
+        }
+        let body = self.block()?;
+        let mut catches = Vec::new();
+        while self.eat_keyword(Keyword::Catch) {
+            self.expect(Symbol::ParenOpen)?;
+            self.eat_keyword(Keyword::Final);
+            self.eat_keyword(Keyword::Def);
+            let mut types = Vec::new();
+            if !self.is_symbol_ahead(1, Symbol::ParenClose) {
+                types.push(self.type_ref()?);
+                while self.eat(Symbol::BitOr) {
+                    types.push(self.type_ref()?);
+                }
+            }
+            let (name, span) = self.expect_name()?;
+            self.use_name(&name);
+            self.expect(Symbol::ParenClose)?;
+            let body = self.block()?;
+            catches.push(Catch {
+                types,
+                name,
+                span,
+                body,
+            });
+        }
+        let finally = match self.eat_keyword(Keyword::Finally) {
+            true => Some(self.block()?),
+            false => None,
+        };
+        if catches.is_empty() && finally.is_none() && resources.is_empty() {
+            let message = "`try` needs `catch` or `finally`";
+            return Err(Diagnostic::invalid(message, start));
+        }
+        Ok(StmtKind::Try {
+            resources,
+            body,
+            catches,
+            finally,
+        })
     }
 
     fn expression_statement(&mut self) -> Result<StmtKind> {
@@ -581,9 +649,10 @@ impl Parser<'_> {
                 .map(|kind| Some(Declared::Variables(kind)));
         }
         let modified = self.at > start;
-        if modified && self.is_symbol(Symbol::Less) {
-            return self.unsupported("generic types");
-        }
+        let type_params = match modified {
+            true => self.type_params()?,
+            false => Vec::new(),
+        };
         let ty = if self.type_starts(modified) {
             Some(self.type_ref()?)
         } else {
@@ -598,9 +667,14 @@ impl Parser<'_> {
         }
         let (name, name_span) = self.expect_name()?;
         if self.is_symbol(Symbol::ParenOpen) && !self.token().newline_before {
-            return self
-                .function(name, name_span, ty)
-                .map(|f| Some(Declared::Function(f)));
+            let function = self.function(name, name_span, ty, type_params)?;
+            if function.body.is_none() {
+                return Err(Diagnostic::invalid("this method has no body", name_span));
+            }
+            return Ok(Some(Declared::Function(function)));
+        }
+        if !type_params.is_empty() {
+            return Err(self.unexpected());
         }
         if has_visibility {
             return self.unsupported("modifiers on variables");
@@ -685,7 +759,10 @@ impl Parser<'_> {
         };
         match keyword {
             Keyword::Class | Keyword::Interface | Keyword::Enum | Keyword::Abstract => {
-                self.unsupported("classes")
+                Err(Diagnostic::invalid(
+                    "classes can only be declared at the top level and in other classes",
+                    self.span(),
+                ))
             }
             Keyword::Import => self.unsupported("imports"),
             Keyword::Package => self.unsupported("packages"),
@@ -703,7 +780,7 @@ impl Parser<'_> {
     }
 
     /// Whether a type in front of a declared name starts here.
-    fn type_starts(&self, modified: bool) -> bool {
+    pub(crate) fn type_starts(&self, modified: bool) -> bool {
         if self.is_keyword(Keyword::Void) {
             return true;
         }
@@ -774,39 +851,7 @@ impl Parser<'_> {
         false
     }
 
-    fn function(
-        &mut self,
-        name: String,
-        name_span: rustgroovy_diagnostics::Span,
-        return_type: Option<TypeRef>,
-    ) -> Result<Function> {
-        self.names.push(Names::default());
-        self.expect(Symbol::ParenOpen)?;
-        let mut params = Vec::new();
-        while !self.eat(Symbol::ParenClose) {
-            if !params.is_empty() {
-                self.expect(Symbol::Comma)?;
-            }
-            params.push(self.param()?);
-        }
-        if self.is_keyword(Keyword::Throws) {
-            return self.unsupported("`throws`");
-        }
-        if !self.is_symbol(Symbol::BraceOpen) {
-            return Err(Diagnostic::invalid("this method has no body", name_span));
-        }
-        let body = self.block()?;
-        Ok(Function {
-            name,
-            name_span,
-            params,
-            return_type,
-            body,
-            captured: self.names.pop().unwrap_or_default().captured,
-        })
-    }
-
-    fn param(&mut self) -> Result<Param> {
+    pub(crate) fn param(&mut self) -> Result<Param> {
         if self.is_symbol(Symbol::At) {
             return self.unsupported("annotations");
         }

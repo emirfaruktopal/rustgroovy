@@ -4,15 +4,17 @@ mod call;
 mod eval;
 mod exec;
 mod names;
+mod object;
 
 use std::io::Write;
 
 use rustgroovy_ast::Literal;
 use rustgroovy_diagnostics::{Diagnostic, Span};
 use rustgroovy_runtime::{BigDecimal, Class, Fault, Heap, Host, Object, Text, Value};
+
 use rustgroovy_sema::hir;
 
-type Result<T> = std::result::Result<T, Box<Diagnostic>>;
+use rustgroovy_runtime::Result;
 
 /// How to run a script.
 #[derive(Debug, Clone)]
@@ -36,6 +38,8 @@ pub struct State {
     globals: Vec<Option<Value>>,
     /// The local variables outside of methods, if later code can use them.
     locals: Vec<Value>,
+    /// The static fields of each class, once it is initialized.
+    statics: Vec<Option<Vec<Value>>>,
 }
 
 /// Runs a script that prints to `out`.
@@ -82,6 +86,8 @@ impl State {
             stack: Vec::new(),
             base: 0,
             closure: Value::Null,
+            this: Value::Script,
+            class: None,
             kept: Vec::new(),
             stack_start: address_of_stack(),
         };
@@ -90,6 +96,7 @@ impl State {
         let (stack, state) = (&mut interpreter.stack, &interpreter.state);
         stack[..old].copy_from_slice(&state.locals);
         let result = interpreter.main(program);
+        let result = result.map_err(|fault| interpreter.diagnostic(*fault));
         if let Some(kept) = program.kept {
             let mut locals = interpreter.stack[..kept].to_vec();
             if result.is_err() {
@@ -102,7 +109,7 @@ impl State {
             }
             interpreter.state.locals = locals;
         }
-        result.map_err(|diagnostic| *diagnostic)
+        result
     }
 }
 
@@ -139,19 +146,23 @@ struct Interpreter<'a> {
     base: usize,
     /// The closure whose code runs, or null in a method.
     closure: Value,
+    /// What `this` is in the code that runs.
+    this: Value,
+    /// The class whose code runs, or `None` for the script.
+    class: Option<usize>,
     /// Values that library methods still need.
     kept: Vec<Value>,
     stack_start: usize,
 }
 
 /// Adds the place to a fault that has none yet.
-fn at(span: Span) -> impl Fn(Box<Fault>) -> Box<Diagnostic> {
+fn at(span: Span) -> impl Fn(Box<Fault>) -> Box<Fault> {
     move |fault| match *fault {
         Fault::Exception { class, message } => {
-            Box::new(Diagnostic::exception(class, message, span))
+            Box::new(Diagnostic::exception(class, message, span)).into()
         }
-        Fault::Unsupported(feature) => Box::new(Diagnostic::unsupported(feature, span)),
-        Fault::Located(diagnostic) => diagnostic,
+        Fault::Unsupported(feature) => Box::new(Diagnostic::unsupported(feature, span)).into(),
+        Fault::Located(_) | Fault::Thrown(..) => fault,
     }
 }
 
@@ -169,6 +180,31 @@ impl Interpreter<'_> {
         Ok(Some(text))
     }
 
+    /// What the script reports for a fault that ends it.
+    fn diagnostic(&mut self, fault: Fault) -> Diagnostic {
+        let (value, span) = match fault {
+            Fault::Located(diagnostic) => return *diagnostic,
+            Fault::Thrown(value, span) => (value, span),
+            Fault::Exception { class, message } => {
+                return Diagnostic::exception(class, message, Span::new(0, 0));
+            }
+            Fault::Unsupported(feature) => {
+                return Diagnostic::unsupported(feature, Span::new(0, 0));
+            }
+        };
+        self.stack.push(value);
+        let class = rustgroovy_runtime::class_name(self, value);
+        let message = match self.invoke(value, "getMessage", &[]) {
+            Ok(Value::Null) => None,
+            Ok(message) => match rustgroovy_runtime::to_text(self, message) {
+                Ok(text) => Some(text.to_output()),
+                Err(fault) => return self.diagnostic(*fault),
+            },
+            Err(fault) => return self.diagnostic(*fault),
+        };
+        Diagnostic::exception(class, message, span)
+    }
+
     /// Makes room for the local variables of a method.
     fn enter(&mut self, slots: usize) {
         self.base = self.stack.len();
@@ -181,7 +217,8 @@ impl Interpreter<'_> {
         if self.state.heap.should_collect() {
             let globals = self.state.globals.iter().flatten();
             let roots = self.stack.iter().chain(&self.state.constants);
-            let roots = roots.chain(globals).chain(&self.kept);
+            let statics = self.state.statics.iter().flatten().flatten();
+            let roots = roots.chain(globals).chain(&self.kept).chain(statics);
             self.state.heap.collect(roots.copied());
         }
     }
@@ -209,6 +246,10 @@ impl Host for Interpreter<'_> {
         args: &[Value],
     ) -> rustgroovy_runtime::Result<Value> {
         self.with_args(args, |this, start| this.call_value(receiver, name, start))
+    }
+
+    fn construct(&mut self, class: Class, args: &[Value]) -> Result<Value> {
+        self.with_args(args, |this, start| this.construct(class, start, None, None))
     }
 
     fn property(&mut self, receiver: Value, name: &str) -> rustgroovy_runtime::Result<Value> {
@@ -249,10 +290,7 @@ impl Host for Interpreter<'_> {
     }
 
     fn closure_class(&self, index: usize) -> String {
-        format!(
-            "{}{}",
-            self.options.class, self.program.closures[index].class
-        )
+        self.program.closures[index].class.clone()
     }
 }
 

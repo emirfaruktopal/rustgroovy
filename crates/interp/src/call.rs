@@ -46,6 +46,9 @@ impl<'a> Interpreter<'a> {
         start: usize,
     ) -> Result<Value> {
         let closure = self.closure;
+        if closure == Value::Null && self.class.is_some() {
+            return self.call_value(self.this, name, start);
+        }
         let named;
         let functions = if self.program.kept.is_some() {
             named = self.functions_named(name);
@@ -81,7 +84,9 @@ impl<'a> Interpreter<'a> {
                 let feature = format!("overloading the built-in method {name}()");
                 return Err(Fault::unsupported(feature));
             }
-            return self.run(function, used, start, Value::Null).map(Some);
+            return self
+                .run(function, used, start, Value::Null, Value::Script)
+                .map(Some);
         }
         if let Some(result) = self.print_call(name, start)? {
             return Ok(Some(result));
@@ -97,7 +102,7 @@ impl<'a> Interpreter<'a> {
     }
 
     /// `print` and `println`, which every value has.
-    fn print_call(&mut self, name: &str, start: usize) -> Result<Option<Value>> {
+    pub(crate) fn print_call(&mut self, name: &str, start: usize) -> Result<Option<Value>> {
         let mut text = match (name, &self.stack[start..]) {
             ("print" | "println", &[value]) => to_text(self, value)?.to_output(),
             ("println", []) => String::new(),
@@ -182,50 +187,45 @@ impl<'a> Interpreter<'a> {
         Err(Fault::unsupported(feature))
     }
 
-    /// Runs the code of a method or closure.
-    fn run(
+    /// Runs the code of a method or closure. `this` is ignored for a closure.
+    pub(crate) fn run(
         &mut self,
         function: &'a hir::Function,
         used: &[usize],
         start: usize,
         closure: Value,
+        this: Value,
     ) -> Result<Value> {
-        self.check_stack()?;
         let args = self.stack.len() - start;
-        let caller = (self.base, self.closure);
-        // The variables that hold the closure can change while it runs.
-        self.stack.push(closure);
-        self.safepoint();
-        self.enter(function.body.slots);
-        self.closure = closure;
-        if let Some(code) = closure.as_closure(&self.state.heap)
-            && let ClosureKind::Code { captured, .. } = &code.kind
-        {
-            self.stack[self.base..][..captured.len()].copy_from_slice(captured);
-        }
-        for (index, param) in function.params.iter().enumerate() {
-            let value = match used.iter().position(|&used| used == index) {
-                Some(arg) if arg < args => {
-                    let value = self.stack[start + arg];
-                    cast_argument(self, value, param.class)?
-                }
-                // A missing argument is null.
-                Some(_) => cast_argument(self, Value::Null, param.class)?,
-                None => Value::Null,
-            };
-            self.declare(param.slot, param.shared, value);
-        }
-        for (index, param) in function.params.iter().enumerate() {
-            if !used.contains(&index)
-                && let Some(default) = &param.default
-            {
-                let value = self.eval(default)?;
-                let value = cast(self, value, param.class).map_err(at(default.span))?;
-                self.store(param.slot, param.shared, value);
+        let slots = function.body.slots;
+        let returned = self.in_frame(slots, closure, this, function.class, |this| {
+            for (index, param) in function.params.iter().enumerate() {
+                let value = match used.iter().position(|&used| used == index) {
+                    Some(arg) if arg < args => {
+                        let value = this.stack[start + arg];
+                        cast_argument(this, value, param.class)?
+                    }
+                    // A missing argument is null.
+                    Some(_) => cast_argument(this, Value::Null, param.class)?,
+                    None => Value::Null,
+                };
+                this.declare(param.slot, param.shared, value);
             }
+            for (index, param) in function.params.iter().enumerate() {
+                if !used.contains(&index)
+                    && let Some(default) = &param.default
+                {
+                    let value = this.eval(default)?;
+                    let value = cast(this, value, param.class).map_err(at(default.span))?;
+                    this.store(param.slot, param.shared, value);
+                }
+            }
+            this.body(&function.body.statements)
+        })?;
+        if let Some((value, _)) = returned {
+            // Converting it can run code of the script.
+            self.stack.push(value);
         }
-        let returned = self.body(&function.body.statements)?;
-        (self.base, self.closure) = caller;
         Ok(match (function.returns, returned) {
             (hir::Returns::Void, _) => Value::Null,
             (hir::Returns::Value(Class::Object), Some((value, _))) => value,
@@ -234,6 +234,48 @@ impl<'a> Interpreter<'a> {
             }
             (hir::Returns::Value(class), None) => default_value(class),
         })
+    }
+
+    /// Runs code with its own local variables and goes back to the code that
+    /// runs now, also if it fails.
+    pub(crate) fn in_frame<T>(
+        &mut self,
+        slots: usize,
+        closure: Value,
+        this: Value,
+        class: Option<usize>,
+        code: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<T> {
+        self.check_stack()?;
+        let caller = (self.base, self.closure, self.this, self.class);
+        let top = self.stack.len();
+        let this = match closure.as_closure(&self.state.heap) {
+            Some(closure) => closure.this,
+            None => this,
+        };
+        // The variables that hold the closure can change while it runs.
+        self.stack.extend([closure, this]);
+        self.safepoint();
+        self.enter(slots);
+        (self.closure, self.this, self.class) = (closure, this, class);
+        let heap = &self.state.heap;
+        let captured = match closure.as_closure(heap) {
+            Some(code) => match &code.kind {
+                ClosureKind::Code { captured, .. } => Some(captured.clone()),
+                _ => None,
+            },
+            None => this
+                .as_instance(heap)
+                .filter(|object| object.class.index() == class)
+                .map(|object| object.captured.clone()),
+        };
+        if let Some(captured) = captured {
+            self.stack[self.base..][..captured.len()].copy_from_slice(&captured);
+        }
+        let result = code(self);
+        (self.base, self.closure, self.this, self.class) = caller;
+        self.stack.truncate(top);
+        result
     }
 
     /// Calls a closure. `name` is what the script calls, for the message.
@@ -345,10 +387,10 @@ impl<'a> Interpreter<'a> {
                 }
                 _ => used,
             };
-            return self.run(function, used, start, closure);
+            return self.run(function, used, start, closure, Value::Null);
         }
         if let Some(used) = self.choose_params(function, start)? {
-            return self.run(function, used, start, closure);
+            return self.run(function, used, start, closure, Value::Null);
         }
         if let [list] = self.stack[start..]
             && list.is(&self.state.heap, Class::List)
@@ -364,7 +406,7 @@ impl<'a> Interpreter<'a> {
                 }) {
                     return Err(Fault::illegal_argument("argument type mismatch"));
                 }
-                return self.run(function, used, start, closure);
+                return self.run(function, used, start, closure, Value::Null);
             }
             self.stack.truncate(start);
         }
@@ -404,6 +446,12 @@ impl<'a> Interpreter<'a> {
         name: &str,
         start: usize,
     ) -> Result<Value> {
+        if self.own_class(receiver).is_some() {
+            return match self.call_member(receiver, name, start)? {
+                Some(value) => Ok(value),
+                None => Err(self.missing_member(receiver, name, start)),
+            };
+        }
         match self.state.heap.object(receiver) {
             _ if receiver == Value::Script => {
                 if let ("is", &[other]) = (name, &self.stack[start..]) {
@@ -484,7 +532,7 @@ impl<'a> Interpreter<'a> {
 
     /// Calls a method of an owner or delegate if it has one. Closures in a map
     /// count unless it is the only place to look.
-    fn try_call(
+    pub(crate) fn try_call(
         &mut self,
         target: Value,
         name: &str,
@@ -505,6 +553,9 @@ impl<'a> Interpreter<'a> {
         }
         if target.as_closure(&self.state.heap).is_some() {
             return self.call_in_closure(target, name, start);
+        }
+        if self.own_class(target).is_some() {
+            return self.call_member(target, name, start);
         }
         if let Some(value) = self.print_call(name, start)? {
             return Ok(Some(value));
@@ -541,6 +592,9 @@ impl<'a> Interpreter<'a> {
             if target.as_closure(&self.state.heap).is_some() {
                 return self.missing_name(target, name, start);
             }
+            if self.own_class(target).is_some() {
+                return self.missing_member(target, name, start);
+            }
             return missing_method(self, target, name, &args);
         }
         let own: Vec<_> = self.program.functions.iter().flat_map(signatures).collect();
@@ -560,7 +614,7 @@ fn param_classes((function, used): &Target<'_>) -> Vec<Class> {
 }
 
 /// The signatures of a method and of the variants with fewer parameters.
-fn signatures(function: &hir::Function) -> impl Iterator<Item = Signature<'_>> {
+pub(crate) fn signatures(function: &hir::Function) -> impl Iterator<Item = Signature<'_>> {
     function.overloads.iter().map(|used| Signature {
         name: &function.name,
         params: used

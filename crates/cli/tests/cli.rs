@@ -27,7 +27,7 @@ fn unsupported_scripts_exit_with_3_and_print_nothing_to_stdout() {
     let output = rustgroovy(&["-e", "println 1; new Date()"]);
     assert_eq!(output.status.code(), Some(3));
     assert!(output.stdout.is_empty());
-    assert!(stderr(&output).contains("not supported yet: creating objects"));
+    assert!(stderr(&output).contains("not supported yet: the type Date"));
 }
 
 #[test]
@@ -83,7 +83,7 @@ fn check_does_not_run_the_script() {
 
     let output = check("new Date()\n");
     assert_eq!(output.status.code(), Some(3));
-    assert!(stderr(&output).contains("not supported yet: creating objects"));
+    assert!(stderr(&output).contains("not supported yet: the type Date"));
 }
 
 #[test]

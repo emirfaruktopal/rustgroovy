@@ -1,3 +1,7 @@
+use std::sync::LazyLock;
+
+use crate::definition::{self, ClassKind, Definition};
+
 /// The classes that values can have or be converted to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[allow(missing_docs, reason = "named after the Java classes")]
@@ -75,6 +79,8 @@ pub enum Class {
     PrimitiveLong,
     PrimitiveFloat,
     PrimitiveDouble,
+    /// An exception or interface of a library, or a class of a script.
+    Defined(&'static Definition),
 }
 
 impl Class {
@@ -196,6 +202,7 @@ impl Class {
             Self::PrimitiveLong => "long",
             Self::PrimitiveFloat => "float",
             Self::PrimitiveDouble => "double",
+            Self::Defined(definition) => &definition.name,
         }
     }
 
@@ -204,6 +211,7 @@ impl Class {
         match self {
             Self::ObjectArray => "Object[]",
             Self::StringArray => "String[]",
+            Self::Defined(definition) => &definition.simple_name,
             _ => {
                 let name = self.name();
                 name.rfind(['.', '$']).map_or(name, |at| &name[at + 1..])
@@ -213,16 +221,77 @@ impl Class {
 
     /// Finds a class by the name a script can use without an import.
     pub fn find(name: &str) -> Option<Self> {
-        Self::ALL.iter().copied().find(|class| match class {
+        let mut built_in = Self::ALL.iter().copied();
+        let found = built_in.find(|class| match class {
             Self::Pattern | Self::Matcher => class.name() == name,
             Self::Entry => matches!(name, "Map.Entry" | "java.util.Map.Entry"),
             _ => class.name() == name || class.simple_name() == name,
-        })
+        });
+        found.or_else(|| definition::find(name))
     }
 
     /// Finds a class by its name in Java, such as `java.util.Map$Entry`.
     pub fn named(name: &str) -> Option<Self> {
-        Self::ALL.iter().copied().find(|class| class.name() == name)
+        let mut built_in = Self::ALL.iter().copied();
+        let found = built_in.find(|class| class.name() == name);
+        found.or_else(|| definition::named(name))
+    }
+
+    /// The interface `java.util.Iterator`.
+    pub fn iterator() -> Self {
+        static ITERATOR: LazyLock<Class> = LazyLock::new(|| {
+            definition::named("java.util.Iterator").expect("classes.txt has this interface")
+        });
+        *ITERATOR
+    }
+
+    /// The definition of a class that is not built in.
+    pub fn definition(self) -> Option<&'static Definition> {
+        match self {
+            Self::Defined(definition) => Some(definition),
+            _ => None,
+        }
+    }
+
+    /// The number of a class in its script.
+    pub fn index(self) -> Option<usize> {
+        self.definition().and_then(|definition| definition.index)
+    }
+
+    /// Whether values of this class can be thrown.
+    pub fn is_throwable(self) -> bool {
+        match self {
+            Self::Defined(definition) => {
+                definition.name == "java.lang.Throwable"
+                    || definition.superclass.is_some_and(Self::is_throwable)
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether this is an enum of a script, or the class of a constant with a
+    /// body.
+    pub fn is_enum(self) -> bool {
+        match self {
+            Self::Defined(definition) => {
+                definition.kind == ClassKind::Enum
+                    || definition.superclass.is_some_and(Self::is_enum)
+            }
+            _ => false,
+        }
+    }
+
+    /// The closest class above this one, itself included, that is not part of
+    /// a script.
+    pub fn library_class(self) -> Self {
+        match self.definition() {
+            Some(Definition {
+                index: Some(_),
+                superclass,
+                ..
+            }) => superclass.map_or(Self::Object, Self::library_class),
+            _ => self,
+        }
     }
 
     /// Whether this is a primitive type.
@@ -247,6 +316,9 @@ impl Class {
 
     /// Whether this is an interface.
     pub fn is_interface(self) -> bool {
+        if let Self::Defined(definition) = self {
+            return definition.kind == ClassKind::Interface;
+        }
         matches!(
             self,
             Self::CharSequence
@@ -263,7 +335,11 @@ impl Class {
 
     /// Whether values always have a more specific class than this.
     pub fn is_abstract(self) -> bool {
-        self.is_interface() || matches!(self, Self::Object | Self::Number | Self::GString)
+        self.is_interface()
+            || matches!(self, Self::Object | Self::Number | Self::GString)
+            || self
+                .definition()
+                .is_some_and(|d| d.kind == ClassKind::Abstract)
     }
 
     /// Whether this is one of the classes that extend `Number`.
@@ -272,9 +348,10 @@ impl Class {
     }
 
     /// The closest class above this one that is known here.
-    fn superclass(self) -> Option<Self> {
+    pub fn superclass(self) -> Option<Self> {
         Some(match self {
             Self::Object => return None,
+            Self::Defined(definition) => return definition.superclass,
             _ if self.is_primitive() || self.is_interface() => return None,
             Self::Byte
             | Self::Short
@@ -293,8 +370,9 @@ impl Class {
 
     /// The interfaces that the class itself or the interface names, as far as
     /// they are known here.
-    fn interfaces(self) -> &'static [Self] {
+    pub fn interfaces(self) -> &'static [Self] {
         match self {
+            Self::Defined(definition) => &definition.interfaces,
             Self::Boolean
             | Self::Character
             | Self::Byte

@@ -70,13 +70,48 @@ fn read(text: &'static str) -> HashMap<&'static str, Members> {
     classes
 }
 
-const SCRIPT: &str = "groovy.lang.Script";
+/// The members of a class, or those that it inherits from a library.
+fn members(class: Class) -> Option<&'static Members> {
+    let found = MEMBERS.get(class.name());
+    if found.is_some() && class.index().is_none() {
+        return found;
+    }
+    let above = class.definition()?.superclass?;
+    members(above)
+}
+
+/// The members of a class with those of the library interfaces that a script
+/// class implements, or nothing if they are not known.
+fn all_members(class: Class) -> Vec<&'static Members> {
+    fn add(class: Class, found: &mut Vec<&'static Members>) {
+        for interface in class.interfaces() {
+            let members = MEMBERS.get(interface.name());
+            if let Some(members) = members.filter(|_| interface.index().is_none()) {
+                found.push(members);
+            }
+            add(*interface, found);
+        }
+        if let Some(above) = class.superclass() {
+            add(above, found);
+        }
+    }
+    let mut found: Vec<_> = members(class).into_iter().collect();
+    if class.definition().is_some() && !found.is_empty() {
+        add(class, &mut found);
+    }
+    found
+}
+
+fn script_members() -> &'static Members {
+    members(Class::Script).expect("methods.txt has the methods of scripts")
+}
 
 /// Whether Groovy has a property with this name on values of this class.
 pub fn has_property(class: Class, name: &str) -> bool {
-    MEMBERS
-        .get(class.name())
-        .is_none_or(|members| members.properties.contains(&name) || has_getter(members, name))
+    let members = all_members(class);
+    let mut members = members.iter();
+    members.len() == 0
+        || members.any(|members| members.properties.contains(&name) || has_getter(members, name))
 }
 
 /// Whether a method that Groovy adds makes a property, such as `getChars()`.
@@ -92,12 +127,12 @@ fn has_getter(members: &Members, name: &str) -> bool {
 
 /// Whether Groovy has a property with this name on every script.
 pub fn script_has_property(name: &str) -> bool {
-    MEMBERS[SCRIPT].properties.contains(&name) || name == "metaClass"
+    script_members().properties.contains(&name) || name == "metaClass"
 }
 
 /// Whether Groovy has a method with this name on every script.
 pub fn script_has_method(name: &str) -> bool {
-    let script = &MEMBERS[SCRIPT];
+    let script = script_members();
     let mut methods = script.all();
     methods.any(|method| method.name == name)
 }
@@ -114,7 +149,7 @@ pub fn missing_method(
     let Some(class) = receiver.class(heap) else {
         // Null has the methods that Groovy adds to everything.
         let classes = classes(heap, args);
-        let mut added = MEMBERS[SCRIPT].added.iter();
+        let mut added = script_members().added.iter();
         if matches!(
             name,
             "getClass" | "is" | "iterator" | "clone" | "getProperty"
@@ -126,14 +161,14 @@ pub fn missing_method(
     };
     // A GString passes calls on to its String.
     let class = if class == Class::GStringImpl {
-        if accepts_call(class.name(), &[], heap, name, args) {
+        if accepts_call(class, heap, name, args) {
             return not_implemented(class, name);
         }
         Class::String
     } else {
         class
     };
-    if !MEMBERS.contains_key(class.name()) || accepts_call(class.name(), &[], heap, name, args) {
+    if members(class).is_none() || accepts_call(class, heap, name, args) {
         return not_implemented(class, name);
     }
     // Groovy also tries the items of a list as the arguments.
@@ -150,7 +185,7 @@ pub fn missing_method(
             "and" | "or" | "xor" | "leftShift" | "rightShift" | "rightShiftUnsigned"
         );
         let bits = bits && items.len() > 1 && receiver.is(host.heap(), Class::Number);
-        if bits || accepts_call(class.name(), &[], host.heap(), name, &items) {
+        if bits || accepts_call(class, host.heap(), name, &items) {
             return Fault::unsupported("a list as the arguments of a method");
         }
     }
@@ -158,7 +193,7 @@ pub fn missing_method(
         Class::String => class.name().to_owned(),
         _ => class_name(host, receiver),
     };
-    no_such_method(host, &shown, class.name(), &[], name, args)
+    no_such_method(host, &shown, (class, &[]), name, args)
 }
 
 fn not_implemented(class: Class, name: &str) -> Box<Fault> {
@@ -174,17 +209,47 @@ pub fn missing_function(
     name: &str,
     args: &[Value],
 ) -> Box<Fault> {
-    if accepts_call(SCRIPT, &[], host.heap(), name, args) {
+    if accepts_call(Class::Script, host.heap(), name, args) {
         return Fault::unsupported(format!("the method {name}() of scripts"));
     }
-    no_such_method(host, script, SCRIPT, own, name, args)
+    let mut own = own.to_vec();
+    own.sort_by_key(|method| method.name);
+    no_such_method(host, script, (Class::Script, &own), name, args)
 }
 
 fn no_such_method(
     host: &mut dyn Host,
     shown_class: &str,
-    class: &'static str,
+    members: (Class, &[Signature<'_>]),
+    name: &str,
+    args: &[Value],
+) -> Box<Fault> {
+    no_signature(host, "method", shown_class, members, name, args)
+}
+
+/// The fault for a method that objects of a script class do not have, or the
+/// class itself if it is called on that. `own` lists the methods of the class
+/// and those that it inherits from other classes of the script.
+pub fn missing_in_class(
+    host: &mut dyn Host,
+    class: Class,
+    is_static: bool,
     own: &[Signature<'_>],
+    name: &str,
+    args: &[Value],
+) -> Box<Fault> {
+    if !is_static && accepts_call(class, host.heap(), name, args) {
+        return not_implemented(class, name);
+    }
+    let kind = if is_static { "static method" } else { "method" };
+    no_signature(host, kind, class.name(), (class, own), name, args)
+}
+
+fn no_signature(
+    host: &mut dyn Host,
+    kind: &str,
+    shown_class: &str,
+    (class, own): (Class, &[Signature<'_>]),
     name: &str,
     args: &[Value],
 ) -> Box<Fault> {
@@ -195,7 +260,7 @@ fn no_such_method(
     // Every closure has a class of its own, which no method expects.
     let classes: Vec<_> = args.iter().map(|arg| class_name(host, *arg)).collect();
     let message = format!(
-        "No signature of method: {name} for class: {shown_class} is applicable for argument \
+        "No signature of {kind}: {name} for class: {shown_class} is applicable for argument \
          types: ({}) values: {}{}",
         type_list(host, args),
         values,
@@ -210,9 +275,40 @@ fn classes(heap: &Heap, args: &[Value]) -> Vec<Option<Class>> {
 
 /// Whether Groovy has a method for a call on a value.
 pub fn has_method(heap: &Heap, receiver: Value, name: &str, args: &[Value]) -> bool {
-    receiver.class(heap).is_some_and(|class| {
-        !MEMBERS.contains_key(class.name()) || accepts_call(class.name(), &[], heap, name, args)
-    })
+    receiver
+        .class(heap)
+        .is_some_and(|class| members(class).is_none() || accepts_call(class, heap, name, args))
+}
+
+/// The name of a property as a part of the names of its methods, such as
+/// `Name` in `getName`. Java keeps `aB` as it is, which gives `getaB`.
+pub fn capitalized(name: &str) -> String {
+    let mut letters = name.chars();
+    match letters.next() {
+        Some(_) if letters.clone().next().is_some_and(char::is_uppercase) => name.to_owned(),
+        Some(first) => first.to_uppercase().chain(letters).collect(),
+        None => String::new(),
+    }
+}
+
+/// The parameter types of the methods of a library class that accept a call,
+/// or `None` if one of them is not known here.
+pub fn library_overloads(
+    class: Class,
+    heap: &Heap,
+    name: &str,
+    args: &[Value],
+) -> Option<Vec<Vec<Class>>> {
+    let args = classes(heap, args);
+    let members = all_members(class);
+    let methods = members.into_iter().flat_map(Members::all);
+    let accepting = methods.filter(|method| method.name == name && accepts(&method.params, &args));
+    accepting
+        .map(|method| {
+            let params = method.params.iter();
+            params.map(|param| class_of(param)).collect()
+        })
+        .collect()
 }
 
 /// The most parameters that a method with this name has, for `value.&name`.
@@ -223,7 +319,7 @@ pub fn method_params(heap: &Heap, receiver: Value, name: &str) -> usize {
         Value::Class(class) => (Some(class), 1),
         _ => (receiver.class(heap), 0),
     };
-    let Some(members) = class.and_then(|class| MEMBERS.get(class.name())) else {
+    let Some(members) = class.and_then(members) else {
         return 0;
     };
     let methods = members.all();
@@ -244,25 +340,19 @@ pub fn missing_call(
     args: &[Value],
 ) -> Box<Fault> {
     let shown = class_name(host, closure);
-    no_such_method(host, &shown, Class::Closure.name(), own, name, args)
+    no_such_method(host, &shown, (Class::Closure, own), name, args)
 }
 
 /// Whether a script's built-in methods accept a call.
 pub fn script_accepts_call(heap: &Heap, name: &str, args: &[Value]) -> bool {
-    accepts_call(SCRIPT, &[], heap, name, args)
+    accepts_call(Class::Script, heap, name, args)
 }
 
 /// Whether Groovy finds a method for a call.
-fn accepts_call(
-    class: &'static str,
-    own: &[Signature<'_>],
-    heap: &Heap,
-    name: &str,
-    args: &[Value],
-) -> bool {
+fn accepts_call(class: Class, heap: &Heap, name: &str, args: &[Value]) -> bool {
     let args = classes(heap, args);
-    let members = &MEMBERS[class];
-    let mut methods = members.all().chain(own);
+    let members = all_members(class);
+    let mut methods = members.into_iter().flat_map(Members::all);
     methods.any(|method| method.name == name && accepts(&method.params, &args))
 }
 
@@ -420,20 +510,26 @@ fn value_list(host: &mut dyn Host, args: &[Value]) -> Result<String> {
 
 /// The exception for a property that a value of this class does not have.
 pub fn missing_property(class: Class, name: &str) -> Box<Fault> {
-    no_such_property(class.name(), class.name(), name)
+    no_such_property(class.name(), class, &[], name)
 }
 
 /// The exception for a variable that does not exist.
 pub fn missing_variable(script: &str, name: &str) -> Box<Fault> {
-    no_such_property(script, SCRIPT, name)
+    no_such_property(script, Class::Script, &[], name)
 }
 
-fn no_such_property(shown_class: &str, class: &str, name: &str) -> Box<Fault> {
+/// The exception for a property that objects of a script class do not have.
+/// `own` lists those that they have.
+pub fn missing_in_object(class: Class, own: &[&str], name: &str) -> Box<Fault> {
+    no_such_property(class.name(), class, own, name)
+}
+
+fn no_such_property(shown_class: &str, class: Class, own: &[&str], name: &str) -> Box<Fault> {
     let mut message = format!("No such property: {name} for class: {shown_class}");
-    if let Some(members) = MEMBERS.get(class) {
-        let mut ranked: Vec<_> = members
-            .properties
+    if let Some(members) = members(class) {
+        let mut ranked: Vec<_> = own
             .iter()
+            .chain(&members.properties)
             .map(|property| (name_distance(name, property), *property))
             .filter(|(score, _)| (1..=MAX_PROPERTY_SCORE).contains(score))
             .collect();
@@ -453,11 +549,18 @@ const MAX_PROPERTY_SCORE: u32 = 30;
 const MAX_SUGGESTIONS: usize = 6;
 const MAX_SCORE: u32 = 50;
 
-fn suggestions(class: &'static str, own: &[Signature<'_>], name: &str, args: &[String]) -> String {
-    let members = &MEMBERS[class];
-    let mut own: Vec<_> = own.iter().collect();
-    own.sort_by_key(|method| method.name);
-    let methods = members.own.iter().chain(own).chain(&members.added);
+fn suggestions(class: Class, own: &[Signature<'_>], name: &str, args: &[String]) -> String {
+    let all = all_members(class);
+    let Some(members) = all.first() else {
+        return String::new();
+    };
+    let interfaces = all[1..].iter().flat_map(|members| &members.added);
+    let methods = members
+        .own
+        .iter()
+        .chain(own)
+        .chain(&members.added)
+        .chain(interfaces);
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     let mut ranked: Vec<_> = methods
         .map(|method| {
@@ -573,6 +676,7 @@ mod tests {
             Fault::Exception { message, .. } => message.clone().expect("a message"),
             Fault::Unsupported(feature) => format!("unsupported: {feature}"),
             Fault::Located(diagnostic) => format!("{diagnostic:?}"),
+            Fault::Thrown(value, _) => format!("thrown: {value:?}"),
         }
     }
 

@@ -19,11 +19,14 @@ fn allocate(host: &mut dyn Host, closure: Closure) -> Value {
 
 /// A closure that does something with the closures it wraps.
 fn derived(host: &mut dyn Host, owner: Value, kind: ClosureKind, max_params: usize) -> Value {
-    let (delegate, strategy) =
-        closure(host, owner).map_or((owner, 0), |inner| (inner.delegate, inner.strategy));
+    let (delegate, strategy, this) = closure(host, owner)
+        .map_or((owner, 0, Value::Script), |inner| {
+            (inner.delegate, inner.strategy, inner.this)
+        });
     let derived = Closure {
         kind,
         owner,
+        this,
         delegate,
         strategy,
         max_params,
@@ -50,6 +53,7 @@ pub fn method_closure(host: &mut dyn Host, owner: Value, name: &str, max_params:
         Closure {
             kind: ClosureKind::Method(owner, name.into()),
             owner,
+            this: owner,
             delegate: owner,
             strategy: OWNER_FIRST,
             max_params,
@@ -165,12 +169,10 @@ pub(crate) fn call(
             Value::Null
         }
         ("rehydrate", [delegate, owner, this_object]) => {
-            if *this_object != Value::Script {
-                return host.unsupported("a closure with another `this`");
-            }
             let copy = copy(host, receiver);
             if let Some(Object::Closure(closure)) = host.heap_mut().object_mut(copy) {
                 closure.owner = *owner;
+                closure.this = *this_object;
                 closure.delegate = *delegate;
             }
             copy
@@ -214,7 +216,7 @@ pub fn closure_property(host: &mut dyn Host, receiver: Value, name: &str) -> Res
         "delegate" => "getDelegate",
         "resolveStrategy" => "getResolveStrategy",
         "maximumNumberOfParameters" => "getMaximumNumberOfParameters",
-        "thisObject" => return Ok(Some(Value::Script)),
+        "thisObject" => return Ok(closure(host, receiver).map(|closure| closure.this)),
         "parameterTypes" | "directive" | "class" | "metaClass" => {
             return host.unsupported("this property of closures");
         }

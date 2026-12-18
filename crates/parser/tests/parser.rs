@@ -119,6 +119,21 @@ fn expr(e: &Expr) -> String {
             format!("({not}instanceof {} {})", expr(value), ty.name)
         }
         ExprKind::Range { from, to, .. } => format!("(range {} {})", expr(from), expr(to)),
+        ExprKind::Super => "super".into(),
+        ExprKind::OuterThis(ty) => format!("{}.this", ty.name),
+        ExprKind::Attribute {
+            object,
+            name,
+            access,
+        } => format!("{}{}@{name}", expr(object), dot(*access)),
+        ExprKind::New { ty, args, body } => {
+            let body = if body.is_some() { " {...}" } else { "" };
+            format!("(new {}({}){body})", ty.name, list(args))
+        }
+        ExprKind::CallConstructor { is_super, args } => {
+            let callee = if *is_super { "super" } else { "this" };
+            format!("{callee}({})", list(args))
+        }
     }
 }
 
@@ -375,20 +390,30 @@ fn several_variables_at_once() {
 }
 
 #[test]
-fn later_features_are_not_syntax_errors() {
+fn classes_and_exceptions() {
     for source in [
         "class A { }",
-        "import java.util.List",
+        "public class A { }",
         "try { } catch (e) { }",
         "new A()",
+        "def <T> T f() { }",
+    ] {
+        parse(source).unwrap_or_else(|e| panic!("{source}: {e:?}"));
+    }
+    assert_eq!(one("new A(1) { }"), "(new A(1) {...})");
+    assert_eq!(one("a.@b"), "a.@b");
+}
+
+#[test]
+fn later_features_are_not_syntax_errors() {
+    for source in [
+        "import java.util.List",
         "@Field x = 1",
         "int[] x = y",
         "x = (List<?>) y",
         "trait T { }",
         "def x = switch (a) { case 1 -> 2 }",
         "static f() { }",
-        "public class A { }",
-        "def <T> T f() { }",
         "x instanceof String s",
         "for (int i, var v in x) { }",
         "++1",

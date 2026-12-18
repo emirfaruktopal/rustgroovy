@@ -6,11 +6,11 @@ use rustgroovy_sema::hir::{Expr, ExprKind, Program, Stmt};
 use rustgroovy_sema::resolve;
 
 fn program(source: &str) -> Program {
-    resolve(&parse(source).expect(source)).unwrap_or_else(|e| panic!("{source}: {e:?}"))
+    resolve(&parse(source).expect(source), "test").unwrap_or_else(|e| panic!("{source}: {e:?}"))
 }
 
 fn refused(source: &str) -> Diagnostic {
-    let Err(diagnostic) = resolve(&parse(source).expect(source)) else {
+    let Err(diagnostic) = resolve(&parse(source).expect(source), "test") else {
         panic!("accepted: {source}");
     };
     diagnostic

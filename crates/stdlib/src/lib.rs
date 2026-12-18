@@ -7,6 +7,7 @@ mod callback;
 mod class;
 mod closure;
 mod index;
+mod instance;
 mod iterate;
 mod list;
 mod map;
@@ -19,9 +20,9 @@ pub use closure::{closure_property, method_closure, set_closure_property};
 pub use pattern::{matches, new_matcher, new_pattern};
 
 use rustgroovy_runtime::{
-    Class, Fault, GString, Heap, Host, Object, Operator, Result, Value, binary, cast, compare,
-    convert_as, equal, has_method, has_property, is_case, is_true, java_equals, java_hash, map_put,
-    missing_method, missing_property, step, to_text,
+    Class, Fault, GString, Heap, Host, Object, Operator, Result, Value, binary, capitalized, cast,
+    compare, convert_as, equal, has_method, has_property, is_case, is_true, java_equals, java_hash,
+    map_put, missing_method, missing_property, step, to_text,
 };
 
 /// Calls a method on a value. The caller keeps the receiver and the arguments.
@@ -84,6 +85,8 @@ fn dispatch(host: &mut dyn Host, receiver: Value, name: &str, args: &[Value]) ->
             Some(Object::Pattern(_)) => pattern::call_pattern(host, receiver, name, args)?,
             Some(Object::Matcher(_)) => pattern::call_matcher(host, receiver, name, args)?,
             Some(Object::Closure(_)) => closure::call(host, receiver, name, args)?,
+            Some(Object::Instance(_)) => instance::call(host, receiver, name, args)?,
+            Some(Object::Iterator(_)) => instance::call_iterator(host, receiver, name, args)?,
             _ => list::call(host, receiver, name, args)?,
         },
         _ => number::call(host, receiver, name, args)?,
@@ -93,6 +96,7 @@ fn dispatch(host: &mut dyn Host, receiver: Value, name: &str, args: &[Value]) ->
     }
     if let [arg] = args
         && !is_collection(host.heap(), receiver)
+        && receiver.as_instance(host.heap()).is_none()
         && let Some(op) = operator(name)
     {
         return binary(host, op, receiver, *arg);
@@ -170,6 +174,11 @@ fn call_on_any(host: &mut dyn Host, receiver: Value, name: &str, args: &[Value])
                 let property = property.to_output();
                 return host.property(receiver, &property);
             }
+        }
+        ("iterator", [])
+            if is_collection(host.heap(), receiver) || receiver.is_text(host.heap()) =>
+        {
+            return instance::iterator(host, receiver);
         }
         _ => {}
     }
@@ -399,6 +408,10 @@ fn read_property(host: &mut dyn Host, receiver: Value, name: &str) -> Result<Val
     let is_array = class.extends(Class::ObjectArray);
     if is_array || (class.extends(Class::Iterable) && !has_property(class, name)) {
         return map::property_of_items(host, receiver, name);
+    }
+    if has_property(class, name) && receiver.as_instance(host.heap()).is_some() {
+        let getter = format!("get{}", capitalized(name));
+        return dispatch(host, receiver, &getter, &[]);
     }
     if has_property(class, name) {
         let class = class.simple_name();

@@ -49,6 +49,8 @@ impl Interpreter<'_> {
                 let program = self.program;
                 self.read_in_closure(self.closure, &program.globals[index])
             }
+            Variable::Field(slot, _) => Ok(self.field(self.this, slot)),
+            Variable::Static(class, slot, _) => self.static_value(class, slot),
         }
     }
 
@@ -68,6 +70,14 @@ impl Interpreter<'_> {
                     let name = &program.globals[index];
                     self.write_in_closure(self.closure, name, value)?;
                 }
+            }
+            Variable::Field(slot, class) => {
+                let value = rustgroovy_runtime::cast(self, value, class)?;
+                self.set_field(self.this, slot, value);
+            }
+            Variable::Static(index, slot, class) => {
+                let value = rustgroovy_runtime::cast(self, value, class)?;
+                self.set_static(index, slot, value)?;
             }
         }
         Ok(())
@@ -125,6 +135,9 @@ impl Interpreter<'_> {
                 return self.refuse("looking for names in a method closure");
             }
             return self.read_in_closure(receiver, name);
+        }
+        if let Some(value) = self.read_member(receiver, name)? {
+            return Ok(value);
         }
         get_property(self, receiver, name)
     }
@@ -214,6 +227,9 @@ impl Interpreter<'_> {
             }
             return self.write_in_closure(receiver, name, value);
         }
+        if self.write_member(receiver, name, value)? {
+            return Ok(());
+        }
         set_property(self, receiver, name, value)
     }
 
@@ -234,7 +250,7 @@ impl Interpreter<'_> {
     }
 }
 
-fn is_missing_property(fault: &Fault) -> bool {
+pub(crate) fn is_missing_property(fault: &Fault) -> bool {
     matches!(
         fault,
         Fault::Exception {

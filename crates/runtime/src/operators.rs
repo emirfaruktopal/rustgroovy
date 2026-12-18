@@ -624,6 +624,7 @@ pub fn step(host: &mut dyn Host, value: Value, increment: bool) -> Result<Value>
             unit.wrapping_add_signed(difference as i16),
         )),
         _ if value.is_text(host.heap()) => step_text(host, value, difference as i16),
+        _ if value.as_instance(host.heap()).is_some() => host.invoke(value, method, &[]),
         _ => match Number::of(value, host.heap()) {
             Some(number) => {
                 let one = Number::Integer(1);
@@ -759,7 +760,12 @@ pub(crate) fn equal_simple(host: &mut dyn Host, a: Value, b: Value) -> Result<Op
         _ if let (Some(a), Some(b)) = (a.as_string(heap), b.as_string(heap)) => a == b,
         _ if a == b && !is_fraction(a) => true,
         _ if a.is(heap, Class::Comparable) => {
-            b.is(heap, Class::Comparable) && compare_if_possible(host, a, b)? == Some(0)
+            let (from, to) = (a.class(heap), b.class(heap));
+            let related = from
+                .zip(to)
+                .is_some_and(|(a, b)| a.extends(b) && b != Class::Object);
+            (b.is(heap, Class::Comparable) || related)
+                && compare_if_possible(host, a, b)? == Some(0)
         }
         _ => return Ok(None),
     }))
@@ -780,6 +786,17 @@ fn compare_if_possible(host: &mut dyn Host, a: Value, b: Value) -> Result<Option
         (Value::Class(a), Value::Class(b)) if a == b => return Ok(Some(0)),
         (Value::Object(_), Value::Object(_)) if a == b => return Ok(Some(0)),
         _ => {}
+    }
+    if a.is(host.heap(), Class::Comparable) && a.as_instance(host.heap()).is_some() {
+        // Groovy calls `compareTo(Object)`, which fails for other classes.
+        let order = match host.invoke(a, "compareTo", &[b]) {
+            Err(fault) if is_missing_compare_to(&fault) => return Ok(None),
+            order => order?,
+        };
+        return match order {
+            Value::Integer(order) => Ok(Some(order)),
+            _ => host.unsupported("this result of `compareTo`"),
+        };
     }
     let text = |host: &mut dyn Host, value: Value| match value.is_text(host.heap()) {
         true => to_text(host, value).map(Some),
@@ -848,4 +865,16 @@ fn compare_numbers(a: Number, b: Number) -> Ordering {
                 (a, b) => a.cmp(&b),
             }),
     }
+}
+
+/// Whether `compareTo` does not accept the argument, unlike a failure inside of
+/// it, which has a place already.
+fn is_missing_compare_to(fault: &Fault) -> bool {
+    matches!(
+        fault,
+        Fault::Exception {
+            class: "groovy.lang.MissingMethodException",
+            message: Some(message),
+        } if message.starts_with("No signature of method: compareTo ")
+    )
 }

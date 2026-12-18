@@ -1,0 +1,9 @@
+{
+  "script_hash": "c780191497fe9f7c",
+  "stdout": "nested\n7\nsecret\n5\n",
+  "ending": {
+    "status": "exception",
+    "class": "groovy.lang.MissingPropertyException",
+    "message": "No such property: missing for class: Outer$Inner"
+  }
+}

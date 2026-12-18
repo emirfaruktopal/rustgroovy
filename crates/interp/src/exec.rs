@@ -1,8 +1,8 @@
-use rustgroovy_diagnostics::{Diagnostic, Span};
-use rustgroovy_runtime::{Class, Cursor, Object, RangeItems, Value, cast, is_case, to_text};
-use rustgroovy_sema::hir::{Case, Expr, Items, Stmt, Variable};
-
-use rustgroovy_stdlib::get_at;
+use rustgroovy_diagnostics::{Diagnostic, Kind, Span};
+use rustgroovy_runtime::{
+    Class, Cursor, Fault, Host, Instance, Object, RangeItems, Value, cast, is_case, to_text,
+};
+use rustgroovy_sema::hir::{Case, Catch, Expr, Items, Stmt, Variable};
 
 use crate::{Interpreter, Result, at, default_value};
 
@@ -103,10 +103,28 @@ impl Interpreter<'_> {
                 return Ok(Flow::Return(self.eval(expr)?, expr.span));
             }
             Stmt::Return(None) => return Ok(Flow::Return(Value::Null, Span::new(0, 0))),
+            Stmt::Try {
+                body,
+                catches,
+                finally,
+            } => return self.try_statement(body, catches, finally),
+            Stmt::With {
+                resource,
+                declaration,
+                body,
+            } => return self.with(*resource, declaration, body),
+            Stmt::Throw(expr) => {
+                let value = self.eval(expr)?;
+                if value == Value::Null {
+                    let message = "Cannot throw exception because \"null\" is null";
+                    return Err(at(expr.span)(Fault::null_pointer(message)));
+                }
+                return Err(Box::new(Fault::Thrown(value, expr.span)));
+            }
             Stmt::Assert { condition, .. } => {
                 if !self.condition(condition)? {
                     let feature = "the message of a failed `assert`";
-                    return Err(Box::new(Diagnostic::unsupported(feature, condition.span)));
+                    return Err(Box::new(Diagnostic::unsupported(feature, condition.span)).into());
                 }
             }
         }
@@ -152,6 +170,8 @@ impl Interpreter<'_> {
                 } else {
                     Cursor::new(self, value).map_err(at(expr.span))?
                 };
+                // It can depend on an iterator that the value made.
+                self.stack.push(cursor.source());
                 (Iter::Value(cursor), expr.span)
             }
         };
@@ -185,11 +205,11 @@ impl Interpreter<'_> {
         self.stack.push(value);
         if value.is(&self.state.heap, Class::Map) || value.is(&self.state.heap, Class::Set) {
             let feature = "multiple assignment from this value";
-            return Err(Box::new(Diagnostic::unsupported(feature, expr.span)));
+            return Err(Box::new(Diagnostic::unsupported(feature, expr.span)).into());
         }
         for (index, (variable, declare)) in variables.iter().enumerate() {
             let index = Value::Integer(index as i32);
-            let item = get_at(self, value, index).map_err(at(expr.span))?;
+            let item = self.get_index(value, index).map_err(at(expr.span))?;
             if *declare {
                 self.declare_variable(*variable, Some(item))
             } else {
@@ -199,6 +219,105 @@ impl Interpreter<'_> {
         }
         self.stack.truncate(top);
         Ok(())
+    }
+
+    fn try_statement(
+        &mut self,
+        body: &[Stmt],
+        catches: &[Catch],
+        finally: &[Stmt],
+    ) -> Result<Flow> {
+        let (top, kept) = (self.stack.len(), self.kept.len());
+        let mut outcome = self.block(body);
+        if let Err(fault) = outcome {
+            self.stack.truncate(top);
+            self.kept.truncate(kept);
+            outcome = self.catch(fault, catches);
+        }
+        if finally.is_empty() {
+            return outcome;
+        }
+        if outcome.as_ref().is_err_and(|fault| is_unsupported(fault)) {
+            return outcome;
+        }
+        self.stack.extend(pending(&outcome));
+        let flow = self.block(finally)?;
+        self.stack.truncate(top);
+        self.kept.truncate(kept);
+        match flow {
+            Flow::Next => outcome,
+            flow => Ok(flow),
+        }
+    }
+
+    /// Runs the first `catch` block that handles a fault.
+    fn catch(&mut self, fault: Box<Fault>, catches: &[Catch]) -> Result<Flow> {
+        if catches.is_empty() || is_unsupported(&fault) {
+            return Err(fault);
+        }
+        let value = self.exception(&fault)?;
+        let class = value.class(&self.state.heap).unwrap_or(Class::Object);
+        let caught = catches
+            .iter()
+            .find(|catch| catch.classes.iter().any(|c| class.extends(*c)));
+        let Some(catch) = caught else {
+            return Err(fault);
+        };
+        self.declare(catch.slot, catch.shared, value);
+        self.block(&catch.body)
+    }
+
+    /// The exception that a fault stands for, as a value.
+    fn exception(&mut self, fault: &Fault) -> Result<Value> {
+        let (class, message) = match fault {
+            Fault::Thrown(value, _) => return Ok(*value),
+            Fault::Exception { class, message } => (*class, message.clone()),
+            Fault::Located(diagnostic) => match diagnostic.kind() {
+                Kind::Exception { class, message } => (class.as_str(), message.clone()),
+                _ => unreachable!("only exceptions are caught"),
+            },
+            Fault::Unsupported(_) => unreachable!("only exceptions are caught"),
+        };
+        let Some(class) = Class::named(class) else {
+            return Err(Fault::unsupported(format!("catching {class}")));
+        };
+        let message = match message {
+            Some(message) => self.state.heap.string(message),
+            None => Value::Null,
+        };
+        let object = Object::Instance(Box::new(Instance {
+            class,
+            fields: vec![message, Value::Null],
+            captured: Default::default(),
+        }));
+        Ok(self.state.heap.allocate(object))
+    }
+
+    /// `try (resource) { body }`
+    fn with(&mut self, resource: Variable, declaration: &Expr, body: &[Stmt]) -> Result<Flow> {
+        let top = self.stack.len();
+        self.eval(declaration)?;
+        let outcome = self.block(body);
+        let resource = self.read(resource).map_err(at(declaration.span))?;
+        if outcome.as_ref().is_err_and(|fault| is_unsupported(fault)) {
+            return outcome;
+        }
+        self.stack.extend(pending(&outcome));
+        self.stack.push(resource);
+        let closed = match resource {
+            Value::Null => Ok(Value::Null),
+            _ => self
+                .invoke(resource, "close", &[])
+                .map_err(at(declaration.span)),
+        };
+        self.stack.truncate(top);
+        match (outcome, closed) {
+            (Err(_), Err(other)) if is_unsupported(&other) => Err(other),
+            // Java adds the exception of `close` to the other one.
+            (Err(fault), _) => Err(fault),
+            (Ok(_), Err(fault)) => Err(fault),
+            (Ok(flow), Ok(_)) => Ok(flow),
+        }
     }
 
     /// Gives a new variable its first value.
@@ -213,6 +332,9 @@ impl Interpreter<'_> {
             Variable::Global(index) => {
                 self.state.globals[index] = Some(value.unwrap_or(Value::Null));
                 return Ok(());
+            }
+            Variable::Field(..) | Variable::Static(..) => {
+                return self.write(variable, value.unwrap_or(Value::Null));
             }
         };
         let value = match value {
@@ -253,6 +375,28 @@ impl Interpreter<'_> {
             }
         }
         Ok(Flow::Next)
+    }
+}
+
+/// Whether a fault is something that this implementation cannot do, which no
+/// `catch` or `finally` hides.
+fn is_unsupported(fault: &Fault) -> bool {
+    match fault {
+        Fault::Unsupported(_) => true,
+        Fault::Located(diagnostic) => matches!(diagnostic.kind(), Kind::Unsupported { .. }),
+        _ => false,
+    }
+}
+
+/// The value that a `return` or `throw` still needs after `finally`.
+fn pending(outcome: &Result<Flow>) -> Option<Value> {
+    match outcome {
+        Ok(Flow::Return(value, _)) => Some(*value),
+        Err(fault) => match **fault {
+            Fault::Thrown(value, _) => Some(value),
+            _ => None,
+        },
+        _ => None,
     }
 }
 
