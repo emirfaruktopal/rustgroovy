@@ -397,12 +397,80 @@ impl<'a> Interpreter<'a> {
                 };
             }
         }
+        if !is_class {
+            let array = self.args_array(start);
+            for hook in ["methodMissing", "invokeMethod"] {
+                if let Some(value) = self.call_hook(receiver, index, hook, name, Some(array))? {
+                    return Ok(Some(value));
+                }
+            }
+        }
         match self.outer(receiver, index) {
             Some(outer) => self.with_args(&args, |this, start| {
                 this.try_call(outer, name, start, false)
             }),
             None => Ok(None),
         }
+    }
+
+    /// Calls a method that Groovy calls on its own, such as `methodMissing`,
+    /// with the name of a member and maybe a value. Returns `None` if the
+    /// object has no such method.
+    fn call_hook(
+        &mut self,
+        receiver: Value,
+        index: usize,
+        hook: &str,
+        name: &str,
+        value: Option<Value>,
+    ) -> Result<Option<Value>> {
+        let found = self
+            .methods(index, hook, false)
+            .into_iter()
+            .find_map(|(class, number)| {
+                let function = &self.code(class).methods[number].function;
+                Some((class, number, hook_variant(function, value.is_some())?))
+            });
+        let Some((class, number, used)) = found else {
+            return Ok(None);
+        };
+        let top = self.push_hook_args(name, value);
+        let result = self.run_method(receiver, class, number, used, top);
+        self.stack.truncate(top);
+        result.map(Some)
+    }
+
+    /// Whether a class or a class or interface above it declares a method with
+    /// this name. This is cheaper than finding the method.
+    fn declares(&self, class: Class, name: &str) -> bool {
+        let methods = class.index().map(|index| &self.code(index).methods);
+        methods.is_some_and(|methods| methods.iter().any(|method| method.function.name == name))
+            || class
+                .superclass()
+                .is_some_and(|above| self.declares(above, name))
+            || class
+                .interfaces()
+                .iter()
+                .any(|&above| self.declares(above, name))
+    }
+
+    /// The arguments from `start` on as an `Object[]`.
+    pub(crate) fn args_array(&mut self, start: usize) -> Value {
+        let items = self.args(start);
+        let array = Array {
+            class: Class::ObjectArray,
+            items,
+        };
+        self.state.heap.allocate(Object::Array(array))
+    }
+
+    /// Pushes the name and value for a hook. Returns where they start.
+    pub(crate) fn push_hook_args(&mut self, name: &str, value: Option<Value>) -> usize {
+        let top = self.stack.len();
+        let name = self.state.heap.string(name);
+        self.stack.push(name);
+        self.stack.extend(value);
+        top
     }
 
     /// Calls the best of these methods and those of Groovy for the arguments,
@@ -654,6 +722,10 @@ impl<'a> Interpreter<'a> {
         };
         if is_class {
             self.initialize(index)?;
+        } else if self.declares(self.code(index).class, "getProperty")
+            && let Some(value) = self.call_hook(receiver, index, "getProperty", name, None)?
+        {
+            return Ok(Some(value));
         }
         if let Some((class, method)) = self.getter(index, name, is_class) {
             let top = self.stack.len();
@@ -686,6 +758,13 @@ impl<'a> Interpreter<'a> {
                 return call_method(self, receiver, &getter, &[]).map(Some);
             }
             _ => {}
+        }
+        if !is_class {
+            for hook in ["get", "propertyMissing"] {
+                if let Some(value) = self.call_hook(receiver, index, hook, name, None)? {
+                    return Ok(Some(value));
+                }
+            }
         }
         if let Some(outer) = self.outer(receiver, index) {
             match self.read_property(outer, name) {
@@ -735,6 +814,12 @@ impl<'a> Interpreter<'a> {
         };
         if is_class {
             self.initialize(index)?;
+        } else if self.declares(self.code(index).class, "setProperty")
+            && self
+                .call_hook(receiver, index, "setProperty", name, Some(value))?
+                .is_some()
+        {
+            return Ok(true);
         }
         let setters = self.methods(index, &format!("set{}", capitalized(name)), is_class);
         let top = self.stack.len();
@@ -765,6 +850,16 @@ impl<'a> Interpreter<'a> {
                 "groovy.lang.ReadOnlyPropertyException",
                 format!("Cannot set read-only property: {name} for class: {class}"),
             ));
+        }
+        if !is_class {
+            for hook in ["set", "propertyMissing"] {
+                if self
+                    .call_hook(receiver, index, hook, name, Some(value))?
+                    .is_some()
+                {
+                    return Ok(true);
+                }
+            }
         }
         if let Some(outer) = self.outer(receiver, index) {
             match self.write_property(outer, name, value) {
@@ -822,6 +917,19 @@ impl<'a> Interpreter<'a> {
         }
         self.read_property(receiver, name)
     }
+}
+
+/// The parameters of a method that Groovy calls with the name of a member,
+/// and with a value if `has_value`, if it can be called so.
+pub(crate) fn hook_variant(function: &hir::Function, has_value: bool) -> Option<&Vec<usize>> {
+    let params: &[Class] = match has_value {
+        true => &[Class::String, Class::Object],
+        false => &[Class::String],
+    };
+    function.overloads.iter().find(|used| {
+        let classes = used.iter().map(|&param| function.params[param].class);
+        classes.eq(params.iter().copied())
+    })
 }
 
 fn is_unplaced_missing_method(fault: &Fault) -> bool {

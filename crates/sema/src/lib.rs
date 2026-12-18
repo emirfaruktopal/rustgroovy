@@ -220,10 +220,6 @@ impl Resolver<'_> {
             if matches!(function.name.as_str(), "run" | "main") {
                 return Err(Diagnostic::unsupported("replacing `run` and `main`", span));
             }
-            if HOOKS.contains(&function.name.as_str()) {
-                let feature = format!("a method named {}", function.name);
-                return Err(Diagnostic::unsupported(feature, span));
-            }
             self.type_params = self.type_params(&function.type_params)?;
             let params = function
                 .params
@@ -233,6 +229,16 @@ impl Resolver<'_> {
             self.type_params.clear();
             for used in overloads(&function.params) {
                 let classes: Vec<_> = used.into_iter().map(|index| params[index]).collect();
+                let name = function.name.as_str();
+                let is_supported_hook = matches!(
+                    (name, classes.as_slice()),
+                    ("methodMissing", [Class::String, Class::Object])
+                        | ("propertyMissing", [Class::String])
+                );
+                if HOOKS.contains(&name) && !is_supported_hook {
+                    let feature = format!("a method named {name} with these parameters");
+                    return Err(Diagnostic::unsupported(feature, span));
+                }
                 if is_built_in(&function.name, &classes) {
                     return Err(Diagnostic::unsupported(
                         "replacing a method that every script has",

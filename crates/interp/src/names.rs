@@ -43,8 +43,8 @@ impl Interpreter<'_> {
                     if let Some(value) = self.state.globals[index] {
                         return Ok(value);
                     }
-                    let name = &self.program.globals[index];
-                    return Err(missing_variable(&self.options.class, name));
+                    let program = self.program;
+                    return self.read_script_property(&program.globals[index]);
                 }
                 let program = self.program;
                 self.read_in_closure(self.closure, &program.globals[index])
@@ -148,7 +148,10 @@ impl Interpreter<'_> {
             return Ok(value);
         }
         self.check_script_property(name)?;
-        Err(missing_variable(&self.options.class, name))
+        match self.call_script_hook("propertyMissing", name, None)? {
+            Some(value) => Ok(value),
+            None => Err(missing_variable(&self.options.class, name)),
+        }
     }
 
     /// Refuses properties that are not variables.

@@ -599,7 +599,7 @@ impl Resolver<'_> {
         let code = self.signature(function)?;
         for used in &code.overloads {
             let params: Vec<_> = used.iter().map(|&param| code.params[param].class).collect();
-            if is_hook(&function.name, &params) {
+            if is_hook(&function.name, &params, modifiers.is_static) {
                 let feature = format!("a method named {} with these parameters", function.name);
                 return unsupported(feature, span);
             }
@@ -1420,15 +1420,25 @@ fn check_returns(new: hir::Returns, old: hir::Returns, name: &str, span: Span) -
     invalid(message, span)
 }
 
-/// Whether Groovy calls a method with these parameters on its own.
-fn is_hook(name: &str, params: &[Class]) -> bool {
+/// Whether Groovy calls a method with these parameters on its own in a way
+/// that this implementation does not.
+fn is_hook(name: &str, params: &[Class], is_static: bool) -> bool {
+    use Class::{Object, String};
+    let is_supported = matches!(
+        (name, params),
+        ("get" | "getProperty" | "propertyMissing", [String])
+            | (
+                "set" | "setProperty" | "propertyMissing" | "invokeMethod" | "methodMissing",
+                [String, Object]
+            )
+    );
+    if is_supported {
+        return is_static;
+    }
     matches!(
         (name, params),
-        ("get" | "getProperty", [Class::String])
-            | ("getProperty", [Class::Object])
-            | ("set", [Class::String, _])
-            | ("setProperty", [Class::String, Class::Object])
-            | ("invokeMethod", [Class::String, Class::Object])
+        ("getProperty", [Object])
+            | ("set", [String, _])
             | ("propertyMissing" | "methodMissing", _)
             | ("$static_propertyMissing" | "$static_methodMissing", _)
             | ("getMetaClass", [])

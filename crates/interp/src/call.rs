@@ -11,6 +11,7 @@ use rustgroovy_runtime::{
 use rustgroovy_sema::hir::{self, Expr, ExprKind};
 use rustgroovy_stdlib::call_method;
 
+use crate::object::hook_variant;
 use crate::{Interpreter, LINE_END, at, default_value};
 
 /// A method or closure and the parameters that receive the arguments.
@@ -98,7 +99,33 @@ impl<'a> Interpreter<'a> {
         {
             return self.call_closure(value, start, "doCall").map(Some);
         }
-        Ok(None)
+        if script_accepts_call(&self.state.heap, name, &self.stack[start..]) {
+            return Ok(None);
+        }
+        let array = self.args_array(start);
+        self.call_script_hook("methodMissing", name, Some(array))
+    }
+
+    /// Calls `methodMissing` or `propertyMissing` of the script. Returns
+    /// `None` if it has no such method.
+    pub(crate) fn call_script_hook(
+        &mut self,
+        hook: &str,
+        name: &str,
+        value: Option<Value>,
+    ) -> Result<Option<Value>> {
+        let program = self.program;
+        let found = self.functions_named(hook).into_iter().find_map(|index| {
+            let function = &program.functions[index];
+            Some((function, hook_variant(function, value.is_some())?))
+        });
+        let Some((function, used)) = found else {
+            return Ok(None);
+        };
+        let top = self.push_hook_args(name, value);
+        let result = self.run(function, used, top, Value::Null, Value::Script);
+        self.stack.truncate(top);
+        result.map(Some)
     }
 
     /// `print` and `println`, which every value has.

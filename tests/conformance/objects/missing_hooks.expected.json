@@ -1,0 +1,7 @@
+{
+  "script_hash": "86bc6b926d223c53",
+  "stdout": "real\nfoo() of 0\nfoo(1, b, null) of 3\nfoo([1, 2]) of 1\nfoo([key:1], 2) of 2\n1\nmissing bar\n7\n[foo(1) of 1, missing bar, missing baz, qux(2) of 1, 7, 7]\nnothing() of 0\n[spread(3) of 1, spread(3) of 1]\n[missing prop, missing prop]\n[zap() of 0, missing zip]\n[foo, foo, foo, foo, bar=5, foo, qux, nothing, spread, spread, zap]\n1\ninGString() of 0\n[one, null, 2, [a:one]]\none\nget x\nget nothing\nset x to 5\nset y to 6\n1\nown\ninvoke nothing [1]\n[1, 1, 1]\n[invoke other [2], get x]\nmethodMissing\nBase sees nope\nown\n[apple, avocado]\n[banana]\nno method other\nnull\nnull\nNo signature of static method: nope for class: Recorder is applicable for argument types: () values: []\nNo such property: nope for class: Recorder\n",
+  "ending": {
+    "status": "completed"
+  }
+}

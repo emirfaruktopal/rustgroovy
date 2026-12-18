@@ -1,0 +1,7 @@
+{
+  "script_hash": "f31369e61b3f5ec6",
+  "stdout": "script method foo [1]\nscript property bar\nscript property baz\nscript method qux [2]\n5\n[script method twice [1], script method twice [2]]\n[2]\n1\n",
+  "ending": {
+    "status": "completed"
+  }
+}
