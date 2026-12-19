@@ -5,6 +5,7 @@ mod assertion;
 mod class;
 mod expression;
 pub mod hir;
+mod imports;
 mod scope;
 mod statement;
 mod traits;
@@ -46,7 +47,7 @@ pub struct Session {
     /// The traits of the pieces so far, which later classes copy.
     traits: Vec<ast::Class>,
     /// What the imports of the pieces so far bring in.
-    imports: Vec<String>,
+    imports: imports::Imports,
 }
 
 impl Session {
@@ -100,11 +101,16 @@ impl Session {
             assertion: None,
             traits: HashSet::new(),
             trait_fields: HashMap::new(),
+            imports: Default::default(),
         };
-        let imports = self.imports.iter().map(String::as_str);
-        let imports: Vec<_> = imports
-            .chain(script.imports.iter().map(|ty| ty.name.as_str()))
+        let own: Vec<_> = script
+            .classes
+            .iter()
+            .map(|class| (class.name.as_str(), class.name_span))
             .collect();
+        self.imports.add(&script.imports, &own)?;
+        resolver.imports = self.imports.clone();
+        let imports: Vec<_> = self.imports.names.iter().map(String::as_str).collect();
         let is_trait = |name: &str| {
             let mut classes = self.traits.iter().chain(&script.classes);
             classes.any(|class| class.kind == ast::ClassKind::Trait && class.name == name)
@@ -138,8 +144,6 @@ impl Session {
             .iter()
             .filter(|class| class.kind == ast::ClassKind::Trait);
         self.traits.extend(new_traits.cloned());
-        self.imports
-            .extend(script.imports.iter().map(|ty| ty.name.clone()));
         self.program = hir::Program {
             main: hir::Body {
                 slots: resolver.scope.slots(),
@@ -231,6 +235,7 @@ struct Resolver<'a> {
     /// For the name of each method that comes from a trait, the names of the
     /// fields of that trait.
     trait_fields: HashMap<Span, Vec<String>>,
+    imports: imports::Imports,
 }
 
 impl Resolver<'_> {

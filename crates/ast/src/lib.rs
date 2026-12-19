@@ -17,8 +17,8 @@ pub struct Script {
     pub classes: Vec<Class>,
     /// The names that closures in the statements use.
     pub captured: BTreeSet<String>,
-    /// What the imports bring in, such as `groovy.transform.*`.
-    pub imports: Vec<TypeRef>,
+    /// The imports, wherever they are.
+    pub imports: Vec<Import>,
 }
 
 /// A class, interface or enum, or the body of an anonymous class.
@@ -181,6 +181,17 @@ pub struct Param {
     pub span: Span,
     /// The value used when the argument is left out.
     pub default: Option<Expr>,
+}
+
+/// An import such as `import java.util.regex.*` or `import a.B as C`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Import {
+    /// The full name, which ends in `.*` for a whole package.
+    pub name: String,
+    /// The name after `as`.
+    pub alias: Option<String>,
+    /// Where it is.
+    pub span: Span,
 }
 
 /// A type as written, such as `int` or `java.math.BigDecimal`. Type arguments

@@ -94,6 +94,23 @@ fn final_variables_keep_their_value() {
 }
 
 #[test]
+fn imports_are_checked() {
+    for source in [
+        "import java.awt.*",
+        "import foo.Bar",
+        "import java.util.concurrent.TimeUnit",
+        "import groovy.transform.Canonical as C",
+        "import java.util.regex.Pattern as X\nimport java.util.regex.Matcher as X",
+    ] {
+        assert_unsupported(source);
+    }
+    assert_invalid(
+        "import java.util.regex.Pattern\nclass Pattern { }",
+        "Pattern",
+    );
+}
+
+#[test]
 fn annotations_of_classes_are_checked() {
     assert_invalid("@Canonical class A { }", "Canonical");
     for source in [

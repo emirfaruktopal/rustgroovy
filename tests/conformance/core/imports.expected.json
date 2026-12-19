@@ -1,0 +1,7 @@
+{
+  "script_hash": "fcfda32b052fa106",
+  "stdout": "[12, 345]\n[1, 2, 3]\njava.util.List java.util.List\ntrue\nPatternSyntaxException\n[one, two]\nafter\njava.util.function.Function\n",
+  "ending": {
+    "status": "completed"
+  }
+}

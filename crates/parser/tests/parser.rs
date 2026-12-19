@@ -397,6 +397,8 @@ fn classes_and_exceptions() {
         "trait T { }",
         "import groovy.transform.*",
         "import groovy.transform.Canonical\n@Canonical class A { }",
+        "import java.util.List",
+        "import java.util.regex.Pattern as P; println 1",
         "@groovy.transform.Immutable final class A { }",
         "try { } catch (e) { }",
         "new A()",
@@ -411,8 +413,7 @@ fn classes_and_exceptions() {
 #[test]
 fn later_features_are_not_syntax_errors() {
     for source in [
-        "import java.util.List",
-        "import groovy.transform.Canonical as C",
+        "import static java.lang.Math.max",
         "@Canonical(includes = 'a') class A { }",
         "@Field x = 1",
         "int[] x = y",

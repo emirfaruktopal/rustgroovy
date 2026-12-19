@@ -1173,7 +1173,11 @@ impl Resolver<'_> {
         }
         match found {
             Some(index) => Some(Found::Own(index)),
-            None => Class::find(name).map(Found::Library),
+            None => self
+                .imports
+                .find(name)
+                .or_else(|| Class::find(name))
+                .map(Found::Library),
         }
     }
 

@@ -1,6 +1,6 @@
 use rustgroovy_ast::{
-    Case, Catch, Closure, Declaration, Expr, ExprKind, Function, Param, Script, Stmt, StmtKind,
-    TypeRef, Variable,
+    Case, Catch, Closure, Declaration, Expr, ExprKind, Function, Import, Param, Script, Stmt,
+    StmtKind, TypeRef, Variable,
 };
 use rustgroovy_diagnostics::Diagnostic;
 use rustgroovy_lexer::{Keyword, Symbol, TokenKind};
@@ -51,10 +51,13 @@ impl Parser<'_> {
         Ok(script)
     }
 
-    /// Parses an import of what `@Canonical` and `@Immutable` need.
-    fn import(&mut self) -> Result<TypeRef> {
+    /// Parses an import, which sema checks.
+    fn import(&mut self) -> Result<Import> {
         let start = self.span();
         self.advance();
+        if self.is_keyword(Keyword::Static) {
+            return Err(Diagnostic::unsupported("static imports", start));
+        }
         let mut name = String::new();
         while let Some(part) = self.name_ahead(0) {
             name += part;
@@ -68,15 +71,13 @@ impl Parser<'_> {
                 break;
             }
         }
-        let supported = matches!(
-            name.as_str(),
-            "groovy.transform.Canonical" | "groovy.transform.Immutable" | "groovy.transform.*"
-        );
-        if !supported || self.is_keyword(Keyword::As) {
-            return Err(Diagnostic::unsupported("imports", start));
+        let mut alias = None;
+        if !name.ends_with('*') && self.eat_keyword(Keyword::As) {
+            alias = Some(self.expect_name()?.0);
         }
-        Ok(TypeRef {
+        Ok(Import {
             name,
+            alias,
             span: self.span_since(start),
         })
     }
