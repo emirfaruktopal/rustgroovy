@@ -1,0 +1,9 @@
+{
+  "script_hash": "1b819dfe9443ed75",
+  "stdout": "started\n",
+  "ending": {
+    "status": "exception",
+    "class": "java.io.FileNotFoundException",
+    "message": "app.log (No such file or directory)"
+  }
+}

@@ -32,6 +32,8 @@ pub struct OracleRun {
 pub fn run(cases: &[Case]) -> Result<OracleRun> {
     let dir = tempfile::tempdir()?;
     let (result, list) = (dir.path().join("result.json"), dir.path().join("list.txt"));
+    let work = dir.path().join("work");
+    fs::create_dir(&work)?;
     let scripts: String = cases
         .iter()
         .map(|case| format!("{}\n", case.script.display()))
@@ -41,8 +43,12 @@ pub fn run(cases: &[Case]) -> Result<OracleRun> {
     let groovy = env::var_os("GROOVY").unwrap_or_else(|| "groovy".into());
     let output = Command::new(&groovy)
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("oracle/driver.groovy"))
-        .args([&result, &list])
+        .args([&result, &list, &work])
+        .current_dir(&work)
         .env("JAVA_OPTS", JAVA_OPTS)
+        // Messages of the operating system, such as "No such file or
+        // directory", are in its language.
+        .env("LC_ALL", "C.UTF-8")
         .stdin(Stdio::null())
         .output()
         .map_err(|e| format!("cannot run {}: {e}", groovy.display()))?;

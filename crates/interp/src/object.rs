@@ -167,8 +167,14 @@ impl<'a> Interpreter<'a> {
         )
     }
 
-    /// Creates an exception of a library.
+    /// Creates a file or an exception of a library.
     fn construct_library(&mut self, class: Class, start: usize) -> Result<Value> {
+        if class == Class::File {
+            let args = self.args(start);
+            if let Some(file) = rustgroovy_stdlib::new_file(self, &args)? {
+                return Ok(file);
+            }
+        }
         // These build their message from the arguments.
         let builds_message =
             class.name().starts_with("java.util.") && class.name().contains("Format");

@@ -798,6 +798,11 @@ fn compare_if_possible(host: &mut dyn Host, a: Value, b: Value) -> Result<Option
             _ => host.unsupported("this result of `compareTo`"),
         };
     }
+    if let (Some(Object::File(x)), Some(Object::File(y))) = (host.object(a), host.object(b)) {
+        return Ok(Some(
+            Text::from(&**x).java_compare(&Text::from(&**y)).signum(),
+        ));
+    }
     let text = |host: &mut dyn Host, value: Value| match value.is_text(host.heap()) {
         true => to_text(host, value).map(Some),
         false => Ok(None),

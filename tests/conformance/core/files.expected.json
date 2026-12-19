@@ -1,0 +1,7 @@
+{
+  "script_hash": "403459027e9701b4",
+  "stdout": "[notes.txt, notes.txt, null, false]\n[first, second, third, [4, 5]]\n26\n1: first\n2: second\n3: third\n4: [4, 5]\n6\na1\nb\n[c:2]\ndone\n[true, false, true, false]\n[a.csv, b.csv, nested]\n[a.csv:false, b.csv:false, nested:true]\n[reports, reports]\n[false, true]\ntrue\n[1, [x, y]]\n[true, false, false, 0]\nnotes.txt (No such file or directory)\nFileNotFoundException: missing/out.txt (No such file or directory)\nStream closed\n",
+  "ending": {
+    "status": "completed"
+  }
+}

@@ -56,12 +56,16 @@ pub fn build() -> Result<PathBuf> {
 pub fn run(binary: &Path, script: &Path, always_collect: bool) -> Result<Outcome> {
     let dir = tempfile::tempdir()?;
     let path = |name| dir.path().join(name);
+    // Scripts that write files start in an empty directory.
+    let work = path("work");
+    fs::create_dir(&work)?;
 
     // Writing to files instead of pipes means the child can never block on us.
-    let mut child = Command::new(binary)
+    let mut child = Command::new(std::path::absolute(binary)?)
         .args(always_collect.then_some("--always-collect"))
         .arg("--report")
-        .args([&path("report"), script])
+        .args([path("report"), std::path::absolute(script)?])
+        .current_dir(&work)
         .stdin(Stdio::null())
         .stdout(File::create(path("stdout"))?)
         .stderr(File::create(path("stderr"))?)

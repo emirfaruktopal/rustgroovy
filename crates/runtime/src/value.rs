@@ -63,6 +63,11 @@ pub enum Object {
     Pattern(Rc<Regex>),
     /// A `Matcher`.
     Matcher(Box<Matcher>),
+    /// A `File`, by its path.
+    File(Rc<str>),
+    /// What `file.withWriter` gives its closure: the path of the file, or
+    /// `None` once it is closed.
+    Writer(Option<Rc<str>>),
     /// A closure.
     Closure(Box<Closure>),
     /// What `iterator()` returns.
@@ -308,7 +313,9 @@ impl Object {
             | Self::BigDecimal(_)
             | Self::Buffer(_)
             | Self::Pattern(_)
-            | Self::Matcher(_) => {}
+            | Self::Matcher(_)
+            | Self::File(_)
+            | Self::Writer(_) => {}
             Self::GString(string) => out.extend(&string.values),
             Self::List(list) => out.extend(&list.items),
             Self::Array(array) => out.extend(&array.items),
@@ -359,6 +366,8 @@ impl Object {
             Self::Map(map) => map.table.size(),
             Self::Set(set) => set.table.size(),
             Self::Buffer(buffer) => buffer.text.len(),
+            Self::File(path) => path.len(),
+            Self::Writer(path) => path.as_ref().map_or(0, |path| path.len()),
             Self::Matcher(matcher) => size_of::<Matcher>() + matcher.text.len(),
             Self::Closure(_) => size_of::<Closure>(),
             Self::Instance(instance) => size_of::<Instance>() + size_of_val(&instance.fields[..]),
@@ -404,6 +413,8 @@ impl Value {
                 Object::Buffer(buffer) => buffer.class,
                 Object::Pattern(_) => Class::Pattern,
                 Object::Matcher(_) => Class::Matcher,
+                Object::File(_) => Class::File,
+                Object::Writer(_) => Class::BufferedWriter,
                 // The interpreter refuses to call methods of a metaclass, so
                 // its own class does not show.
                 Object::MetaClass { .. } => Class::Object,

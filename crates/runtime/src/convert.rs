@@ -233,6 +233,8 @@ pub fn is_true(host: &mut dyn Host, value: Value) -> Result<bool> {
             Object::Iterator(cursor) => cursor.clone().has_next(host)?,
             Object::Entry(_)
             | Object::Pattern(_)
+            | Object::File(_)
+            | Object::Writer(_)
             | Object::Closure(_)
             | Object::Variable(_)
             | Object::MetaClass { .. } => true,

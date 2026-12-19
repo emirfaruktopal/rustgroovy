@@ -66,6 +66,9 @@ pub enum Class {
     StringBuilder,
     Pattern,
     Matcher,
+    File,
+    /// What `file.withWriter` gives its closure.
+    BufferedWriter,
     /// Every closure has a subclass of its own in Groovy.
     Closure,
     /// The class of the script that runs.
@@ -127,6 +130,8 @@ impl Class {
         Self::StringBuilder,
         Self::Pattern,
         Self::Matcher,
+        Self::File,
+        Self::BufferedWriter,
         Self::Closure,
         Self::Script,
         Self::PrimitiveBoolean,
@@ -192,6 +197,8 @@ impl Class {
             Self::StringBuilder => "java.lang.StringBuilder",
             Self::Pattern => "java.util.regex.Pattern",
             Self::Matcher => "java.util.regex.Matcher",
+            Self::File => "java.io.File",
+            Self::BufferedWriter => "java.io.BufferedWriter",
             Self::Closure => "groovy.lang.Closure",
             Self::Script => "groovy.lang.Script",
             Self::PrimitiveBoolean => "boolean",
@@ -382,7 +389,8 @@ impl Class {
             | Self::Float
             | Self::Double
             | Self::BigInteger
-            | Self::BigDecimal => &[Self::Comparable],
+            | Self::BigDecimal
+            | Self::File => &[Self::Comparable],
             Self::String | Self::GString | Self::StringBuffer | Self::StringBuilder => {
                 &[Self::Comparable, Self::CharSequence]
             }

@@ -1,6 +1,7 @@
 // Writes methods.txt: every method and property that Apache Groovy finds on
 // the classes that rustgroovy supports. The order matters, because Groovy
-// suggests equally good methods in this order.
+// suggests equally good methods in this order. That order of the added methods
+// changes between runs, so copy only the sections of new classes.
 //
 //     groovy methods.groovy > methods.txt
 import org.codehaus.groovy.reflection.ClassInfo
@@ -10,7 +11,7 @@ def types = [Integer, Long, Short, Byte, Character, Boolean, Float, Double, BigI
              MapWithDefault, LinkedHashSet, HashSet, [a: 1].keySet().getClass(), [a: 1].values().getClass(),
              [a: 1].entrySet().getClass(), [a: 1].entrySet()[0].getClass(), IntRange, NumberRange, ObjectRange,
              EmptyRange, Object[], String[], StringBuffer, StringBuilder, java.util.regex.Pattern,
-             java.util.regex.Matcher, Closure]
+             java.util.regex.Matcher, File, BufferedWriter, Closure]
 def closure = { -> }.getClass()
 def script = new GroovyShell().parse('1').class
 def signature = { "${it.name}(${it.parameterTypes*.name.join(',')})".toString() }

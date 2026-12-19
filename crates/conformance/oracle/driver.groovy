@@ -1,6 +1,8 @@
 // Runs scripts on Apache Groovy and writes what each one did as JSON.
 //
-// Usage: driver.groovy RESULT_FILE LIST_FILE
+// Usage: driver.groovy RESULT_FILE LIST_FILE WORK_DIR
+//
+// WORK_DIR must be the working directory. It is emptied before each script.
 //
 // Starting a JVM for each script would take about a second each, so all of
 // them run in this one. Each gets its own GroovyShell, and changes to shared
@@ -62,11 +64,16 @@ class Driver {
 // Checked before the first script, since Driver.run overrides both.
 assert Locale.default == Locale.US && TimeZone.default.ID == 'UTC' : 'JAVA_OPTS were not applied'
 
-def (resultFile, listFile) = args.collect { new File(it) }
+def (resultFile, listFile, workDir) = args.collect { new File(it) }
+assert workDir.canonicalPath == new File('').canonicalPath : 'WORK_DIR is not the working directory'
+def run = { File script ->
+    workDir.listFiles().each { it.deleteDir() }
+    Driver.run(script)
+}
 resultFile.setText(JsonOutput.toJson([
     groovy : GroovySystem.version,
     java   : Runtime.version().toString(),
-    results: listFile.readLines('UTF-8').collect { Driver.run(new File(it)) },
+    results: listFile.readLines('UTF-8').collect { run(new File(it)) },
 ]), 'UTF-8')
 // Scripts may have left threads behind.
 System.exit(0)

@@ -39,7 +39,8 @@ Apache Groovy next to it. Compared are:
 
 `tests/conformance/origin.json` names the versions used for recording. Locale
 and time zone are fixed to `en_US` and UTC, because even `toUpperCase()`
-depends on them.
+depends on them, and messages of the operating system are in English. Each
+script starts in an empty working directory.
 
 `crates/regex/tests` compares regular expressions with recorded results of
 `java.util.regex`. `java.groovy` there records them again.
@@ -68,6 +69,7 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
   many times. Here the message is always there.
 - `$/` strings accept a few odd combinations of `$` and `/` that Apache Groovy
   refuses.
+- `File` follows the rules for paths on Linux and macOS, also on Windows.
 - Text always follows the `en_US` locale, whatever the system's is. For example
   `String.format('%.2f', 3.14159)` gives `3.14`, while Apache Groovy on a Turkish
   system gives `3,14`.
@@ -100,4 +102,6 @@ again, and a new method replaces one with the same parameters.
   Metaclasses, locale and time zone are reset between scripts; system
   properties are not.
 - Scripts cannot call `System.exit` or read standard input.
+- The working directory of a script has another path in each run, so scripts
+  should not print absolute paths.
 - Standard error is not compared.

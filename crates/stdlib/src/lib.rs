@@ -6,6 +6,7 @@
 mod callback;
 mod class;
 mod closure;
+mod file;
 mod index;
 mod instance;
 mod iterate;
@@ -18,6 +19,7 @@ mod sort;
 mod string;
 
 pub use closure::{closure_property, method_closure, set_closure_property};
+pub use file::new_file;
 pub use pattern::{matches, new_matcher, new_pattern};
 pub use printf::sprintf;
 
@@ -86,6 +88,8 @@ fn dispatch(host: &mut dyn Host, receiver: Value, name: &str, args: &[Value]) ->
             Some(Object::Entry(_)) => map::call_entry(host, receiver, name, args)?,
             Some(Object::Pattern(_)) => pattern::call_pattern(host, receiver, name, args)?,
             Some(Object::Matcher(_)) => pattern::call_matcher(host, receiver, name, args)?,
+            Some(Object::File(_)) => file::call(host, receiver, name, args)?,
+            Some(Object::Writer(_)) => file::call_writer(host, receiver, name, args)?,
             Some(Object::Closure(_)) => closure::call(host, receiver, name, args)?,
             Some(Object::Instance(_)) => instance::call(host, receiver, name, args)?,
             Some(Object::Iterator(_)) => instance::call_iterator(host, receiver, name, args)?,
@@ -411,7 +415,8 @@ fn read_property(host: &mut dyn Host, receiver: Value, name: &str) -> Result<Val
     if is_array || (class.extends(Class::Iterable) && !has_property(class, name)) {
         return map::property_of_items(host, receiver, name);
     }
-    if has_property(class, name) && receiver.as_instance(host.heap()).is_some() {
+    let has_getters = receiver.as_instance(host.heap()).is_some() || class == Class::File;
+    if has_property(class, name) && has_getters {
         let getter = format!("get{}", capitalized(name));
         return dispatch(host, receiver, &getter, &[]);
     }
@@ -443,6 +448,9 @@ pub fn set_property(host: &mut dyn Host, receiver: Value, name: &str, value: Val
     if class == Class::MapEntry && name == "value" {
         map::set_entry_value(host, receiver, value);
         return Ok(());
+    }
+    if class == Class::File && name == "text" {
+        return dispatch(host, receiver, "setText", &[value]).map(|_| ());
     }
     if class == Class::Class || has_property(class, name) {
         return host.unsupported(&format!("setting the property {name}"));
