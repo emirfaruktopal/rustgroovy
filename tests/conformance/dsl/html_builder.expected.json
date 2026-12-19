@@ -1,0 +1,7 @@
+{
+  "script_hash": "cb2254455bdad69b",
+  "stdout": "<html>\n  <head>\n    <title>Shop</title>\n  </head>\n  <body class=\"main\">\n    <h1>Products</h1>\n    <ul>\n      <li>pen</li>\n      <li>cup</li>\n    </ul>\n    <p id=\"end\">Bye</p>\n  </body>\n</html>\n",
+  "ending": {
+    "status": "completed"
+  }
+}

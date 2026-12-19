@@ -1,0 +1,7 @@
+{
+  "script_hash": "ef1afae4ef142a2c",
+  "stdout": "[name:shop, port:8080, hosts:[a.example, b.example], database:[url:jdbc:test, pool:5]]\nshop\n5\nnull\n",
+  "ending": {
+    "status": "completed"
+  }
+}

@@ -303,6 +303,9 @@ impl Resolver<'_> {
             return Ok(());
         }
         let is_package = matches!(name, "java" | "javax" | "groovy" | "org");
+        if name == self.script_class {
+            return Err(Diagnostic::unsupported("the class of the script", span));
+        }
         if script_has_property(name) || name == "args" || is_package {
             return Err(Diagnostic::unsupported(format!("`{name}`"), span));
         }
@@ -675,6 +678,12 @@ impl Resolver<'_> {
         }
         if self.implicit_object(name, target.span)?.is_some() {
             return Ok(None);
+        }
+        if self.context.class.is_none() && *name == self.script_class {
+            let message = format!(
+                "you tried to assign a value to the class '{name}'. Do you have a script with this name?"
+            );
+            return Err(Diagnostic::invalid(message, target.span));
         }
         self.check_global(name, target.span)?;
         Ok(Some(Variable::Global(self.global(name))))

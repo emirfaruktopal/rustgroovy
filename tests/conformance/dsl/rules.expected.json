@@ -1,0 +1,7 @@
+{
+  "script_hash": "483352eb20d8b2cf",
+  "stdout": "Order(ann, 50, true) -> rule members 45\nOrder(bob, 200, false) -> rule bulk 160\nOrder(cy, 10, false) -> rule members 10\ntrue\nCannot set read-only property: amount for class: Order\n",
+  "ending": {
+    "status": "completed"
+  }
+}

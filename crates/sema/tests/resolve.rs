@@ -121,9 +121,11 @@ fn uncertain_programs_are_unsupported() {
         "def getCount() { 1 }; println count",
         "def invokeMethod(String name, args) { }",
         "println Thread",
+        "println test",
     ] {
         assert_unsupported(source);
     }
+    assert_invalid("test = 1", "test");
 }
 
 #[test]

@@ -1,0 +1,7 @@
+{
+  "script_hash": "5bf3e96358269245",
+  "stdout": "prop A method mB getter B\nA\nA\nA\nA\nB\nA\nA\nA\nA\nA\nA\nA\nA\nA\ngA\ngB\ngB\n[A:x, B:y, B:z]\n",
+  "ending": {
+    "status": "completed"
+  }
+}

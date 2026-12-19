@@ -56,6 +56,16 @@ impl Interpreter<'_> {
         name: &str,
         start: usize,
     ) -> Result<Option<Value>> {
+        self.call_category_in_order(receiver, name, start, true)
+    }
+
+    fn call_category_in_order(
+        &mut self,
+        receiver: Value,
+        name: &str,
+        start: usize,
+        last_wins: bool,
+    ) -> Result<Option<Value>> {
         if self.categories.is_empty() {
             return Ok(None);
         }
@@ -69,12 +79,15 @@ impl Interpreter<'_> {
             }
             return Ok(None);
         };
-        // The last category that has such methods wins.
-        let mut found = self
-            .categories
-            .iter()
-            .rev()
-            .map(|&index| (index, self.category_methods(index, name, Some(class))));
+        // For methods the last category that has them wins, but for getters
+        // and setters Groovy takes the first.
+        let mut order = self.categories.clone();
+        if last_wins {
+            order.reverse();
+        }
+        let mut found = order
+            .into_iter()
+            .map(|index| (index, self.category_methods(index, name, Some(class))));
         let Some((index, methods)) = found.find(|(_, methods)| !methods.is_empty()) else {
             return Ok(None);
         };
@@ -126,7 +139,7 @@ impl Interpreter<'_> {
             return Ok(None);
         }
         let getter = format!("get{}", capitalized(name));
-        self.call_category(receiver, &getter, self.stack.len())
+        self.call_category_in_order(receiver, &getter, self.stack.len(), false)
     }
 
     /// Sets a property through a setter of a category in use. Returns `false`
@@ -143,7 +156,7 @@ impl Interpreter<'_> {
         let setter = format!("set{}", capitalized(name));
         let top = self.stack.len();
         self.stack.push(value);
-        let set = self.call_category(receiver, &setter, top);
+        let set = self.call_category_in_order(receiver, &setter, top, false);
         self.stack.truncate(top);
         Ok(set?.is_some())
     }

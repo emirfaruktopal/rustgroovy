@@ -1,0 +1,7 @@
+{
+  "script_hash": "1422045d1e4e1cc1",
+  "stdout": "build[compile, test][timeout:5m]\ndeploy[upload, restart][timeout:1h, retries:3, note:2m, after:2m]\n[2, 2]\n3\nnull\nNo such property: minutes for class: java.lang.Integer\nNo signature of method: run for class: Task is applicable for argument types: () values: []\n",
+  "ending": {
+    "status": "completed"
+  }
+}
