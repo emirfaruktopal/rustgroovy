@@ -39,6 +39,9 @@ class java.util.InputMismatchException java.util.NoSuchElementException () (java
 class java.util.MissingResourceException java.lang.RuntimeException (java.lang.String,java.lang.String,java.lang.String)
 class java.util.NoSuchElementException java.lang.RuntimeException () (java.lang.String) (java.lang.String,java.lang.Throwable) (java.lang.Throwable)
 class java.util.IllegalFormatException java.lang.IllegalArgumentException
+class java.util.MissingFormatArgumentException java.util.IllegalFormatException (java.lang.String)
+class java.util.UnknownFormatConversionException java.util.IllegalFormatException (java.lang.String)
+class java.util.IllegalFormatConversionException java.util.IllegalFormatException (char,java.lang.Class)
 class java.util.concurrent.TimeoutException java.lang.Exception () (java.lang.String)
 class java.util.concurrent.ExecutionException java.lang.Exception (java.lang.String,java.lang.Throwable) (java.lang.Throwable)
 class java.util.regex.PatternSyntaxException java.lang.IllegalArgumentException (java.lang.String,java.lang.String,int)

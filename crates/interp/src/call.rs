@@ -9,7 +9,7 @@ use rustgroovy_runtime::{
     missing_method, script_accepts_call, to_text,
 };
 use rustgroovy_sema::hir::{self, Expr, ExprKind};
-use rustgroovy_stdlib::call_method;
+use rustgroovy_stdlib::{call_method, sprintf};
 
 use crate::object::hook_variant;
 use crate::{Interpreter, LINE_END, at, default_value};
@@ -143,11 +143,22 @@ impl<'a> Interpreter<'a> {
         result.map(Some)
     }
 
-    /// `print` and `println`, which every value has.
+    /// `print`, `println`, `printf` and `sprintf`, which every value has.
     pub(crate) fn print_call(&mut self, name: &str, start: usize) -> Result<Option<Value>> {
-        let mut text = match (name, &self.stack[start..]) {
+        if !matches!(name, "print" | "println" | "printf" | "sprintf") {
+            return Ok(None);
+        }
+        let args = self.args(start);
+        let mut text = match (name, &args[..]) {
             ("print" | "println", &[value]) => to_text(self, value)?.to_output(),
             ("println", []) => String::new(),
+            ("printf" | "sprintf", [format, args @ ..]) if format.is_text(&self.state.heap) => {
+                let text = sprintf(self, *format, args)?;
+                if name == "sprintf" {
+                    return Ok(Some(self.state.heap.string(text)));
+                }
+                text
+            }
             _ => return Ok(None),
         };
         if name == "println" {

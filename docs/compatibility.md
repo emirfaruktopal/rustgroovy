@@ -68,6 +68,9 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
   many times. Here the message is always there.
 - `$/` strings accept a few odd combinations of `$` and `/` that Apache Groovy
   refuses.
+- Text always follows the `en_US` locale, whatever the system's is. For example
+  `String.format('%.2f', 3.14159)` gives `3.14`, while Apache Groovy on a Turkish
+  system gives `3,14`.
 
 ### Refused on purpose
 

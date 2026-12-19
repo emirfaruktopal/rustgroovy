@@ -22,6 +22,8 @@ java.lang.StringIndexOutOfBoundsException java.lang.UnsupportedOperationExceptio
 java.io.EOFException java.io.FileNotFoundException java.io.IOException java.io.UncheckedIOException
 java.util.ConcurrentModificationException java.util.EmptyStackException java.util.InputMismatchException
 java.util.MissingResourceException java.util.NoSuchElementException java.util.IllegalFormatException
+java.util.MissingFormatArgumentException java.util.UnknownFormatConversionException
+java.util.IllegalFormatConversionException
 java.util.concurrent.TimeoutException java.util.concurrent.ExecutionException
 java.util.regex.PatternSyntaxException
 groovy.lang.GroovyRuntimeException groovy.lang.MissingFieldException groovy.lang.MissingMethodException

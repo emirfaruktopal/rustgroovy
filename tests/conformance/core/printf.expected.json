@@ -1,0 +1,7 @@
+{
+  "script_hash": "868a9d0d06d191cf",
+  "stdout": "1|2\nx\nnone\n1 2\n1\ngs 2\nk!\n005\nff\n  2.3|\n1;2;\njava.lang.NullPointerException: Cannot invoke \"Object.getClass()\" because \"arg\" is null\njava.util.IllegalFormatConversionException: d != java.lang.String\n",
+  "ending": {
+    "status": "completed"
+  }
+}

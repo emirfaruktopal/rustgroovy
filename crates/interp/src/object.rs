@@ -169,7 +169,10 @@ impl<'a> Interpreter<'a> {
 
     /// Creates an exception of a library.
     fn construct_library(&mut self, class: Class, start: usize) -> Result<Value> {
-        if !class.is_throwable() || class.is_abstract() {
+        // These build their message from the arguments.
+        let builds_message =
+            class.name().starts_with("java.util.") && class.name().contains("Format");
+        if !class.is_throwable() || class.is_abstract() || builds_message {
             return self.refuse(&format!("creating objects of {}", class.name()));
         }
         let (message, cause) = match self.stack[start..] {

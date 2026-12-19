@@ -1,6 +1,6 @@
 use rustgroovy_runtime::{
-    Choice, Class, Fault, Host, Result, Value, choose, compare, java_equals, java_power,
-    parse_number, to_java_text, to_text,
+    Choice, Class, Fault, Host, Object, Result, Value, choose, compare, items_of, java_equals,
+    java_power, parse_number, to_java_text, to_text,
 };
 
 use crate::cast_all;
@@ -84,6 +84,19 @@ pub(crate) fn call_static(
         ("isCase", [value]) => {
             let found = rustgroovy_runtime::is_case(host, Value::Class(class), *value)?;
             Some(Value::Boolean(found))
+        }
+        ("format", [format, args @ ..])
+            if class == Class::String && format.is_text(host.heap()) =>
+        {
+            let format = to_text(host, *format)?.to_output();
+            let args = match *args {
+                [array] if matches!(host.heap().object(array), Some(Object::Array(_))) => {
+                    items_of(host, array)?
+                }
+                _ => args.to_vec(),
+            };
+            let text = crate::printf::java_format(host, &format, &args)?;
+            Some(host.string(text))
         }
         ("valueOf", [value]) if class == Class::String => {
             let text = to_java_text(host, *value)?;

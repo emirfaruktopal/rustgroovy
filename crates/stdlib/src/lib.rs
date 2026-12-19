@@ -13,11 +13,13 @@ mod list;
 mod map;
 mod number;
 mod pattern;
+mod printf;
 mod sort;
 mod string;
 
 pub use closure::{closure_property, method_closure, set_closure_property};
 pub use pattern::{matches, new_matcher, new_pattern};
+pub use printf::sprintf;
 
 use rustgroovy_runtime::{
     Class, Fault, GString, Heap, Host, Object, Operator, Result, Value, binary, capitalized, cast,

@@ -145,6 +145,8 @@ fn unsupported_behavior_stops_the_script() {
         "print 1; assert 1 == 2 : 'message'",
         "print 1; println 'abc'.bytes",
         "print 1; def f(a) { 1 }; def f(int a) { 2 }; f((Object) 1)",
+        "print 1; String.format('%-d', 5)",
+        "print 1; printf('%tY', 0)",
     ];
     for source in cases {
         let (output, result) = run_script(source);
