@@ -19,6 +19,12 @@ impl Parser<'_> {
             Abstract, Class, Enum, Final, Interface, Private, Protected, Public, Static,
         };
         let mut at = 0;
+        while self.is_symbol_ahead(at, Symbol::At) && self.name_ahead(at + 1).is_some() {
+            at += 2;
+            while self.is_symbol_ahead(at, Symbol::Dot) && self.name_ahead(at + 1).is_some() {
+                at += 2;
+            }
+        }
         loop {
             match self.ahead(at).kind {
                 TokenKind::Keyword(Class | Interface | Enum) => return true,
@@ -85,10 +91,16 @@ impl Parser<'_> {
         }
     }
 
-    /// Parses a class with its modifiers.
+    /// Parses a class with its annotations and modifiers.
     pub(crate) fn class(&mut self) -> Result<Class> {
+        let mut annotations = Vec::new();
+        while self.eat(Symbol::At) {
+            annotations.push(self.type_ref()?);
+        }
         let modifiers = self.modifiers()?;
-        self.class_after(modifiers)
+        let mut class = self.class_after(modifiers)?;
+        class.annotations = annotations;
+        Ok(class)
     }
 
     fn class_after(&mut self, modifiers: Modifiers) -> Result<Class> {
@@ -111,6 +123,7 @@ impl Parser<'_> {
             constants: Vec::new(),
             members: Vec::new(),
             names: Default::default(),
+            annotations: Vec::new(),
         };
         self.class_body(class)
     }
@@ -188,6 +201,7 @@ impl Parser<'_> {
             constants: Vec::new(),
             members: Vec::new(),
             names: Default::default(),
+            annotations: Vec::new(),
         })?;
         // It shares the variables around it like a closure.
         if let Some(outer) = self.names.last_mut() {

@@ -8,6 +8,7 @@ pub mod hir;
 mod scope;
 mod statement;
 mod traits;
+mod transform;
 
 use std::collections::{HashMap, HashSet};
 
@@ -44,6 +45,8 @@ pub struct Session {
     scope: Scope,
     /// The traits of the pieces so far, which later classes copy.
     traits: Vec<ast::Class>,
+    /// What the imports of the pieces so far bring in.
+    imports: Vec<String>,
 }
 
 impl Session {
@@ -98,7 +101,16 @@ impl Session {
             traits: HashSet::new(),
             trait_fields: HashMap::new(),
         };
-        let expanded = traits::expand(&script.classes, &self.traits)?;
+        let imports = self.imports.iter().map(String::as_str);
+        let imports: Vec<_> = imports
+            .chain(script.imports.iter().map(|ty| ty.name.as_str()))
+            .collect();
+        let is_trait = |name: &str| {
+            let mut classes = self.traits.iter().chain(&script.classes);
+            classes.any(|class| class.kind == ast::ClassKind::Trait && class.name == name)
+        };
+        let classes = transform::expand(&script.classes, &imports, is_trait)?;
+        let expanded = traits::expand(&classes, &self.traits)?;
         resolver.traits = expanded.traits;
         resolver.trait_fields = expanded.fields;
         let first_class = resolver.classes.len();
@@ -126,6 +138,8 @@ impl Session {
             .iter()
             .filter(|class| class.kind == ast::ClassKind::Trait);
         self.traits.extend(new_traits.cloned());
+        self.imports
+            .extend(script.imports.iter().map(|ty| ty.name.clone()));
         self.program = hir::Program {
             main: hir::Body {
                 slots: resolver.scope.slots(),

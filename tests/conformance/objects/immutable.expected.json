@@ -1,0 +1,7 @@
+{
+  "script_hash": "c541be975614a684",
+  "stdout": "Item(pen, 2, true, 1.5, RED, Tag(new))\nItem(cup, 0, false, null, GREEN, null)\nItem(null, 0, false, null, null, null)\nItem(null, 0, false, null, null, null)\ntrue\nfalse\ntrue\n7590\n0\nset: groovy.lang.ReadOnlyPropertyException: Cannot set read-only property: name for class: Item\nset count: groovy.lang.ReadOnlyPropertyException: Cannot set read-only property: count for class: Item\nsetter: groovy.lang.MissingMethodException: No signature of method: setName for class: Item is applicable for argument types: (String) values: [other]\nPossible solutions: getName(), getDone(), getTag(), stream(), getAt(java.lang.String)\nunknown name: groovy.lang.MissingPropertyException: No such property: nme for class: Item\nPossible solutions: name, done, tag\nsome arguments: groovy.lang.GroovyRuntimeException: Could not find matching constructor for: Item(String)\nconverted: java.lang.String\npen 2 true new\n",
+  "ending": {
+    "status": "completed"
+  }
+}

@@ -194,6 +194,18 @@ new A().hi()
 }
 
 #[test]
+fn the_repl_keeps_imports() {
+    let (stdout, stderr) = repl(
+        "import groovy.transform.Canonical
+@Canonical class A { int a }
+new A(1)
+",
+    );
+    assert_eq!(stdout, "===> A(1)\n");
+    assert_eq!(stderr, "");
+}
+
+#[test]
 fn the_repl_goes_on_after_errors() {
     let (stdout, stderr) = repl(
         "def a = 1 / 0

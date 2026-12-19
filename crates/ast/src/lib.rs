@@ -17,6 +17,8 @@ pub struct Script {
     pub classes: Vec<Class>,
     /// The names that closures in the statements use.
     pub captured: BTreeSet<String>,
+    /// What the imports bring in, such as `groovy.transform.*`.
+    pub imports: Vec<TypeRef>,
 }
 
 /// A class, interface or enum, or the body of an anonymous class.
@@ -42,6 +44,8 @@ pub struct Class {
     pub members: Vec<Member>,
     /// The names that the code in the body uses.
     pub names: BTreeSet<String>,
+    /// The annotations in front of it, such as `@Canonical`.
+    pub annotations: Vec<TypeRef>,
 }
 
 /// The words that declare a class.

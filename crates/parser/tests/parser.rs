@@ -395,6 +395,9 @@ fn classes_and_exceptions() {
         "class A { }",
         "public class A { }",
         "trait T { }",
+        "import groovy.transform.*",
+        "import groovy.transform.Canonical\n@Canonical class A { }",
+        "@groovy.transform.Immutable final class A { }",
         "try { } catch (e) { }",
         "new A()",
         "def <T> T f() { }",
@@ -409,6 +412,8 @@ fn classes_and_exceptions() {
 fn later_features_are_not_syntax_errors() {
     for source in [
         "import java.util.List",
+        "import groovy.transform.Canonical as C",
+        "@Canonical(includes = 'a') class A { }",
         "@Field x = 1",
         "int[] x = y",
         "x = (List<?>) y",

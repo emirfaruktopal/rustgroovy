@@ -1,0 +1,7 @@
+{
+  "script_hash": "34b67888dfe7ea3e",
+  "stdout": "Person(Ann, 3, [a])\nPerson(Bob, 0, null)\nPerson(null, 0, null)\nPerson(Cy, 9, null)\ntrue\nfalse\nfalse\nfalse\n255777223\n26083133\n1\nPerson(Ann, 5, [a])\ntoo many: groovy.lang.GroovyRuntimeException: Could not find matching constructor for: Person(String, Integer, ArrayList, Integer)\nwrong type: groovy.lang.GroovyRuntimeException: Could not find matching constructor for: Person(Integer, String)\ntrue\n1954993311\n-1493888475\nValues(false, null, 0, 0.0, null, null)\nPoint(1, origin)\nPoint(null, origin)\nPoint(1, 2)\nPoint(null, 2)\nunknown name: groovy.lang.MissingPropertyException: No such property: z for class: Point\nPossible solutions: x, y\nPoint([1, 2], origin)\nBox(4)\ntrue\nown toString\n7\ntrue\nfalse\nMade(xx)\nno tuple constructor: groovy.lang.GroovyRuntimeException: Could not find matching constructor for: Made(String)\nSub(x)\nSub(1)\ntrue\nbase\nGetter(from getter)\ntrue\nNode(root, [Node(leaf, [])])\n[Node(n, []):2]\nnamed arguments: groovy.lang.GroovyRuntimeException: Could not find named-arg compatible constructor. Expecting one of:\nSingle(Map)\nSingle()\n",
+  "ending": {
+    "status": "completed"
+  }
+}

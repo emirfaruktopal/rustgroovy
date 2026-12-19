@@ -20,6 +20,7 @@ impl Parser<'_> {
             functions: Vec::new(),
             classes: Vec::new(),
             captured: Default::default(),
+            imports: Vec::new(),
         };
         while self.token().kind != TokenKind::End {
             if self.eat(Symbol::Semicolon) {
@@ -27,6 +28,11 @@ impl Parser<'_> {
             }
             if self.class_starts() {
                 script.classes.push(self.class()?);
+                self.end_statement()?;
+                continue;
+            }
+            if self.is_keyword(Keyword::Import) {
+                script.imports.push(self.import()?);
                 self.end_statement()?;
                 continue;
             }
@@ -43,6 +49,36 @@ impl Parser<'_> {
         }
         script.captured = self.names.pop().unwrap_or_default().captured;
         Ok(script)
+    }
+
+    /// Parses an import of what `@Canonical` and `@Immutable` need.
+    fn import(&mut self) -> Result<TypeRef> {
+        let start = self.span();
+        self.advance();
+        let mut name = String::new();
+        while let Some(part) = self.name_ahead(0) {
+            name += part;
+            self.advance();
+            if !self.eat(Symbol::Dot) {
+                break;
+            }
+            name.push('.');
+            if self.eat(Symbol::Star) {
+                name.push('*');
+                break;
+            }
+        }
+        let supported = matches!(
+            name.as_str(),
+            "groovy.transform.Canonical" | "groovy.transform.Immutable" | "groovy.transform.*"
+        );
+        if !supported || self.is_keyword(Keyword::As) {
+            return Err(Diagnostic::unsupported("imports", start));
+        }
+        Ok(TypeRef {
+            name,
+            span: self.span_since(start),
+        })
     }
 
     pub(crate) fn end_statement(&mut self) -> Result<()> {

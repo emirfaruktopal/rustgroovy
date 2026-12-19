@@ -4,8 +4,8 @@
 use rustgroovy_ast::Visibility;
 use rustgroovy_runtime::{
     Array, Choice, Class, ClassKind, Fault, Instance, Object, Result, Value, capitalized, cast,
-    cast_argument, choose, entry_value, has_method, items_of, library_overloads, missing_in_class,
-    missing_in_object, to_text,
+    cast_argument, choose, decapitalized, entry_value, has_method, items_of, library_overloads,
+    missing_in_class, missing_in_object, to_text,
 };
 use rustgroovy_sema::hir::{self, Action, OUTER_FIELD};
 use rustgroovy_stdlib::{call_method, get_property};
@@ -127,6 +127,16 @@ impl<'a> Interpreter<'a> {
             && let top = self.stack.len()
             && let Some(chosen) = self.choose_constructor(index, top)?
         {
+            // Here Groovy does not give null to a single parameter.
+            if !chosen.1.is_empty() {
+                return Err(Fault::exception(
+                    "groovy.lang.GroovyRuntimeException",
+                    format!(
+                        "Could not find named-arg compatible constructor. Expecting one of:\n{0}(Map)\n{0}()",
+                        class.name()
+                    ),
+                ));
+            }
             self.run_constructor(object, index, chosen, top)?;
             for entry in items_of(self, map)? {
                 let Some(Object::Entry(parts)) = self.state.heap.object(entry) else {
@@ -162,7 +172,22 @@ impl<'a> Interpreter<'a> {
         if !class.is_throwable() || class.is_abstract() {
             return self.refuse(&format!("creating objects of {}", class.name()));
         }
-        let (message, cause) = self.throwable_args(class, start)?;
+        let (message, cause) = match self.stack[start..] {
+            // What `@Canonical` and `@Immutable` throw for an unknown name.
+            [name, Value::Class(of)]
+                if class.name() == "groovy.lang.MissingPropertyException"
+                    && let Some(index) = of.index()
+                    && name.is(&self.state.heap, Class::String) =>
+            {
+                let name = to_text(self, name)?.to_output();
+                let Fault::Exception { message, .. } = *self.missing_property(index, &name) else {
+                    unreachable!("a missing property is an exception")
+                };
+                let message = message.unwrap_or_default();
+                (self.state.heap.string(message), Value::Null)
+            }
+            _ => self.throwable_args(class, start)?,
+        };
         let object = Instance {
             class,
             fields: vec![message, cause],
@@ -986,16 +1011,4 @@ pub(crate) fn superclasses(class: Class) -> Vec<Class> {
 fn same_params(a: &hir::Function, b: &hir::Function) -> bool {
     let classes = |f: &hir::Function| f.params.iter().map(|p| p.class).collect::<Vec<_>>();
     classes(a) == classes(b)
-}
-
-/// The property that a getter reads, by the rules of `java.beans.Introspector`.
-fn decapitalized(name: &str) -> String {
-    let mut letters = name.chars();
-    match (letters.next(), letters.next()) {
-        (Some(first), Some(second)) if first.is_uppercase() && second.is_uppercase() => {
-            name.to_owned()
-        }
-        (Some(first), _) => first.to_lowercase().chain(name.chars().skip(1)).collect(),
-        (None, _) => String::new(),
-    }
 }

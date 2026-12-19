@@ -94,6 +94,25 @@ fn final_variables_keep_their_value() {
 }
 
 #[test]
+fn annotations_of_classes_are_checked() {
+    assert_invalid("@Canonical class A { }", "Canonical");
+    for source in [
+        "import groovy.transform.*\n@ToString class A { }",
+        "import groovy.transform.*\n@Canonical @Immutable class A { }",
+        "import groovy.transform.Canonical\n@Canonical enum E { X }",
+        "import groovy.transform.Canonical\ntrait T { }\n@Canonical class A implements T { }",
+        "import groovy.transform.Canonical\n@Canonical class A extends Exception { def a }",
+        "import groovy.transform.Immutable\n@Immutable class A { List a }",
+        "import groovy.transform.Immutable\n@Immutable class A { def a }",
+        "import groovy.transform.Immutable\n@Immutable class A { String a = 'x' }",
+        "import groovy.transform.Immutable\n@Immutable class A { private int a }",
+        "import groovy.transform.Immutable\nclass B { }\n@Immutable class A extends B { }",
+    ] {
+        assert_unsupported(source);
+    }
+}
+
+#[test]
 fn uncertain_programs_are_unsupported() {
     for source in [
         "println(1 + (Object) 2)",

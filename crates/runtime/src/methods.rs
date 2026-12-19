@@ -291,6 +291,18 @@ pub fn capitalized(name: &str) -> String {
     }
 }
 
+/// The property that a getter reads, by the rules of `java.beans.Introspector`.
+pub fn decapitalized(name: &str) -> String {
+    let mut letters = name.chars();
+    match (letters.next(), letters.next()) {
+        (Some(first), Some(second)) if first.is_uppercase() && second.is_uppercase() => {
+            name.to_owned()
+        }
+        (Some(first), _) => first.to_lowercase().chain(name.chars().skip(1)).collect(),
+        (None, _) => String::new(),
+    }
+}
+
 /// The parameter types of the methods of a library class that accept a call,
 /// or `None` if one of them is not known here.
 pub fn library_overloads(
