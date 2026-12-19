@@ -22,6 +22,9 @@ impl Parser<'_> {
         loop {
             match self.ahead(at).kind {
                 TokenKind::Keyword(Class | Interface | Enum) => return true,
+                TokenKind::Name(ref name) if name == "trait" => {
+                    return matches!(self.ahead(at + 1).kind, TokenKind::Name(_));
+                }
                 TokenKind::Keyword(Abstract | Final | Private | Protected | Public | Static) => {
                     at += 1;
                 }
@@ -92,6 +95,7 @@ impl Parser<'_> {
         let kind = match self.advance().kind {
             TokenKind::Keyword(Keyword::Interface) => ClassKind::Interface,
             TokenKind::Keyword(Keyword::Enum) => ClassKind::Enum,
+            TokenKind::Name(_) => ClassKind::Trait,
             _ => ClassKind::Class,
         };
         let (name, name_span) = self.expect_name()?;
@@ -121,13 +125,15 @@ impl Parser<'_> {
                     superclass = Some(self.type_ref()?);
                     continue;
                 }
-                kind == ClassKind::Interface
+                matches!(kind, ClassKind::Interface | ClassKind::Trait)
             } else if self.eat_keyword(Keyword::Implements) {
                 kind != ClassKind::Interface
             } else {
                 break;
             };
-            if !list || !interfaces.is_empty() {
+            // A trait lists other traits after `extends` and interfaces after
+            // `implements`.
+            if !list || (!interfaces.is_empty() && kind != ClassKind::Trait) {
                 return Err(self.unexpected());
             }
             interfaces.push(self.type_ref()?);

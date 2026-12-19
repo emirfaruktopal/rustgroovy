@@ -53,6 +53,8 @@ pub enum ClassKind {
     Interface,
     /// `enum`
     Enum,
+    /// `trait`
+    Trait,
 }
 
 /// The modifiers of a class or of a member.

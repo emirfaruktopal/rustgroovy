@@ -394,6 +394,7 @@ fn classes_and_exceptions() {
     for source in [
         "class A { }",
         "public class A { }",
+        "trait T { }",
         "try { } catch (e) { }",
         "new A()",
         "def <T> T f() { }",
@@ -411,7 +412,6 @@ fn later_features_are_not_syntax_errors() {
         "@Field x = 1",
         "int[] x = y",
         "x = (List<?>) y",
-        "trait T { }",
         "def x = switch (a) { case 1 -> 2 }",
         "static f() { }",
         "x instanceof String s",

@@ -42,6 +42,7 @@ impl Resolver<'_> {
                 access,
             } => {
                 if let E::Super = object.kind {
+                    self.check_super(span)?;
                     ExprKind::SuperProperty(name.clone())
                 } else if let Some(field) = self.this_field(expr) {
                     ExprKind::Read(field.0)
@@ -52,6 +53,7 @@ impl Resolver<'_> {
                 {
                     ExprKind::Class(class)
                 } else {
+                    self.check_trait_static(object, span)?;
                     ExprKind::Property {
                         object: self.boxed(object)?,
                         name: name.clone(),
@@ -152,7 +154,7 @@ impl Resolver<'_> {
                 prefix,
                 increment,
                 target,
-            } => match self.target(target)? {
+            } => match self.check_step(target, *prefix)? {
                 Target::Place(place) => ExprKind::StepPlace {
                     place: Box::new(place),
                     prefix: *prefix,
@@ -171,6 +173,9 @@ impl Resolver<'_> {
             }
             E::As(value, ty) => {
                 let class = self.class(Some(ty))?;
+                if self.is_trait(class) {
+                    return Err(Diagnostic::unsupported("`as` with a trait", ty.span));
+                }
                 let value = self.expression(value)?;
                 ExprKind::As(class, Box::new(unboxed(value, class, None)))
             }
@@ -318,6 +323,53 @@ impl Resolver<'_> {
         Ok(())
     }
 
+    /// In a trait, `super` means the trait before it, which classes do not
+    /// keep.
+    fn check_super(&self, span: Span) -> Result<()> {
+        match self.context.trait_method {
+            Some(_) => Err(Diagnostic::unsupported("`super` in a trait", span)),
+            None => Ok(()),
+        }
+    }
+
+    /// Groovy's compiler rejects `++` and `--` on the fields of a trait in
+    /// its methods.
+    fn check_step(&mut self, target: &ast::Expr, prefix: bool) -> Result<Target> {
+        let fields = self
+            .context
+            .trait_method
+            .and_then(|span| self.trait_fields.get(&span));
+        let name = match &target.kind {
+            ast::ExprKind::Name(name) if self.scope.find(name).is_none() => Some(name),
+            ast::ExprKind::Property { object, name, .. } if object.kind == ast::ExprKind::This => {
+                Some(name)
+            }
+            _ => None,
+        };
+        if let (Some(fields), Some(name)) = (fields, name)
+            && fields.contains(name)
+        {
+            let place = if prefix { "Prefix" } else { "Postfix" };
+            let message = format!(
+                "{place} expressions on trait fields/properties are not supported in traits."
+            );
+            return Err(Diagnostic::invalid(message, target.span));
+        }
+        self.target(target)
+    }
+
+    /// Groovy keeps the static members of a trait in each class that
+    /// implements it, and fails in its own way on the trait itself.
+    fn check_trait_static(&self, object: &ast::Expr, span: Span) -> Result<()> {
+        match self.qualified_class(object) {
+            Some(class) if self.is_trait(class) => Err(Diagnostic::unsupported(
+                "static members through the trait itself",
+                span,
+            )),
+            _ => Ok(()),
+        }
+    }
+
     /// The class that a name such as `java.lang.Integer` stands for.
     fn qualified_class(&self, expr: &ast::Expr) -> Option<Class> {
         fn path(expr: &ast::Expr) -> Option<String> {
@@ -350,10 +402,12 @@ impl Resolver<'_> {
         if let Some(target) = target
             && target.kind == ast::ExprKind::Super
         {
+            self.check_super(span)?;
             let args = check_arguments(self.expressions(args)?)?;
             return Ok(ExprKind::CallSuper(name.to_owned(), args));
         }
         if let Some(target) = target {
+            self.check_trait_static(target, span)?;
             // The target comes first, so that closures get their numbers in
             // the order of the source.
             return Ok(ExprKind::CallMethod {
@@ -476,6 +530,7 @@ impl Resolver<'_> {
             access: access @ (Access::Plain | Access::Safe),
         } = &target.kind
         {
+            self.check_trait_static(object, target.span)?;
             return Ok(ExprKind::SetProperty {
                 object: self.boxed(object)?,
                 name: name.clone(),
@@ -571,6 +626,7 @@ impl Resolver<'_> {
                 name,
                 access: Access::Plain,
             } if object.kind != E::Super => {
+                self.check_trait_static(object, target.span)?;
                 Some(hir::Place::Property(self.expression(object)?, name.clone()))
             }
             E::Index {

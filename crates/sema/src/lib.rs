@@ -7,8 +7,9 @@ mod expression;
 pub mod hir;
 mod scope;
 mod statement;
+mod traits;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use rustgroovy_ast as ast;
 use rustgroovy_diagnostics::{Diagnostic, Span};
@@ -41,6 +42,8 @@ pub struct Session {
     parents: Vec<Parent>,
     /// The local variables outside of methods.
     scope: Scope,
+    /// The traits of the pieces so far, which later classes copy.
+    traits: Vec<ast::Class>,
 }
 
 impl Session {
@@ -92,9 +95,14 @@ impl Session {
             scope: Scope::default(),
             returns: hir::Returns::Value(Class::Object),
             assertion: None,
+            traits: HashSet::new(),
+            trait_fields: HashMap::new(),
         };
+        let expanded = traits::expand(&script.classes, &self.traits)?;
+        resolver.traits = expanded.traits;
+        resolver.trait_fields = expanded.fields;
         let first_class = resolver.classes.len();
-        let classes = resolver.declare_classes(&script.classes)?;
+        let classes = resolver.declare_classes(&expanded.classes)?;
         resolver.check_signatures()?;
         let first_closure = resolver.closures.len();
         for (index, class) in classes {
@@ -113,6 +121,11 @@ impl Session {
         resolver.name_closures(first_closure, old.len(), first_class);
         self.parents = resolver.parents;
         self.infos = resolver.infos;
+        let new_traits = script
+            .classes
+            .iter()
+            .filter(|class| class.kind == ast::ClassKind::Trait);
+        self.traits.extend(new_traits.cloned());
         self.program = hir::Program {
             main: hir::Body {
                 slots: resolver.scope.slots(),
@@ -199,6 +212,11 @@ struct Resolver<'a> {
     returns: hir::Returns,
     /// The power assertion whose condition is being resolved.
     assertion: Option<assertion::Assertion>,
+    /// The names of the traits of the script.
+    traits: HashSet<String>,
+    /// For the name of each method that comes from a trait, the names of the
+    /// fields of that trait.
+    trait_fields: HashMap<Span, Vec<String>>,
 }
 
 impl Resolver<'_> {

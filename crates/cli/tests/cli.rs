@@ -182,6 +182,18 @@ out
 }
 
 #[test]
+fn the_repl_keeps_traits() {
+    let (stdout, stderr) = repl(
+        "trait T { def hi() { 'hi' } }
+class A implements T {}
+new A().hi()
+",
+    );
+    assert_eq!(stdout, "===> hi\n");
+    assert_eq!(stderr, "");
+}
+
+#[test]
 fn the_repl_goes_on_after_errors() {
     let (stdout, stderr) = repl(
         "def a = 1 / 0

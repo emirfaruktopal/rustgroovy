@@ -20,6 +20,8 @@ pub(crate) struct Info {
     is_static: bool,
     is_final: bool,
     is_abstract: bool,
+    /// Whether it was declared as a trait.
+    is_trait: bool,
     /// Whether its class exists, or is being created.
     state: State,
     type_params: Vec<(String, Class)>,
@@ -55,6 +57,8 @@ pub(crate) struct Context {
     pub(crate) is_static: bool,
     /// Whether final fields can be assigned.
     pub(crate) initializes: bool,
+    /// The name of the method if it comes from a trait.
+    pub(crate) trait_method: Option<Span>,
 }
 
 /// What a name for a class stands for.
@@ -162,6 +166,7 @@ impl Resolver<'_> {
             is_static,
             is_final: class.modifiers.is_final,
             is_abstract: class.modifiers.is_abstract,
+            is_trait: outer.is_none() && self.traits.contains(&class.name),
             state: State::New,
             type_params: Vec::new(),
             missing: Vec::new(),
@@ -275,6 +280,7 @@ impl Resolver<'_> {
             ClassKind::Enum => runtime::ClassKind::Enum,
             ClassKind::Class if info.is_abstract => runtime::ClassKind::Abstract,
             ClassKind::Class => runtime::ClassKind::Class,
+            ClassKind::Trait => unreachable!("traits become interfaces first"),
         };
         let above = match info.kind {
             ClassKind::Interface => None,
@@ -354,6 +360,7 @@ impl Resolver<'_> {
             class: Some(index),
             is_static,
             initializes: false,
+            trait_method: None,
         };
         Saved {
             scope: std::mem::take(&mut self.scope),
@@ -746,6 +753,7 @@ impl Resolver<'_> {
             ClassKind::Interface => true,
             ClassKind::Enum => has_bodies,
             ClassKind::Class => self.infos[index].is_abstract,
+            ClassKind::Trait => unreachable!("traits become interfaces first"),
         };
         if let Some(demand) = demands.first()
             && !may_miss
@@ -823,9 +831,12 @@ impl Resolver<'_> {
             }
             self.current = Parent::Method(index, number);
             self.context.is_static = modifiers.is_static;
+            let span = function.name_span;
+            self.context.trait_method = self.trait_fields.contains_key(&span).then_some(span);
             let code = self.function(function)?;
             self.classes[index].methods[number].function = code;
         }
+        self.context.trait_method = None;
         self.static_initializers(index, decl)
     }
 
@@ -1025,6 +1036,9 @@ impl Resolver<'_> {
         // Closures in the arguments get their numbers first.
         let mut args = crate::expression::check_arguments(self.expressions(args)?)?;
         if let Some(body) = body {
+            if self.is_trait(class) {
+                return unsupported("anonymous classes of traits", ty.span);
+            }
             let above = (class, ty.span);
             let index = match class.is_interface() {
                 true => self.anonymous_class(body, None, &[above])?,
@@ -1115,6 +1129,12 @@ impl Resolver<'_> {
             at = info.outer.filter(|_| !info.is_static);
         }
         invalid(format!("there is no object of {} here", ty.name), ty.span)
+    }
+
+    pub(crate) fn is_trait(&self, class: Class) -> bool {
+        class
+            .index()
+            .is_some_and(|index| self.infos[index].is_trait)
     }
 
     /// Finds a class by the name that the code uses for it.
