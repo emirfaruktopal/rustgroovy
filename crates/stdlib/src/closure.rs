@@ -63,10 +63,20 @@ pub fn method_closure(host: &mut dyn Host, owner: Value, name: &str, max_params:
 
 /// Calls a closure with a value as the delegate, for `with` and `tap`.
 pub(crate) fn call_with(host: &mut dyn Host, value: Value, closure: Value) -> Result<Value> {
+    call_delegated(host, closure, value, &[value])
+}
+
+/// Calls a copy of a closure that looks up names in `delegate` first.
+pub(crate) fn call_delegated(
+    host: &mut dyn Host,
+    closure: Value,
+    delegate: Value,
+    args: &[Value],
+) -> Result<Value> {
     let copy = copy(host, closure);
-    set_delegate(host, copy, value);
+    set_delegate(host, copy, delegate);
     set_strategy(host, copy, DELEGATE_FIRST);
-    host.call(copy, &[value])
+    host.call(copy, args)
 }
 
 fn set_delegate(host: &mut dyn Host, value: Value, delegate: Value) {

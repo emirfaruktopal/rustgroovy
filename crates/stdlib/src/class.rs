@@ -122,6 +122,7 @@ pub(crate) fn call_static(
             )?))
         }
         _ if class == Class::Math => call_math(host, name, args)?,
+        _ if class == Class::JsonOutput => crate::json::call_output(host, name, args)?,
         _ if class.is_number() => call_on_number_class(host, class, name, args)?,
         _ => None,
     };

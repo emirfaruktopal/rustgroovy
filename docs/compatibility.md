@@ -89,6 +89,13 @@ until they behave the same:
 - regular expressions with a repeated part that can be empty, as in `(a*)*`,
   groups repeated with `{0,1}`, repeated groups in a lookbehind, and classes
   like `\p{L}`
+- in `groovy.json`: slurper settings such as `setType`, input other than text
+  or a `File` (and files of 2,000,000 bytes or more, which Groovy reads with
+  another parser), `JsonGenerator`, `StreamingJsonBuilder`, objects of the
+  script's classes in `toJson`, and a few malformed numbers, escapes and
+  `prettyPrint` inputs whose error messages were not ported
+- changing the lists that a JSON builder makes from several arguments
+  (`Arrays$ArrayList`), and keys of a slurped map that are not strings
 
 ### The REPL
 

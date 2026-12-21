@@ -42,6 +42,9 @@ pub enum Class {
     GroupList,
     /// What `list.asImmutable()` returns.
     UnmodifiableList,
+    /// What `Arrays.asList` returns, such as the arguments of a call in a
+    /// JSON builder.
+    ArraysList,
     LinkedHashMap,
     HashMap,
     TreeMap,
@@ -69,6 +72,13 @@ pub enum Class {
     File,
     /// What `file.withWriter` gives its closure.
     BufferedWriter,
+    JsonSlurper,
+    JsonOutput,
+    JsonBuilder,
+    /// The delegate of the closures that build JSON.
+    JsonDelegate,
+    /// What `JsonSlurper` makes of a JSON object.
+    LazyMap,
     /// Every closure has a subclass of its own in Groovy.
     Closure,
     /// The class of the script that runs.
@@ -132,6 +142,11 @@ impl Class {
         Self::Matcher,
         Self::File,
         Self::BufferedWriter,
+        Self::JsonSlurper,
+        Self::JsonOutput,
+        Self::JsonBuilder,
+        Self::JsonDelegate,
+        Self::LazyMap,
         Self::Closure,
         Self::Script,
         Self::PrimitiveBoolean,
@@ -177,6 +192,7 @@ impl Class {
             Self::Tuple2 => "groovy.lang.Tuple2",
             Self::GroupList => "org.codehaus.groovy.runtime.StringGroovyMethods$GroupList",
             Self::UnmodifiableList => "java.util.Collections$UnmodifiableRandomAccessList",
+            Self::ArraysList => "java.util.Arrays$ArrayList",
             Self::LinkedHashMap => "java.util.LinkedHashMap",
             Self::HashMap => "java.util.HashMap",
             Self::TreeMap => "java.util.TreeMap",
@@ -199,6 +215,11 @@ impl Class {
             Self::Matcher => "java.util.regex.Matcher",
             Self::File => "java.io.File",
             Self::BufferedWriter => "java.io.BufferedWriter",
+            Self::JsonSlurper => "groovy.json.JsonSlurper",
+            Self::JsonOutput => "groovy.json.JsonOutput",
+            Self::JsonBuilder => "groovy.json.JsonBuilder",
+            Self::JsonDelegate => "groovy.json.JsonDelegate",
+            Self::LazyMap => "org.apache.groovy.json.internal.LazyMap",
             Self::Closure => "groovy.lang.Closure",
             Self::Script => "groovy.lang.Script",
             Self::PrimitiveBoolean => "boolean",
@@ -230,7 +251,14 @@ impl Class {
     pub fn find(name: &str) -> Option<Self> {
         let mut built_in = Self::ALL.iter().copied();
         let found = built_in.find(|class| match class {
-            Self::Pattern | Self::Matcher => class.name() == name,
+            // These need an import.
+            Self::Pattern
+            | Self::Matcher
+            | Self::JsonSlurper
+            | Self::JsonOutput
+            | Self::JsonBuilder
+            | Self::JsonDelegate
+            | Self::LazyMap => class.name() == name,
             Self::Entry => matches!(name, "Map.Entry" | "java.util.Map.Entry"),
             _ => class.name() == name || class.simple_name() == name,
         });
@@ -400,12 +428,13 @@ impl Class {
             | Self::ArrayList
             | Self::Tuple2
             | Self::GroupList
-            | Self::UnmodifiableList => &[Self::List],
+            | Self::UnmodifiableList
+            | Self::ArraysList => &[Self::List],
             Self::IntRange | Self::NumberRange | Self::ObjectRange | Self::EmptyRange => {
                 &[Self::Range]
             }
             Self::HashSet | Self::KeySet | Self::EntrySet => &[Self::Set],
-            Self::HashMap | Self::TreeMap | Self::MapWithDefault => &[Self::Map],
+            Self::HashMap | Self::TreeMap | Self::MapWithDefault | Self::LazyMap => &[Self::Map],
             Self::MapEntry => &[Self::Entry],
             // Not an interface, but an array of strings is an array of objects.
             Self::StringArray => &[Self::ObjectArray],

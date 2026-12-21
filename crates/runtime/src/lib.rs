@@ -52,6 +52,6 @@ pub use range::{RangeItems, new_range};
 pub use table::Table;
 pub use text::{Text, TextBuilder};
 pub use value::{
-    Array, Buffer, Closure, ClosureKind, Entry, GString, Instance, List, Map, Matcher, Object,
-    Range, Set, Value, View,
+    Array, Buffer, Closure, ClosureKind, Entry, GString, Instance, Json, List, Map, Matcher,
+    Object, Range, Set, Value, View,
 };

@@ -235,6 +235,7 @@ pub fn is_true(host: &mut dyn Host, value: Value) -> Result<bool> {
             | Object::Pattern(_)
             | Object::File(_)
             | Object::Writer(_)
+            | Object::Json(_)
             | Object::Closure(_)
             | Object::Variable(_)
             | Object::MetaClass { .. } => true,

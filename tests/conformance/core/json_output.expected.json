@@ -1,0 +1,7 @@
+{
+  "script_hash": "2a118510f7e8bb9d",
+  "stdout": "{\"name\":\"Ali\",\"tags\":[\"a\",\"b\"],\"nested\":{\"x\":1,\"y\":[true,null]}}\n[\"quote \\\" backslash \\\\ slash / tab \\t newline \\n \\u00e9 \\ud83d\\ude00 \\u0001 \\u007f\"]\n[1,2,3.0,1.5,10,1.50,1.0E20,1.0E-5,-0.0,4,5]\n\"text\"\nnull\ntrue\n42\n\"c\"\n{\"key3\":\"value3\"}\n{\"1\":\"one\",\"2.5\":\"x\",\"\":\"empty\"}\n[1,2,3]\n[{\"key\":\"a\",\"value\":1}]\n{}\n[]\n{\"a\":[],\"b\":{},\"c\":[\"\"]}\n{\"name\":\"closure\",\"size\":2}\ngroovy.json.JsonException: Number NaN can't be serialized as JSON: NaN are not allowed in JSON.\ngroovy.json.JsonException: Number Infinity can't be serialized as JSON: infinite are not allowed in JSON.\ngroovy.json.JsonException: Number -Infinity can't be serialized as JSON: infinite are not allowed in JSON.\njava.lang.IllegalArgumentException: Maps with null keys can't be converted to JSON\n{\n    \"a\": 1,\n    \"b\": [\n        1,\n        {\n            \"c\": [\n                \n            ]\n        }\n    ],\n    \"d\": {\n        \n    },\n    \"e\": \"x y\",\n    \"f\": 1.50,\n    \"g\": \"\\u00e9/\",\n    \"h\": null\n}\n[\n    1,\n    \"a\\\"b\",\n    true\n]\n5\n{\n    \"a\": \n{\n    \"list\": [\n        1,\n        2\n    ],\n    \"map\": {\n        \"k\": \"v\"\n    }\n}\n",
+  "ending": {
+    "status": "completed"
+  }
+}

@@ -280,6 +280,10 @@ pub fn map_put(host: &mut dyn Host, map: Value, key: Value, value: Value) -> Res
     if class == Some(Class::TreeMap) {
         return host.unsupported("changing a sorted map");
     }
+    // Java casts the key to `String` and fails with a long message.
+    if class == Some(Class::LazyMap) && !key.is(host.heap(), Class::String) {
+        return host.unsupported("keys of a LazyMap that are no strings");
+    }
     let hash = java_hash(host, key)?;
     if let Some(id) = find_hashed(host, map, hash, key)? {
         let old = host.table(map).value(id);

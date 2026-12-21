@@ -21,6 +21,7 @@ const PACKAGES: &[&str] = &[
     "java.util.regex",
     "java.util.function",
     "groovy.transform",
+    "groovy.json",
 ];
 
 /// The annotations that an import may bring in.

@@ -13,7 +13,9 @@ use crate::iterate::{no_element, similar, unsupported_operation};
 pub(crate) fn check_mutable(host: &dyn Host, list: Value) -> Result<()> {
     match list.class(host.heap()) {
         Some(Class::ArrayList) => Ok(()),
-        Some(Class::EmptyRange | Class::GroupList) => host.unsupported("changing this list"),
+        Some(Class::EmptyRange | Class::GroupList | Class::ArraysList) => {
+            host.unsupported("changing this list")
+        }
         _ => Err(unsupported_operation()),
     }
 }

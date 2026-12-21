@@ -167,13 +167,18 @@ impl<'a> Interpreter<'a> {
         )
     }
 
-    /// Creates a file or an exception of a library.
+    /// Creates a file, an object of `groovy.json` or an exception of a library.
     fn construct_library(&mut self, class: Class, start: usize) -> Result<Value> {
-        if class == Class::File {
-            let args = self.args(start);
-            if let Some(file) = rustgroovy_stdlib::new_file(self, &args)? {
-                return Ok(file);
+        let args = self.args(start);
+        let made = match class {
+            Class::File => rustgroovy_stdlib::new_file(self, &args)?,
+            Class::JsonSlurper | Class::JsonBuilder => {
+                rustgroovy_stdlib::new_json(self, class, &args)?
             }
+            _ => None,
+        };
+        if let Some(object) = made {
+            return Ok(object);
         }
         // These build their message from the arguments.
         let builds_message =

@@ -68,6 +68,8 @@ pub enum Object {
     /// What `file.withWriter` gives its closure: the path of the file, or
     /// `None` once it is closed.
     Writer(Option<Rc<str>>),
+    /// An object of `groovy.json`.
+    Json(Json),
     /// A closure.
     Closure(Box<Closure>),
     /// What `iterator()` returns.
@@ -315,7 +317,9 @@ impl Object {
             | Self::Pattern(_)
             | Self::Matcher(_)
             | Self::File(_)
-            | Self::Writer(_) => {}
+            | Self::Writer(_)
+            | Self::Json(Json::Slurper) => {}
+            Self::Json(Json::Builder(content) | Json::Delegate(content)) => out.push(*content),
             Self::GString(string) => out.extend(&string.values),
             Self::List(list) => out.extend(&list.items),
             Self::Array(array) => out.extend(&array.items),
@@ -375,6 +379,7 @@ impl Object {
             | Self::View(_)
             | Self::Entry(_)
             | Self::Pattern(_)
+            | Self::Json(_)
             | Self::Iterator(_)
             | Self::Variable(_)
             | Self::MetaClass { .. } => 0,
@@ -415,6 +420,9 @@ impl Value {
                 Object::Matcher(_) => Class::Matcher,
                 Object::File(_) => Class::File,
                 Object::Writer(_) => Class::BufferedWriter,
+                Object::Json(Json::Slurper) => Class::JsonSlurper,
+                Object::Json(Json::Builder(_)) => Class::JsonBuilder,
+                Object::Json(Json::Delegate(_)) => Class::JsonDelegate,
                 // The interpreter refuses to call methods of a metaclass, so
                 // its own class does not show.
                 Object::MetaClass { .. } => Class::Object,
@@ -462,4 +470,15 @@ impl Value {
             Some(Object::String(_) | Object::GString(_))
         )
     }
+}
+
+/// An object of `groovy.json`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Json {
+    /// A `JsonSlurper`.
+    Slurper,
+    /// A `JsonBuilder` and what it built.
+    Builder(Value),
+    /// What a closure of a `JsonBuilder` adds to, a `LinkedHashMap`.
+    Delegate(Value),
 }

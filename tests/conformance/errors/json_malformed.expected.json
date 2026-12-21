@@ -1,0 +1,9 @@
+{
+  "script_hash": "5fbb93ed71ca26e4",
+  "stdout": "parsing\n",
+  "ending": {
+    "status": "exception",
+    "class": "groovy.json.JsonException",
+    "message": "Unable to determine the current character, it is not a string, number, array, or object\n\nThe current character read is '?' with an int value of 63\nUnable to determine the current character, it is not a string, number, array, or object\nline number 3\nindex number 28\n  \"count\": ?\n...........^"
+  }
+}

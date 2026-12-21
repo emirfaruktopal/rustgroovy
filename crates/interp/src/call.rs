@@ -4,7 +4,7 @@
 //! leaves the stack in an unspecified state, so that the caller cuts it off.
 
 use rustgroovy_runtime::{
-    Choice, Class, ClosureKind, Fault, Heap, Host, Object, Result, Signature, Value, cast,
+    Choice, Class, ClosureKind, Fault, Heap, Host, Json, Object, Result, Signature, Value, cast,
     cast_argument, choose, has_method, map_get, map_put, missing_call, missing_function,
     missing_method, script_accepts_call, to_text,
 };
@@ -637,6 +637,12 @@ impl<'a> Interpreter<'a> {
         }
         if let Some(value) = self.print_call(name, start)? {
             return Ok(Some(value));
+        }
+        // Builders of JSON take every name.
+        if let Some(Object::Json(Json::Builder(_) | Json::Delegate(_))) =
+            self.state.heap.object(target)
+        {
+            return self.call_value(target, name, start).map(Some);
         }
         if has_method(&self.state.heap, target, name, &self.stack[start..]) {
             return self.call_value(target, name, start).map(Some);

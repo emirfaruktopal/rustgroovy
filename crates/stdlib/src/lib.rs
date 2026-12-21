@@ -10,6 +10,7 @@ mod file;
 mod index;
 mod instance;
 mod iterate;
+mod json;
 mod list;
 mod map;
 mod number;
@@ -20,13 +21,14 @@ mod string;
 
 pub use closure::{closure_property, method_closure, set_closure_property};
 pub use file::new_file;
+pub use json::new_json;
 pub use pattern::{matches, new_matcher, new_pattern};
 pub use printf::sprintf;
 
 use rustgroovy_runtime::{
     Class, Fault, GString, Heap, Host, Object, Operator, Result, Value, binary, capitalized, cast,
     compare, convert_as, equal, has_method, has_property, is_case, is_true, java_equals, java_hash,
-    map_put, missing_method, missing_property, step, to_text,
+    map_put, missing_method, missing_property, step, to_java_text, to_text,
 };
 
 /// Calls a method on a value. The caller keeps the receiver and the arguments.
@@ -90,6 +92,7 @@ fn dispatch(host: &mut dyn Host, receiver: Value, name: &str, args: &[Value]) ->
             Some(Object::Matcher(_)) => pattern::call_matcher(host, receiver, name, args)?,
             Some(Object::File(_)) => file::call(host, receiver, name, args)?,
             Some(Object::Writer(_)) => file::call_writer(host, receiver, name, args)?,
+            Some(Object::Json(_)) => json::call(host, receiver, name, args)?,
             Some(Object::Closure(_)) => closure::call(host, receiver, name, args)?,
             Some(Object::Instance(_)) => instance::call(host, receiver, name, args)?,
             Some(Object::Iterator(_)) => instance::call_iterator(host, receiver, name, args)?,
@@ -158,6 +161,10 @@ fn call_on_any(host: &mut dyn Host, receiver: Value, name: &str, args: &[Value])
                     false => Value::Null,
                 });
             }
+        }
+        // What it returns depends on whether it has built its map yet.
+        ("clone", []) if receiver.class(host.heap()) == Some(Class::LazyMap) => {
+            return host.unsupported("the method LazyMap.clone()");
         }
         ("clone", [])
             if receiver != Value::Null && !has_method(host.heap(), receiver, name, args) =>
@@ -235,7 +242,11 @@ fn call_on_any(host: &mut dyn Host, receiver: Value, name: &str, args: &[Value])
     let class = receiver.class(host.heap());
     Ok(match (name, args) {
         ("toString", []) => {
-            let text = to_text(host, receiver)?;
+            // `LazyMap` has a `toString` of its own, which Java's maps have.
+            let text = match class {
+                Some(Class::LazyMap) => to_java_text(host, receiver)?,
+                _ => to_text(host, receiver)?,
+            };
             host.string(text)
         }
         ("equals", [other]) if receiver != Value::Null => {
@@ -415,7 +426,8 @@ fn read_property(host: &mut dyn Host, receiver: Value, name: &str) -> Result<Val
     if is_array || (class.extends(Class::Iterable) && !has_property(class, name)) {
         return map::property_of_items(host, receiver, name);
     }
-    let has_getters = receiver.as_instance(host.heap()).is_some() || class == Class::File;
+    let has_getters = receiver.as_instance(host.heap()).is_some()
+        || matches!(class, Class::File | Class::JsonBuilder);
     if has_property(class, name) && has_getters {
         let getter = format!("get{}", capitalized(name));
         return dispatch(host, receiver, &getter, &[]);

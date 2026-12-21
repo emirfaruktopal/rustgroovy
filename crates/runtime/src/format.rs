@@ -1,7 +1,7 @@
 //! The text of values, as `println` and Java show it.
 
 use crate::{
-    Class, ClosureKind, Cursor, Heap, Host, Object, Result, Text, TextBuilder, Value,
+    Class, ClosureKind, Cursor, Heap, Host, Json, Object, Result, Text, TextBuilder, Value,
     double_to_string, float_to_string,
 };
 
@@ -179,7 +179,7 @@ fn write(host: &mut dyn Host, value: Value, out: &mut TextBuilder, style: Style)
             };
             out.push_str(&format!("{name}@{:x}", identity(value)));
         }
-        Object::Instance(_) => {
+        Object::Instance(_) | Object::Json(Json::Builder(_)) => {
             let text = host.invoke(value, "toString", &[])?;
             host.keep(text);
             write(host, text, out, Style::Java)?;
@@ -187,6 +187,7 @@ fn write(host: &mut dyn Host, value: Value, out: &mut TextBuilder, style: Style)
         Object::Iterator(_) => return host.unsupported("the text of an iterator"),
         Object::Matcher(_) => return host.unsupported("the text of a matcher"),
         Object::Writer(_) => return host.unsupported("the text of a writer"),
+        Object::Json(_) => return host.unsupported("the text of this JSON object"),
         Object::MetaClass { .. } => return host.unsupported("the text of a metaclass"),
         Object::Variable(_) => unreachable!("shared variables are no values"),
         Object::String(_)

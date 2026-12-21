@@ -56,7 +56,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/` — the crates above; integration tests in `crates/*/tests`.
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 114 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 118 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `objects`, `regex`. `pending.txt` lists cases allowed to be
   unsupported (currently none).
@@ -93,8 +93,8 @@ pushes happen only on their explicit request, and commits carry no
 
 ## Status
 
-Current stage: **phase 5, step 3 of 6 done** (last commit `b15fef1`, pushed
-to `origin/main`).
+Current stage: **phase 5, step 4 of 6 done** (committed locally; `origin/main`
+is at `36ac39f`, step 4 is not pushed yet).
 
 | Phase | Scope | State |
 |---|---|---|
@@ -113,12 +113,13 @@ Phase 5 steps, as approved by the maintainer on 2026-12-19:
 2. Imports: single, aliased and package imports — done (`b9268f5`)
 3. `java.io.File` and `withWriter` — done (`b15fef1`)
 4. JSON: `JsonSlurper`, `JsonOutput`, `JsonBuilder`, with a hand-written
-   parser — planned
+   parser — done
 5. `java.time` without time-zone-dependent APIs — planned
 6. Real scripts as conformance cases; README and roadmap update — planned
 
-Last verified on 2026-12-21: `cargo test --workspace` 101 passed, 0 failed;
-`cargo conformance check` 114 passed, 0 unsupported, 0 mismatched. CI on
+Last verified on 2026-12-21: `cargo test --workspace` 104 passed, 0 failed;
+`cargo conformance check` (also with `--always-collect`) 118 passed,
+0 unsupported, 0 mismatched; `cargo conformance verify` 118 verified, 0 stale. CI on
 macOS and Windows was not run locally.
 
 ## Known limitations and issues
@@ -128,7 +129,10 @@ Verified on the current build (2026-12-21) unless noted:
 - **Refused as unsupported:** assertions with a message (`assert x : 'msg'`),
   methods with a variable number of arguments, static imports, most Java
   classes (for example `Date`), `inspect()` on lists, annotations other than
-  `@Override`, `@Canonical` and `@Immutable`, JSON and `java.time` (not implemented yet).
+  `@Override`, `@Canonical` and `@Immutable`, `java.time` (not implemented
+  yet), and the parts of `groovy.json` listed in `docs/compatibility.md`
+  (slurper settings, `JsonGenerator`, `StreamingJsonBuilder`, script objects
+  in `toJson`, some error paths).
 - **Wrong error:** assigning a closure to a Java interface
   (`Runnable r = { ... }`) throws `GroovyCastException`; Apache Groovy accepts
   it. Not yet fixed.
@@ -159,12 +163,18 @@ Apache-2.0 and a provisional name (0006). Decisions taken during development:
   methods Groovy adds, which changes "Possible solutions" order, so only
   sections for new classes are copied in (`crates/runtime/data/methods.groovy`).
 - **Text is `en_US`**, matching the recorder rather than the system locale.
+- **JSON is ported from the Groovy 6.0.1 source** (`JsonParserCharArray`,
+  `JsonOutput`, `JsonLexer`, `JsonBuilder`/`JsonDelegate`) rather than
+  written from the JSON specification, so accepted input, number classes and
+  error messages match. Error paths that were not ported are refused as
+  unsupported. No JSON crate was added.
 - Release builds have no LTO, so unrelated changes can move timings by about
   7% through code layout; benchmarks are compared on the same machine.
 
 ## Next steps
 
-- Phase 5 steps 4–6 above, each after the maintainer's approval.
+- Push phase 5 step 4 when the maintainer asks.
+- Phase 5 steps 5–6 above, each after the maintainer's approval.
 - Open issues listed under known limitations, such as closures assigned to
   Java interfaces.
 
@@ -172,6 +182,23 @@ Apache-2.0 and a provisional name (0006). Decisions taken during development:
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-21** — Phase 5 step 4, `groovy.json`:
+  `import groovy.json.*`; `JsonSlurper.parseText`/`parse(File)` giving
+  `LazyMap` and Groovy's number classes and error messages; `JsonOutput.toJson`
+  and `prettyPrint`; `JsonBuilder` with closures, maps, lists, `call`,
+  `toString`, `toPrettyString`, `content`; `groovy.json.JsonException`; a
+  refused-on-change `java.util.Arrays$ArrayList` for builder calls with
+  several arguments. New `crates/stdlib/src/json.rs`; changes in `runtime`
+  (classes, `Object::Json`), `sema` (package list), `interp` (constructors,
+  builder calls) and the generated class and method tables. Four new
+  conformance cases (`core/json_slurper`, `core/json_output`,
+  `dsl/json_builder`, `errors/json_malformed`) and three unit tests. Checked
+  against Groovy 6.0.1 with 752 one-off scripts, including 400 random valid
+  and broken JSON texts: 615 identical, 136 refused as unsupported (2 of them
+  also rejected by Groovy's parser), 1 differing only in a closure's identity
+  hash; the same with
+  `--always-collect`. fmt, clippy, tests and conformance pass; fib, loop and
+  collect timings unchanged against `36ac39f`.
 - **2026-12-21** — Added this file from the repository, `git log`, the docs
   and a test run. No code or configuration changed.
 - **2026-12-19** — Phase 5 steps 1–3: `printf`/`String.format`
