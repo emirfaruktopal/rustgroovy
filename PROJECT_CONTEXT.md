@@ -1,0 +1,189 @@
+# Project Context
+
+The persistent technical context of this repository, kept as `CLAUDE.md`
+section 15 requires. Read it together with `CLAUDE.md` before changing
+anything, and verify it against the code. User-facing documentation lives in
+`README.md` and `docs/`; this file does not repeat it.
+
+## Purpose
+
+`rustgroovy` (a working title, see `docs/adr/0006-license-and-name.md`) is an
+independent implementation of the Groovy language in Rust. It runs a defined
+subset of Groovy scripts without a JVM and must give the same results as
+Apache Groovy 6.0.1. Anything it cannot do yet is refused with a
+"not supported yet" error (exit code 3), never a silently wrong result.
+
+It is meant for scripts that need no Java libraries. Gradle, Jenkins, Spock,
+Grails and `@Grab` are out of scope because they need a JVM (`README.md`,
+`docs/roadmap.md`).
+
+## Technology
+
+- Rust, edition 2024, `rust-version = "1.100"`, stable toolchain with clippy
+  and rustfmt (`Cargo.toml`, `rust-toolchain.toml`).
+- Workspace lints: `unsafe_code = "forbid"`, `missing_docs = "warn"`, clippy
+  `all`, `unwrap_used`, `todo` and `dbg_macro` warn; CI denies warnings.
+  `clippy.toml` allows `unwrap` in tests.
+- Dependencies: `num-bigint`, `clap`, `annotate-snippets`, `serde`,
+  `serde_json`, `tempfile`. Nothing else.
+- Apache Groovy 6.0.1 on a JDK is needed only to record expected results
+  (`tests/conformance/origin.json` names Java 27.0.1.1).
+- License Apache-2.0, `publish = false`.
+
+## Architecture
+
+```text
+source -> lexer -> parser -> AST -> sema -> HIR -> interp -> runtime + stdlib
+```
+
+| Crate | Role |
+|---|---|
+| `diagnostics` | Source locations, errors (invalid vs. unsupported), run reports |
+| `lexer`, `ast`, `parser` | Hand-written lexer and recursive descent parser |
+| `sema` | Scopes, name and import resolution, traits, `@Canonical`/`@Immutable` expansion, lowering to HIR |
+| `runtime` | Values, handle-based heap with mark-sweep GC, operators, conversions, overload choice, method tables |
+| `interp` | Tree-walking interpreter over the HIR; hooks, metaclass additions, categories, power assertions |
+| `stdlib` | GDK methods and the supported JDK classes (`File`, `printf`, regex, collections, ...) |
+| `regex` | Backtracking matcher with the rules of `java.util.regex` |
+| `cli` | The `rustgroovy` binary: run a file, `-e`, `check`, `repl` |
+| `conformance` | Runs cases on rustgroovy and compares them with recorded Apache Groovy results |
+
+`runtime` does not depend on `interp`; library code calls closures through
+the `Host` trait (`docs/architecture.md`).
+
+## Repository layout
+
+- `crates/` — the crates above; integration tests in `crates/*/tests`.
+- `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
+  Apache Groovy by `classes.groovy` and `methods.groovy`.
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 114 cases
+  in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
+  `isolation`, `objects`, `regex`. `pending.txt` lists cases allowed to be
+  unsupported (currently none).
+- `docs/` — architecture, compatibility, roadmap, design decisions
+  (`docs/adr/0001`–`0006`), and the first approved plan in Turkish
+  (`docs/tr/plan.md`, not updated).
+- `.github/workflows/ci.yml` (fmt, clippy, tests and conformance on Linux,
+  macOS and Windows) and `oracle.yml` (checks records against a real Groovy).
+- `CLAUDE.md` — working rules for agents. It is the maintainer's untracked
+  file and must not be committed or edited.
+
+## Development workflow
+
+```sh
+cargo fmt --all
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo conformance check
+cargo conformance check --always-collect   # collects garbage at every safepoint
+cargo conformance record                   # needs groovy 6.0.1; re-records all cases
+```
+
+Every behavior change comes with a conformance case whose expected output is
+recorded from Apache Groovy (`CONTRIBUTING.md`). In practice, differences
+were also found by running the same snippet on `groovy` and on
+`target/release/rustgroovy`; random programs and `--always-collect` found
+bugs that hand-written cases missed. When probing by hand, set
+`JAVA_OPTS="-Duser.language=en -Duser.country=US -Duser.timezone=UTC"`
+(and `LC_ALL=C.UTF-8` for operating system messages), as the recorder does.
+
+The maintainer approves each phase and each step separately; commits and
+pushes happen only on their explicit request, and commits carry no
+`Co-Authored-By: Claude` lines.
+
+## Status
+
+Current stage: **phase 5, step 3 of 6 done** (last commit `b15fef1`, pushed
+to `origin/main`).
+
+| Phase | Scope | State |
+|---|---|---|
+| 0 | Workspace, CI, diagnostics, conformance runner | Done |
+| 1 | Types, operators, control flow, functions, strings, GC, `-e`, `check` | Done |
+| 2 | Lists, maps, ranges, closures, lazy GStrings, regex, GDK methods, REPL | Done |
+| 3 | Classes, inheritance, dispatch, properties, enums, exceptions, power assertions | Done |
+| 4 | Object hooks, `metaClass`, categories, traits, `@Canonical`, `@Immutable`, sample DSLs | Done |
+| 5 | JSON, files, dates, formatting | In progress |
+| 6 | Profiling; bytecode VM only if 1.5× faster | Not started |
+| 7 | Optional JVM bridge | Not started |
+
+Phase 5 steps, as approved by the maintainer on 2026-12-19:
+
+1. `printf`, `sprintf`, `String.format` — done (`a766329`)
+2. Imports: single, aliased and package imports — done (`b9268f5`)
+3. `java.io.File` and `withWriter` — done (`b15fef1`)
+4. JSON: `JsonSlurper`, `JsonOutput`, `JsonBuilder`, with a hand-written
+   parser — planned
+5. `java.time` without time-zone-dependent APIs — planned
+6. Real scripts as conformance cases; README and roadmap update — planned
+
+Last verified on 2026-12-21: `cargo test --workspace` 101 passed, 0 failed;
+`cargo conformance check` 114 passed, 0 unsupported, 0 mismatched. CI on
+macOS and Windows was not run locally.
+
+## Known limitations and issues
+
+Verified on the current build (2026-12-21) unless noted:
+
+- **Refused as unsupported:** assertions with a message (`assert x : 'msg'`),
+  methods with a variable number of arguments, static imports, most Java
+  classes (for example `Date`), `inspect()` on lists, annotations other than
+  `@Override`, `@Canonical` and `@Immutable`, JSON and `java.time` (not implemented yet).
+- **Wrong error:** assigning a closure to a Java interface
+  (`Runnable r = { ... }`) throws `GroovyCastException`; Apache Groovy accepts
+  it. Not yet fixed.
+- **Wrong error kind:** `[x] as Set contains x` is a syntax error here;
+  Apache Groovy parses it and throws `MissingPropertyException` at run time.
+- Formatting always follows `en_US`; `File` follows Unix path rules, also on
+  Windows (`docs/compatibility.md` lists all known differences).
+- `docs/architecture.md` describes a call-site cache keyed by a metaclass
+  version; no such cache exists in the code.
+
+## Technical decisions
+
+Recorded in `docs/adr`: hand-written parser (0001), tree-walking interpreter
+before any bytecode (0002), handle-based heap with mark-sweep GC at safepoints
+(0003), Java's value types kept distinct (0004), single-threaded (0005),
+Apache-2.0 and a provisional name (0006). Decisions taken during development:
+
+- **Unsupported, never wrong.** Where Groovy's exact behavior is not
+  reproduced, the feature is refused (for example Java-rejected format flags,
+  constructing format exceptions, packages whose classes could hide default
+  imports).
+- **Every case must pass** unless listed in `pending.txt`, so a case cannot
+  fall back to "unsupported" unnoticed (`docs/roadmap.md`).
+- **One JVM records all cases**; it resets metaclasses, locale and time zone
+  between scripts, and since `b15fef1` empties its working directory before
+  each script. rustgroovy runs each case in a new empty directory.
+- **`methods.txt` is edited by section.** Regenerating it reorders the
+  methods Groovy adds, which changes "Possible solutions" order, so only
+  sections for new classes are copied in (`crates/runtime/data/methods.groovy`).
+- **Text is `en_US`**, matching the recorder rather than the system locale.
+- Release builds have no LTO, so unrelated changes can move timings by about
+  7% through code layout; benchmarks are compared on the same machine.
+
+## Next steps
+
+- Phase 5 steps 4–6 above, each after the maintainer's approval.
+- Open issues listed under known limitations, such as closures assigned to
+  Java interfaces.
+
+## Development history
+
+Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-21** — Added this file from the repository, `git log`, the docs
+  and a test run. No code or configuration changed.
+- **2026-12-19** — Phase 5 steps 1–3: `printf`/`String.format`
+  (`a766329`), imports (`b9268f5`), `java.io.File` and per-case working
+  directories in the conformance runner (`b15fef1`). Phase 4 completed:
+  traits (`28e42cc`), `@Canonical`/`@Immutable` (`277fb03`), sample DSLs
+  (`37ab93b`).
+- **2026-12-18** — Phase 3: classes, enums and exceptions (`bf65f18`), power
+  assertions (`87aff60`). Phase 4 steps 1–3: object hooks (`39d1bee`),
+  `metaClass` (`5b4d2e3`), categories (`03ad553`). History was rewritten and
+  force-pushed this day to remove `Co-Authored-By: Claude` lines.
+- **2026-12-17** — Phases 0–2: foundations, lexer and parser, runtime,
+  sema, interpreter, regular expressions, collections, closures and REPL,
+  their conformance cases, and a comparison with groovyrs (`05ec440` to
+  `f9b174f`).
