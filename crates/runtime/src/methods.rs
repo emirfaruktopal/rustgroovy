@@ -7,7 +7,7 @@
 //! Apache Groovy, see the NOTICE file.
 
 use std::collections::HashMap;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, OnceLock};
 
 use crate::fault::PROXY_CLASS;
 use crate::format::write_limited;
@@ -31,11 +31,20 @@ struct Members {
     added: Vec<Signature<'static>>,
     /// Methods that can be called but that Groovy never suggests.
     hidden: Vec<Signature<'static>>,
+    /// All of these by name, collected when the first name is looked up.
+    named: OnceLock<HashMap<&'static str, Vec<&'static Signature<'static>>>>,
 }
 
 impl Members {
-    fn all<'a>(&'a self) -> impl Iterator<Item = &'a Signature<'a>> {
-        self.own.iter().chain(&self.added).chain(&self.hidden)
+    fn named(&'static self, name: &str) -> &'static [&'static Signature<'static>] {
+        let named = self.named.get_or_init(|| {
+            let mut named: HashMap<_, Vec<_>> = HashMap::new();
+            for method in self.own.iter().chain(&self.added).chain(&self.hidden) {
+                named.entry(method.name).or_default().push(method);
+            }
+            named
+        });
+        named.get(name).map_or(&[], Vec::as_slice)
     }
 }
 
@@ -135,9 +144,7 @@ pub fn script_has_property(name: &str) -> bool {
 
 /// Whether Groovy has a method with this name on every script.
 pub fn script_has_method(name: &str) -> bool {
-    let script = script_members();
-    let mut methods = script.all();
-    methods.any(|method| method.name == name)
+    !script_members().named(name).is_empty()
 }
 
 /// The fault for calling a method that is not implemented: an exception if
@@ -300,10 +307,9 @@ pub fn takes_interface(
     };
     let args = classes(heap, args);
     let members = all_members(class);
-    let mut methods = members.into_iter().flat_map(Members::all);
+    let mut methods = members.into_iter().flat_map(|members| members.named(name));
     methods.any(|method| {
-        method.name == name
-            && accepts(&method.params, &args)
+        accepts(&method.params, &args)
             && method
                 .params
                 .get(index)
@@ -345,8 +351,8 @@ pub fn library_overloads(
 ) -> Option<Vec<Vec<Class>>> {
     let args = classes(heap, args);
     let members = all_members(class);
-    let methods = members.into_iter().flat_map(Members::all);
-    let accepting = methods.filter(|method| method.name == name && accepts(&method.params, &args));
+    let methods = members.into_iter().flat_map(|members| members.named(name));
+    let accepting = methods.filter(|method| accepts(&method.params, &args));
     accepting
         .map(|method| {
             let params = method.params.iter();
@@ -366,9 +372,8 @@ pub fn method_params(heap: &Heap, receiver: Value, name: &str) -> usize {
     let Some(members) = class.and_then(members) else {
         return 0;
     };
-    let methods = members.all();
-    let counts = methods.filter(|method| method.name == name);
-    counts
+    let methods = members.named(name).iter();
+    methods
         .map(|method| method.params.len() + more)
         .max()
         .unwrap_or(0)
@@ -396,8 +401,8 @@ pub fn script_accepts_call(heap: &Heap, name: &str, args: &[Value]) -> bool {
 fn accepts_call(class: Class, heap: &Heap, name: &str, args: &[Value]) -> bool {
     let args = classes(heap, args);
     let members = all_members(class);
-    let mut methods = members.into_iter().flat_map(Members::all);
-    methods.any(|method| method.name == name && accepts(&method.params, &args))
+    let mut methods = members.into_iter().flat_map(|members| members.named(name));
+    methods.any(|method| accepts(&method.params, &args))
 }
 
 fn accepts(params: &[&str], args: &[Option<Class>]) -> bool {

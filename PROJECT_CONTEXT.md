@@ -94,9 +94,9 @@ pushes happen only on their explicit request, and commits carry no
 
 ## Status
 
-Current stage: **phase 6, step 2 of 6 done** and pushed (`439b187`). After
-it, sorted maps and a crash were fixed (`8a7b2ff`, pushed), then the order of hash
-maps (committed locally, not pushed).
+Current stage: **phase 6, step 3 of 6 done** (committed locally, not
+pushed). Step 2 (`439b187`) and the fixes of sorted maps (`8a7b2ff`) and hash
+maps (`141398d`) after it are pushed.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -127,8 +127,8 @@ approves each step before it starts:
    (`b0673f6`)
 2. Benchmarks in the repository, and a check for operations whose time grows
    faster than their data, and fixes for what it finds — done (`439b187`)
-3. Link-time optimization: most benchmarks ran 8–25% faster in a trial, method
-   calls 25% slower; to be understood before it is turned on
+3. Link-time optimization, and the lookup of methods by name that it needed —
+   done, not pushed
 4. Faster interpreter: remember which function a call chooses and the results of
    class checks, and allocate less per call
 5. Bytecode prototype for numbers, variables, loops and calls; dropped unless it
@@ -142,7 +142,7 @@ verify` 153 verified, 0 stale.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
 `errors/file_not_found` got the wording of Windows for a missing file. The CI
-runs since the fix (`7566a8c`, `d0b1434`, `b0673f6`, `439b187`, `8a7b2ff`) passed on Linux
+runs since the fix (`7566a8c`, `d0b1434`, `b0673f6`, `439b187`, `8a7b2ff`, `141398d`) passed on Linux
 and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
 GitHub had no runner, so those runs count as failed.
 
@@ -250,14 +250,20 @@ Apache-2.0 and a provisional name (0006). Decisions taken during development:
   an empty map, and `insert` doubles the buckets.
 - `clippy.toml` ignores interior mutability of `Definition`, because classes are
   keys of maps and compare by identity.
-- Release builds have no LTO, so unrelated changes can move timings by about
-  7% through code layout; benchmarks are compared on the same machine.
+- **Release builds use `lto = "fat"` and `codegen-units = 1`**, which take about
+  25 instead of 12 s to build. Unrelated changes can still move timings by a few
+  percent through code layout; benchmarks are compared on the same machine. CI
+  only tests debug builds.
+- **Methods of the library are looked up by name** through `Members::named`, whose
+  index is made per class at its first use. Indexing all 16,000 methods at the
+  start took 3 ms. Every call of a script method asks for them, so nothing may go
+  through the whole list there.
 
 ## Next steps
 
 - Check CI after every push.
-- Push the fix of hash maps when the maintainer asks for it; phase 6
-  step 3 (LTO) starts after their approval.
+- Push phase 6 step 3 when the maintainer asks for it; step 4 (faster
+  interpreter) starts after their approval.
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
@@ -265,7 +271,16 @@ Apache-2.0 and a provisional name (0006). Decisions taken during development:
 
 Newest first. Dates and hashes are from `git log`.
 
-- **2026-12-22** — Hash maps and sets have the order of Java.
+- **2026-12-22** — Phase 6 step 3. Release builds use fat LTO
+  and one codegen unit. In the first trial method calls got slower: not from LTO
+  but from the single unit, which compiled a loop worse that compared the name of
+  every library method at each call. `crates/runtime/src/methods.rs` now looks
+  them up by name. Against `141398d` (medians of 7 runs) all eight benchmarks are
+  faster, by 17% on average: calls 30%, objects 23%, lists 18%, text 17%, closures
+  16%, maps 14%, decimals 10%, loop 7%. The program is 20% smaller (4.0 MB) and
+  starts as fast as before. The conformance cases also pass with the release
+  build, and about 11,000 older probes give the same results.
+- **2026-12-22** — Hash maps and sets have the order of Java (`141398d`).
   `HashMap + map`, `HashSet + x`, `HashSet | x` and `toSet() + x` returned the
   linked class with new items last; they now return the same class as Groovy, in
   the order of the hash codes. `new HashMap(map)` and `new HashSet(list)` took
