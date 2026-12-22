@@ -3,7 +3,7 @@ use std::rc::Rc;
 use num_bigint::BigInt;
 use rustgroovy_regex::Regex;
 
-use crate::{BigDecimal, Class, Cursor, Handle, Heap, Table, Text, TextBuilder};
+use crate::{BigDecimal, Class, Cursor, Handle, Heap, Table, Text, TextBuilder, Time};
 
 /// A Groovy value. Everything that Java keeps in an object with an identity or
 /// of variable size is on the [`Heap`].
@@ -70,6 +70,8 @@ pub enum Object {
     Writer(Option<Rc<str>>),
     /// An object of `groovy.json`.
     Json(Json),
+    /// A value of `java.time`.
+    Time(Time),
     /// A closure.
     Closure(Box<Closure>),
     /// What `iterator()` returns.
@@ -318,7 +320,8 @@ impl Object {
             | Self::Matcher(_)
             | Self::File(_)
             | Self::Writer(_)
-            | Self::Json(Json::Slurper) => {}
+            | Self::Json(Json::Slurper)
+            | Self::Time(_) => {}
             Self::Json(Json::Builder(content) | Json::Delegate(content)) => out.push(*content),
             Self::GString(string) => out.extend(&string.values),
             Self::List(list) => out.extend(&list.items),
@@ -380,6 +383,7 @@ impl Object {
             | Self::Entry(_)
             | Self::Pattern(_)
             | Self::Json(_)
+            | Self::Time(_)
             | Self::Iterator(_)
             | Self::Variable(_)
             | Self::MetaClass { .. } => 0,
@@ -423,6 +427,7 @@ impl Value {
                 Object::Json(Json::Slurper) => Class::JsonSlurper,
                 Object::Json(Json::Builder(_)) => Class::JsonBuilder,
                 Object::Json(Json::Delegate(_)) => Class::JsonDelegate,
+                Object::Time(time) => time.class(),
                 // The interpreter refuses to call methods of a metaclass, so
                 // its own class does not show.
                 Object::MetaClass { .. } => Class::Object,

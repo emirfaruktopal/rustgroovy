@@ -5,8 +5,8 @@ use num_bigint::BigInt;
 use crate::format::identity;
 use crate::operators::equal_simple;
 use crate::{
-    Class, Fault, Heap, Host, Object, Result, Table, Text, Value, compare, entry_value, is_true,
-    items_of, to_text,
+    Class, Fault, Heap, Host, Object, Result, Table, Text, Time, Value, compare, entry_value,
+    is_true, items_of, to_text,
 };
 
 /// `a == b`
@@ -130,6 +130,11 @@ pub fn java_equals(host: &mut dyn Host, a: Value, b: Value) -> Result<bool> {
             (Object::BigInteger(a), Object::BigInteger(b)) => a == b,
             (Object::BigDecimal(a), Object::BigDecimal(b)) => a == b,
             (Object::File(a), Object::File(b)) => a == b,
+            (Object::Time(Time::Formatter(_)), Object::Time(Time::Formatter(_))) => {
+                // Java compares their places in memory.
+                return host.unsupported("comparing objects of DateTimeFormatter");
+            }
+            (Object::Time(a), Object::Time(b)) => a == b,
             (Object::List(_) | Object::Range(_), Object::List(_) | Object::Range(_)) => {
                 equal_items(host, a, b, java_equals)?
             }
@@ -179,6 +184,11 @@ pub fn java_hash(host: &mut dyn Host, value: Value) -> Result<i32> {
         Value::Object(handle) => match host.heap().get(handle) {
             Object::String(text) => text.java_hash(),
             Object::File(path) => Text::from(&**path).java_hash() ^ 1_234_321,
+            Object::Time(time) => match time.java_hash() {
+                Some(hash) => hash,
+                // Equal constants need the same hash code.
+                None => Text::from(&*time.to_string()).java_hash(),
+            },
             Object::BigInteger(n) => big_integer_hash(n),
             // The value of a small number, 31 times, plus the scale.
             Object::BigDecimal(n) => {

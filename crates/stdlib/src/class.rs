@@ -52,6 +52,11 @@ pub(crate) fn static_property(host: &mut dyn Host, class: Class, name: &str) -> 
         (Class::Math, "PI") => Value::Double(std::f64::consts::PI),
         (Class::Math, "E") => Value::Double(std::f64::consts::E),
         _ => {
+            if class.is_time()
+                && let Some(value) = crate::time::static_property(host, class, name)
+            {
+                return Ok(value);
+            }
             let class = class.simple_name();
             return Err(Fault::unsupported(format!("the property {class}.{name}")));
         }
@@ -123,6 +128,7 @@ pub(crate) fn call_static(
         }
         _ if class == Class::Math => call_math(host, name, args)?,
         _ if class == Class::JsonOutput => crate::json::call_output(host, name, args)?,
+        _ if class.is_time() => crate::time::call_static(host, class, name, args)?,
         _ if class.is_number() => call_on_number_class(host, class, name, args)?,
         _ => None,
     };

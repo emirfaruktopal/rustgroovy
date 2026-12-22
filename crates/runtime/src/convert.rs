@@ -45,7 +45,11 @@ pub fn cast(host: &mut dyn Host, value: Value, class: Class) -> Result<Value> {
             };
             to_number(host.heap_mut(), number, class.boxed())
         }
+        _ if class.is_enum() && value.is_text(host.heap()) => {
+            host.invoke(Value::Class(class), "valueOf", &[value])
+        }
         _ if class.index().is_some()
+            && !class.is_enum()
             && (from.extends(Class::Collection) || from.extends(Class::Map)) =>
         {
             construct_from(host, value, from, class)
@@ -130,7 +134,8 @@ fn to_collection(host: &mut dyn Host, value: Value, from: Class, class: Class) -
 fn cast_error(host: &mut dyn Host, value: Value, class: Class) -> Box<Fault> {
     let from = value.class(host.heap()).unwrap_or(Class::Object);
     let is_map = from.extends(Class::Map);
-    if (is_map || from.extends(Class::Collection)) && !class.boxed().is_number() {
+    let is_collection = is_map || from.extends(Class::Collection);
+    if is_collection && !class.boxed().is_number() && !class.is_enum() {
         if !class.is_interface() && class.index().is_none() {
             return Fault::unsupported("calling a constructor with a list or map");
         }
@@ -236,6 +241,7 @@ pub fn is_true(host: &mut dyn Host, value: Value) -> Result<bool> {
             | Object::File(_)
             | Object::Writer(_)
             | Object::Json(_)
+            | Object::Time(_)
             | Object::Closure(_)
             | Object::Variable(_)
             | Object::MetaClass { .. } => true,
@@ -404,6 +410,9 @@ pub fn convert_as(host: &mut dyn Host, value: Value, class: Class) -> Result<Val
                 Class::LinkedHashSet
             };
             new_set(host, class, &items)
+        }
+        _ if boxed.is_enum() && from.extends(Class::Map) => {
+            host.unsupported("converting a map to an enum")
         }
         // Groovy would make a proxy, or a lambda from a closure.
         _ if boxed.is_interface() => host.unsupported("objects that act as an interface"),

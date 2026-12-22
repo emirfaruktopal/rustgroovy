@@ -1,0 +1,9 @@
+{
+  "script_hash": "9945fcef19157609",
+  "stdout": "2025-02-28\n",
+  "ending": {
+    "status": "exception",
+    "class": "java.time.DateTimeException",
+    "message": "Invalid date 'February 29' as '2023' is not a leap year"
+  }
+}

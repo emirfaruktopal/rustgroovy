@@ -1,0 +1,7 @@
+{
+  "script_hash": "521f45259466a4d0",
+  "stdout": "[L, <5>, 18]\n[<[1, 2]>, 0.1]\n2\n6\n4\nNo signature of method: setChoice for class: Either is applicable for argument types: (String) values: [S]\nNo enum constant Size.XL\nL\n",
+  "ending": {
+    "status": "completed"
+  }
+}

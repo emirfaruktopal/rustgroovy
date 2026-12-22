@@ -676,7 +676,7 @@ fn write_object(host: &mut dyn Host, value: Value, out: &mut Vec<u16>) -> Result
             let content = delegate_content(host, value, None)?;
             write_map(host, content, out)?;
         }
-        Some(Object::Instance(_)) if class.is_enum() => {
+        Some(Object::Instance(_) | Object::Time(_)) if class.is_enum() => {
             let name = host.invoke(value, "name", &[])?;
             let name = to_text(host, name)?;
             out.push('"' as u16);

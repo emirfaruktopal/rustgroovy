@@ -43,7 +43,7 @@ source -> lexer -> parser -> AST -> sema -> HIR -> interp -> runtime + stdlib
 | `sema` | Scopes, name and import resolution, traits, `@Canonical`/`@Immutable` expansion, lowering to HIR |
 | `runtime` | Values, handle-based heap with mark-sweep GC, operators, conversions, overload choice, method tables |
 | `interp` | Tree-walking interpreter over the HIR; hooks, metaclass additions, categories, power assertions |
-| `stdlib` | GDK methods and the supported JDK classes (`File`, `printf`, regex, collections, ...) |
+| `stdlib` | GDK methods and the supported JDK classes (`File`, `printf`, JSON, `java.time`, regex, collections, ...) |
 | `regex` | Backtracking matcher with the rules of `java.util.regex` |
 | `cli` | The `rustgroovy` binary: run a file, `-e`, `check`, `repl` |
 | `conformance` | Runs cases on rustgroovy and compares them with recorded Apache Groovy results |
@@ -56,7 +56,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/` — the crates above; integration tests in `crates/*/tests`.
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 118 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 126 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `objects`, `regex`. `pending.txt` lists cases allowed to be
   unsupported (currently none).
@@ -93,8 +93,8 @@ pushes happen only on their explicit request, and commits carry no
 
 ## Status
 
-Current stage: **phase 5, step 4 of 6 done** (committed locally; `origin/main`
-is at `36ac39f`, step 4 is not pushed yet).
+Current stage: **phase 5, step 5 of 6 done**. Step 4 is pushed (`240d923`);
+step 5 is committed locally and not pushed yet.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -113,29 +113,35 @@ Phase 5 steps, as approved by the maintainer on 2026-12-19:
 2. Imports: single, aliased and package imports — done (`b9268f5`)
 3. `java.io.File` and `withWriter` — done (`b15fef1`)
 4. JSON: `JsonSlurper`, `JsonOutput`, `JsonBuilder`, with a hand-written
-   parser — done
-5. `java.time` without time-zone-dependent APIs — planned
+   parser — done (`240d923`)
+5. `java.time` without time-zone-dependent APIs — done
 6. Real scripts as conformance cases; README and roadmap update — planned
 
-Last verified on 2026-12-21: `cargo test --workspace` 104 passed, 0 failed;
-`cargo conformance check` (also with `--always-collect`) 118 passed,
-0 unsupported, 0 mismatched; `cargo conformance verify` 118 verified, 0 stale. CI on
-macOS and Windows was not run locally.
+Last verified on 2026-12-22: fmt and clippy clean; `cargo test --workspace` 110
+passed, 0 failed; `cargo conformance check` (also with `--always-collect`) 126
+passed, 0 unsupported, 0 mismatched; `cargo conformance verify` 126 verified,
+0 stale. CI on macOS and Windows was not run locally.
 
 ## Known limitations and issues
 
-Verified on the current build (2026-12-21) unless noted:
+Verified on 2026-12-21, and the entries about `java.time`, setters and
+`getProperty` on 2026-12-22:
 
 - **Refused as unsupported:** assertions with a message (`assert x : 'msg'`),
   methods with a variable number of arguments, static imports, most Java
   classes (for example `Date`), `inspect()` on lists, annotations other than
-  `@Override`, `@Canonical` and `@Immutable`, `java.time` (not implemented
-  yet), and the parts of `groovy.json` listed in `docs/compatibility.md`
-  (slurper settings, `JsonGenerator`, `StreamingJsonBuilder`, script objects
-  in `toJson`, some error paths).
+  `@Override`, `@Canonical` and `@Immutable`, and the parts of `groovy.json`
+  and `java.time` listed in `docs/compatibility.md` (for example
+  `JsonGenerator`, script objects in `toJson`, `LocalDate.now()`, time zones,
+  `Year`, `ChronoField`, rare pattern letters).
 - **Wrong error:** assigning a closure to a Java interface
   (`Runnable r = { ... }`) throws `GroovyCastException`; Apache Groovy accepts
   it. Not yet fixed.
+- **Accepted here, refused by Groovy:** `value.getProperty('name')` on objects of
+  Java classes (`5.getProperty('class')`); Apache Groovy throws
+  `MissingMethodException`. Not yet fixed.
+- **Wrong error:** extra getters of some library exceptions, such as `type` of a
+  `MissingMethodException`, are reported as missing instead of unsupported.
 - **Wrong error kind:** `[x] as Set contains x` is a syntax error here;
   Apache Groovy parses it and throws `MissingPropertyException` at run time.
 - Formatting always follows `en_US`; `File` follows Unix path rules, also on
@@ -168,13 +174,20 @@ Apache-2.0 and a provisional name (0006). Decisions taken during development:
   written from the JSON specification, so accepted input, number classes and
   error messages match. Error paths that were not ported are refused as
   unsupported. No JSON crate was added.
+- **`java.time` follows OpenJDK 27**, including its oddities (adding `HALF_DAYS`
+  to a `LocalDateTime` counts 256 of them as a day). A `DateTimeFormatter` is
+  kept as its pattern and compiled at each use. Names are those of `en_US`.
+  No date crate was added.
+- **A property with exactly one setter converts the value first**, also from
+  `double` to `BigDecimal` (`0.1d` becomes `0.1`, but `setX(0.1d)` keeps the
+  exact value). With several setters nothing is converted, as in Groovy.
 - Release builds have no LTO, so unrelated changes can move timings by about
   7% through code layout; benchmarks are compared on the same machine.
 
 ## Next steps
 
-- Push phase 5 step 4 when the maintainer asks.
-- Phase 5 steps 5–6 above, each after the maintainer's approval.
+- Push phase 5 step 5 when the maintainer asks.
+- Phase 5 step 6 above, after the maintainer's approval.
 - Open issues listed under known limitations, such as closures assigned to
   Java interfaces.
 
@@ -182,6 +195,26 @@ Apache-2.0 and a provisional name (0006). Decisions taken during development:
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-22** — Phase 5 step 5, `java.time`: `LocalDate`, `LocalTime`,
+  `LocalDateTime`, `Duration`, `Period`, `DayOfWeek`, `Month`, `ChronoUnit`,
+  `DateTimeFormatter` (patterns and seven ISO constants) and three exceptions,
+  with Groovy's operators, ranges, `upto`/`downto` and properties; these types
+  in `@Immutable` classes; enum constants in `toJson`. New
+  `crates/runtime/src/time.rs`, `crates/stdlib/src/time.rs` and
+  `time_format.rs`; `Object::Time`; new sections in the class and method
+  tables. Older bugs found on the way and fixed: text was not converted to an
+  enum (`Color c = 'RED'`); a setter was skipped when the value needed a
+  conversion; `findAll` on an array returned an array instead of a list; class
+  names outside the common packages were shortened in "No signature of method";
+  a list cast to an enum gave another error or null; and named arguments could
+  be collected while a setter ran. Eight new conformance cases (`core/dates`,
+  `core/durations`, `core/date_format`, `objects/enum_conversion`,
+  `objects/setter_conversion`, `errors/date_invalid`,
+  `errors/date_format_field`, `errors/date_unparseable`) and six unit tests.
+  Compared with Groovy 6.0.1: about 1,100 written probes and 7,600 random
+  expressions; no differences are left except the `getProperty` one listed
+  under known limitations. Timings of fib, loop and property writes unchanged
+  against `240d923`.
 - **2026-12-21** — Phase 5 step 4, `groovy.json`:
   `import groovy.json.*`; `JsonSlurper.parseText`/`parse(File)` giving
   `LazyMap` and Groovy's number classes and error messages; `JsonOutput.toJson`

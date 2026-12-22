@@ -22,6 +22,9 @@ const PACKAGES: &[&str] = &[
     "java.util.function",
     "groovy.transform",
     "groovy.json",
+    "java.time",
+    "java.time.format",
+    "java.time.temporal",
 ];
 
 /// The annotations that an import may bring in.

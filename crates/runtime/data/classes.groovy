@@ -28,6 +28,8 @@ java.util.concurrent.TimeoutException java.util.concurrent.ExecutionException
 java.util.regex.PatternSyntaxException
 groovy.lang.GroovyRuntimeException groovy.lang.MissingFieldException groovy.lang.MissingMethodException
 groovy.lang.MissingPropertyException groovy.lang.ReadOnlyPropertyException groovy.json.JsonException
+java.time.DateTimeException java.time.format.DateTimeParseException
+java.time.temporal.UnsupportedTemporalTypeException
 org.codehaus.groovy.runtime.typehandling.GroovyCastException
 org.codehaus.groovy.runtime.powerassert.PowerAssertionError
 java.lang.AutoCloseable java.io.Closeable java.io.Serializable java.lang.Cloneable java.lang.Runnable

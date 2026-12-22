@@ -35,6 +35,11 @@ pub(crate) fn expand(
             class.kind == ClassKind::Enum || matches!(found, Some((Transform::Immutable, _)))
         })
         .map(|(class, _)| class.name.as_str())
+        // A class of the script hides the one of a library.
+        .chain(IMMUTABLE.iter().copied().filter(|name| {
+            let mut own = classes.iter();
+            !own.any(|class| class.name == *name)
+        }))
         .collect();
     let mut expanded = Vec::new();
     for (class, found) in classes.iter().zip(transforms) {
@@ -175,8 +180,9 @@ impl<'c> Writer<'c> {
             let known = ty.as_ref().is_some_and(|ty| {
                 let name = ty.name.strip_prefix("java.lang.");
                 let name = name.or_else(|| ty.name.strip_prefix("java.math."));
+                let name = name.or_else(|| ty.name.strip_prefix("java.time."));
                 let name = name.unwrap_or(&ty.name);
-                IMMUTABLE.contains(&name) || immutable.contains(&name)
+                immutable.contains(&name)
             });
             if !known {
                 let feature = "properties of this type in @Immutable classes";
@@ -637,6 +643,13 @@ const IMMUTABLE: &[&str] = &[
     "String",
     "BigInteger",
     "BigDecimal",
+    "LocalDate",
+    "LocalTime",
+    "LocalDateTime",
+    "Duration",
+    "Period",
+    "DayOfWeek",
+    "Month",
 ];
 
 fn unsupported<T>(feature: &str, span: Span) -> Result<T> {

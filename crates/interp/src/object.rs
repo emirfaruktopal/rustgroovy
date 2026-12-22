@@ -138,7 +138,10 @@ impl<'a> Interpreter<'a> {
                 ));
             }
             self.run_constructor(object, index, chosen, top)?;
-            for entry in items_of(self, map)? {
+            let entries = items_of(self, map)?;
+            // Setters and conversions can run code of the script.
+            self.kept.extend(&entries);
+            for entry in entries {
                 let Some(Object::Entry(parts)) = self.state.heap.object(entry) else {
                     continue;
                 };
@@ -878,10 +881,26 @@ impl<'a> Interpreter<'a> {
         if self.write_added(receiver, name, value, &has_own)? {
             return Ok(true);
         }
-        let setters = self.methods(index, &format!("set{}", capitalized(name)), is_class);
+        let setter = format!("set{}", capitalized(name));
+        let setters = self.methods(index, &setter, is_class);
+        let program = self.program;
+        let mut params = setters.iter().flat_map(|&(class, method)| {
+            let function = &program.classes[class].methods[method].function;
+            let single = function.overloads.iter().filter(|used| used.len() == 1);
+            single.map(|used| function.params[used[0]].class)
+        });
+        let (first, second) = (params.next(), params.next());
+        // Groovy only converts the value if there is no other setter.
+        let value = match (first, second) {
+            (Some(class), None) => cast(self, value, class)?,
+            _ => value,
+        };
         let top = self.stack.len();
         self.stack.push(value);
         let set = self.call_candidates(receiver, &setters, name, top)?;
+        if set.is_none() && second.is_some() {
+            return Err(self.missing_member(receiver, &setter, top));
+        }
         self.stack.truncate(top);
         if set.is_some() {
             return Ok(true);

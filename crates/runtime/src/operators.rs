@@ -566,8 +566,16 @@ fn double_power(a: &Number, b: &Number) -> Value {
     }
 }
 
+/// Whether the operators of a value are methods of `java.time`.
+fn is_time(host: &dyn Host, value: Value) -> bool {
+    matches!(host.object(value), Some(Object::Time(_)))
+}
+
 /// `-value`
 pub fn negate(host: &mut dyn Host, value: Value) -> Result<Value> {
+    if is_time(host, value) {
+        return host.invoke(value, "negative", &[]);
+    }
     let heap = host.heap_mut();
     Ok(match value {
         Value::Byte(n) => Value::Byte(n.wrapping_neg()),
@@ -589,6 +597,9 @@ pub fn negate(host: &mut dyn Host, value: Value) -> Result<Value> {
 
 /// `+value`
 pub fn plus_sign(host: &mut dyn Host, value: Value) -> Result<Value> {
+    if is_time(host, value) {
+        return host.invoke(value, "positive", &[]);
+    }
     match Number::of(value, host.heap()) {
         Some(_) => Ok(value),
         None => Err(missing_method(host, value, "positive", &[])),
@@ -624,7 +635,9 @@ pub fn step(host: &mut dyn Host, value: Value, increment: bool) -> Result<Value>
             unit.wrapping_add_signed(difference as i16),
         )),
         _ if value.is_text(host.heap()) => step_text(host, value, difference as i16),
-        _ if value.as_instance(host.heap()).is_some() => host.invoke(value, method, &[]),
+        _ if value.as_instance(host.heap()).is_some() || is_time(host, value) => {
+            host.invoke(value, method, &[])
+        }
         _ => match Number::of(value, host.heap()) {
             Some(number) => {
                 let one = Number::Integer(1);
@@ -797,6 +810,9 @@ fn compare_if_possible(host: &mut dyn Host, a: Value, b: Value) -> Result<Option
             Value::Integer(order) => Ok(Some(order)),
             _ => host.unsupported("this result of `compareTo`"),
         };
+    }
+    if let (Some(Object::Time(x)), Some(Object::Time(y))) = (host.object(a), host.object(b)) {
+        return Ok(x.compare(y).map(i32::signum));
     }
     if let (Some(Object::File(x)), Some(Object::File(y))) = (host.object(a), host.object(b)) {
         return Ok(Some(

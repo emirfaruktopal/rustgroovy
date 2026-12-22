@@ -79,6 +79,15 @@ pub enum Class {
     JsonDelegate,
     /// What `JsonSlurper` makes of a JSON object.
     LazyMap,
+    LocalDate,
+    LocalTime,
+    LocalDateTime,
+    Duration,
+    Period,
+    DayOfWeek,
+    Month,
+    ChronoUnit,
+    DateTimeFormatter,
     /// Every closure has a subclass of its own in Groovy.
     Closure,
     /// The class of the script that runs.
@@ -147,6 +156,15 @@ impl Class {
         Self::JsonBuilder,
         Self::JsonDelegate,
         Self::LazyMap,
+        Self::LocalDate,
+        Self::LocalTime,
+        Self::LocalDateTime,
+        Self::Duration,
+        Self::Period,
+        Self::DayOfWeek,
+        Self::Month,
+        Self::ChronoUnit,
+        Self::DateTimeFormatter,
         Self::Closure,
         Self::Script,
         Self::PrimitiveBoolean,
@@ -220,6 +238,15 @@ impl Class {
             Self::JsonBuilder => "groovy.json.JsonBuilder",
             Self::JsonDelegate => "groovy.json.JsonDelegate",
             Self::LazyMap => "org.apache.groovy.json.internal.LazyMap",
+            Self::LocalDate => "java.time.LocalDate",
+            Self::LocalTime => "java.time.LocalTime",
+            Self::LocalDateTime => "java.time.LocalDateTime",
+            Self::Duration => "java.time.Duration",
+            Self::Period => "java.time.Period",
+            Self::DayOfWeek => "java.time.DayOfWeek",
+            Self::Month => "java.time.Month",
+            Self::ChronoUnit => "java.time.temporal.ChronoUnit",
+            Self::DateTimeFormatter => "java.time.format.DateTimeFormatter",
             Self::Closure => "groovy.lang.Closure",
             Self::Script => "groovy.lang.Script",
             Self::PrimitiveBoolean => "boolean",
@@ -259,6 +286,7 @@ impl Class {
             | Self::JsonBuilder
             | Self::JsonDelegate
             | Self::LazyMap => class.name() == name,
+            _ if class.is_time() => class.name() == name,
             Self::Entry => matches!(name, "Map.Entry" | "java.util.Map.Entry"),
             _ => class.name() == name || class.simple_name() == name,
         });
@@ -278,6 +306,11 @@ impl Class {
             definition::named("java.util.Iterator").expect("classes.txt has this interface")
         });
         *ITERATOR
+    }
+
+    /// Whether this is a class of `java.time`.
+    pub fn is_time(self) -> bool {
+        self.name().starts_with("java.time.") && self.definition().is_none()
     }
 
     /// The definition of a class that is not built in.
@@ -304,10 +337,10 @@ impl Class {
         }
     }
 
-    /// Whether this is an enum of a script, or the class of a constant with a
-    /// body.
+    /// Whether this is an enum, or the class of a constant with a body.
     pub fn is_enum(self) -> bool {
         match self {
+            Self::DayOfWeek | Self::Month | Self::ChronoUnit => true,
             Self::Defined(definition) => {
                 definition.kind == ClassKind::Enum
                     || definition.superclass.is_some_and(Self::is_enum)
@@ -399,6 +432,12 @@ impl Class {
             Self::GStringImpl => Self::GString,
             Self::LinkedHashMap => Self::HashMap,
             Self::LinkedHashSet => Self::HashSet,
+            Self::DayOfWeek | Self::Month | Self::ChronoUnit => {
+                static ENUM: LazyLock<Class> = LazyLock::new(|| {
+                    definition::named("java.lang.Enum").expect("classes.txt has this class")
+                });
+                *ENUM
+            }
             _ => Self::Object,
         })
     }
@@ -418,7 +457,14 @@ impl Class {
             | Self::Double
             | Self::BigInteger
             | Self::BigDecimal
-            | Self::File => &[Self::Comparable],
+            | Self::File
+            | Self::LocalDate
+            | Self::LocalTime
+            | Self::LocalDateTime
+            | Self::Duration
+            | Self::DayOfWeek
+            | Self::Month
+            | Self::ChronoUnit => &[Self::Comparable],
             Self::String | Self::GString | Self::StringBuffer | Self::StringBuilder => {
                 &[Self::Comparable, Self::CharSequence]
             }

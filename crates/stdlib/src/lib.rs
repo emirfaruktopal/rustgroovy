@@ -18,6 +18,8 @@ mod pattern;
 mod printf;
 mod sort;
 mod string;
+mod time;
+mod time_format;
 
 pub use closure::{closure_property, method_closure, set_closure_property};
 pub use file::new_file;
@@ -93,6 +95,7 @@ fn dispatch(host: &mut dyn Host, receiver: Value, name: &str, args: &[Value]) ->
             Some(Object::File(_)) => file::call(host, receiver, name, args)?,
             Some(Object::Writer(_)) => file::call_writer(host, receiver, name, args)?,
             Some(Object::Json(_)) => json::call(host, receiver, name, args)?,
+            Some(Object::Time(_)) => time::call(host, receiver, name, args)?,
             Some(Object::Closure(_)) => closure::call(host, receiver, name, args)?,
             Some(Object::Instance(_)) => instance::call(host, receiver, name, args)?,
             Some(Object::Iterator(_)) => instance::call_iterator(host, receiver, name, args)?,
@@ -426,13 +429,26 @@ fn read_property(host: &mut dyn Host, receiver: Value, name: &str) -> Result<Val
     if is_array || (class.extends(Class::Iterable) && !has_property(class, name)) {
         return map::property_of_items(host, receiver, name);
     }
+    if let Some(Object::Time(_)) = host.object(receiver)
+        && has_property(class, name)
+    {
+        let name = capitalized(name);
+        let getter = format!("get{name}");
+        let getter = match has_method(host.heap(), receiver, &getter, &[]) {
+            true => getter,
+            false => format!("is{name}"),
+        };
+        return dispatch(host, receiver, &getter, &[]);
+    }
     let has_getters = receiver.as_instance(host.heap()).is_some()
         || matches!(class, Class::File | Class::JsonBuilder);
     if has_property(class, name) && has_getters {
         let getter = format!("get{}", capitalized(name));
         return dispatch(host, receiver, &getter, &[]);
     }
-    if has_property(class, name) {
+    let is_known =
+        class.name() == time_format::PARSE_ERROR && matches!(name, "errorIndex" | "parsedString");
+    if has_property(class, name) || is_known {
         let class = class.simple_name();
         return Err(Fault::unsupported(format!("the property {class}.{name}")));
     }

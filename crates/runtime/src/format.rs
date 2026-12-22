@@ -93,6 +93,9 @@ fn write_simple(heap: &Heap, value: Value, out: &mut TextBuilder) -> bool {
                 out.push_text(&Text::from_units(regex.pattern().iter().copied()));
             }
             Object::File(path) => out.push_str(path),
+            Object::Time(time) if time.class() != Class::DateTimeFormatter => {
+                out.push_str(&time.to_string());
+            }
             _ => return false,
         },
     }
@@ -188,6 +191,7 @@ fn write(host: &mut dyn Host, value: Value, out: &mut TextBuilder, style: Style)
         Object::Matcher(_) => return host.unsupported("the text of a matcher"),
         Object::Writer(_) => return host.unsupported("the text of a writer"),
         Object::Json(_) => return host.unsupported("the text of this JSON object"),
+        Object::Time(_) => return host.unsupported("the text of a DateTimeFormatter"),
         Object::MetaClass { .. } => return host.unsupported("the text of a metaclass"),
         Object::Variable(_) => unreachable!("shared variables are no values"),
         Object::String(_)

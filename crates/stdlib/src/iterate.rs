@@ -351,9 +351,8 @@ fn without_args(host: &mut dyn Host, receiver: Value, name: &str) -> Result<Opti
                 "any" => Value::Boolean(!found.is_empty()),
                 "every" => Value::Boolean(found.len() == items.len()),
                 "find" => found.first().copied().unwrap_or(Value::Null),
-                "grep" => similar(host, receiver, found)?,
                 "findAll" if is_map => host.list(found),
-                _ => part_of(host, receiver, &found)?,
+                _ => similar(host, receiver, found)?,
             }
         }
         "collectEntries" if !is_map => {
@@ -549,10 +548,10 @@ fn with_closure(
                     found.push(item);
                 }
             }
-            if name == "grep" {
-                similar(host, receiver, found)?
-            } else {
+            if name == "findAll" && each.entries {
                 part_of(host, receiver, &found)?
+            } else {
+                similar(host, receiver, found)?
             }
         }
         "findResults" => {

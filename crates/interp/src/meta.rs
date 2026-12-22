@@ -280,6 +280,12 @@ impl Interpreter<'_> {
         if set?.is_some() {
             return Ok(true);
         }
+        let has_setter = self.find_added(receiver, false, has_own, |added| {
+            added.methods.get(&setter).map(drop)
+        })?;
+        if has_setter.is_some() {
+            return self.refuse("converting a value for a setter that metaClass added");
+        }
         let found = self.find_added(receiver, false, has_own, |added| {
             added.properties.get(name).map(drop)
         })?;

@@ -176,6 +176,10 @@ fn check_bounds(host: &mut dyn Host, from: Value, to: Value) -> Result<()> {
         !from.is_empty() && from.len() == to.len() && prefix(&from) == prefix(&to)
     } else if let (Value::Character(_), Value::Character(_)) = (from, to) {
         true
+    } else if let (Some(Object::Time(a)), Some(Object::Time(b))) =
+        (heap.object(from), heap.object(to))
+    {
+        a.compare(b).is_some()
     } else {
         is_number(from) && is_number(to)
     };

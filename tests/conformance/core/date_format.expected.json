@@ -1,0 +1,7 @@
+{
+  "script_hash": "e51b98e76808e065",
+  "stdout": "05/03/2024\n5 Mar 24\nTuesday, March 5\nTue 15:07\n3:07 PM\n03.07.09\n150709045\n2024-03-05T15:07\nday 65 of 2024\n3 o'clock\n15 3\n2024-03-05\n20240305\n2024\n2024-12-24\n2024-12-24\n2024-12-24\n2024-03-05\n2024-02-29\n09:30\n00:05\n2024-12-24T18:30:15.500\n2025-01-01T00:00\nDateTimeParseException: Text '2023-02-29' could not be parsed: Invalid date 'February 29' as '2023' is not a leap year\nDateTimeParseException: Text '24-12-2024' could not be parsed at index 0\nDateTimeParseException: Text '2024-12-24 ' could not be parsed, unparsed text found at index 10\nDateTimeParseException: Text 'Wed, 5 Mar 2024' could not be parsed: Conflict found: Field DayOfWeek 2 differs from DayOfWeek 3 derived from 2024-03-05\nDateTimeParseException: Text '25:00' could not be parsed: Invalid value for HourOfDay (valid values 0 - 23): 25\nDateTimeParseException: Text '2024' could not be parsed: Unable to obtain LocalDate from TemporalAccessor: {Year=2024},ISO of type java.time.format.Parsed\nDateTimeException: Invalid value for MonthOfYear (valid values 1 - 12): 13\nDateTimeException: Invalid date 'APRIL 31'\nUnsupportedTemporalTypeException: Unsupported field: HourOfDay\nUnsupportedTemporalTypeException: Unsupported unit: Seconds\nDateTimeParseException: Text cannot be parsed to a Duration\nPattern invalid as it contains ] without previous [\n",
+  "ending": {
+    "status": "completed"
+  }
+}

@@ -96,6 +96,16 @@ until they behave the same:
   `prettyPrint` inputs whose error messages were not ported
 - changing the lists that a JSON builder makes from several arguments
   (`Arrays$ArrayList`), and keys of a slurped map that are not strings
+- in `java.time`: everything that needs the clock or a time zone (`now()`,
+  `Instant`, `ZoneId`, `ZonedDateTime`, `OffsetDateTime`), `Year`, `YearMonth`,
+  `ChronoField`, localized styles, `datesUntil`, `is` for equal dates that are
+  different objects, dates in `toJson`, and passing null to most methods
+- in patterns of `DateTimeFormatter`: the letters
+  `G Q q w W e c Y F n N A B g z V O X x Z v p`, and reading names of one letter;
+  also its `parse`, its text, and comparing two of them
+- the cause, `errorIndex` and `parsedString` of a `DateTimeParseException`
+- a value that has to be converted for a setter that a category or `metaClass`
+  adds
 
 ### The REPL
 

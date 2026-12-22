@@ -3,7 +3,7 @@
 
 use rustgroovy_runtime::{
     Class, Cursor, Fault, Host, Object, Result, Value, default_text, identity, missing_method,
-    throwable_parts,
+    throwable_parts, to_text,
 };
 
 /// Calls a method of an object, or returns `None` if there is no such method
@@ -62,7 +62,21 @@ fn call_on_throwable(
     Ok(Some(match (name, args) {
         ("getMessage", []) => message,
         ("getLocalizedMessage", []) => host.invoke(receiver, "getMessage", &[])?,
-        ("getCause", []) => cause,
+        ("getCause", []) => {
+            // The cause has the message after these words.
+            if let Value::Null = cause
+                && is_parse_error(host, receiver)
+                && to_text(host, message)?
+                    .to_output()
+                    .contains("could not be parsed: ")
+            {
+                return host.unsupported("the cause of a DateTimeParseException");
+            }
+            cause
+        }
+        ("getErrorIndex" | "getParsedString", []) if is_parse_error(host, receiver) => {
+            return host.unsupported(&format!("the method DateTimeParseException.{name}()"));
+        }
         ("initCause", [new]) if new.is(host.heap(), throwable()) || *new == Value::Null => {
             if cause != Value::Null {
                 // shortcut: Java also refuses this if the cause was null from
@@ -84,6 +98,11 @@ fn call_on_throwable(
         }
         _ => return Ok(None),
     }))
+}
+
+fn is_parse_error(host: &dyn Host, value: Value) -> bool {
+    let class = value.class(host.heap());
+    class.is_some_and(|class| class.name() == crate::time_format::PARSE_ERROR)
 }
 
 fn throwable() -> Class {

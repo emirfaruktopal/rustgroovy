@@ -20,6 +20,7 @@ mod overload;
 mod range;
 mod table;
 mod text;
+mod time;
 mod value;
 
 pub use class::Class;
@@ -51,6 +52,7 @@ pub use overload::{Choice, choose};
 pub use range::{RangeItems, new_range};
 pub use table::Table;
 pub use text::{Text, TextBuilder};
+pub use time::{DAYS, Date, MONTHS, SECOND, Time, UNITS};
 pub use value::{
     Array, Buffer, Closure, ClosureKind, Entry, GString, Instance, Json, List, Map, Matcher,
     Object, Range, Set, Value, View,

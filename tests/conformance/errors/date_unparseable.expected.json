@@ -1,0 +1,9 @@
+{
+  "script_hash": "19dd1eb51444b1da",
+  "stdout": "2024-02-29\n",
+  "ending": {
+    "status": "exception",
+    "class": "java.time.format.DateTimeParseException",
+    "message": "Text '2024/02/29' could not be parsed at index 4"
+  }
+}

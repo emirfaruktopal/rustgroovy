@@ -1,0 +1,9 @@
+{
+  "script_hash": "581941bec13bf3de",
+  "stdout": "29 Feb\n",
+  "ending": {
+    "status": "exception",
+    "class": "java.time.temporal.UnsupportedTemporalTypeException",
+    "message": "Unsupported field: HourOfDay"
+  }
+}

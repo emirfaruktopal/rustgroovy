@@ -1,0 +1,7 @@
+{
+  "script_hash": "90f15131c1d64e54",
+  "stdout": "LOW\nLevel\nHIGH\nHIGH\nHIGH JANUARY\nLOW\nEntry(2024-01-02, HIGH)\njava.util.ArrayList\nIllegalArgumentException: No enum constant Level.low\nGroovyCastException: Cannot cast object '[LOW]' with class 'java.util.ArrayList' to class 'Level'\nGroovyCastException: Cannot cast object '1' with class 'java.lang.Integer' to class 'Level'\n",
+  "ending": {
+    "status": "completed"
+  }
+}

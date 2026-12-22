@@ -114,10 +114,12 @@ pub fn has_property(class: Class, name: &str) -> bool {
         || members.any(|members| members.properties.contains(&name) || has_getter(members, name))
 }
 
-/// Whether a method that Groovy adds makes a property, such as `getChars()`.
+/// Whether a method that Groovy adds makes a property, such as `getChars()`
+/// or `isWeekend()`.
 fn has_getter(members: &Members, name: &str) -> bool {
     members.added.iter().any(|method| {
         let getter = method.name.strip_prefix("get");
+        let getter = getter.or_else(|| method.name.strip_prefix("is"));
         let mut letters = getter.unwrap_or("").chars();
         let first = letters.next().map(|letter| letter.to_ascii_lowercase());
         let property = first.into_iter().chain(letters);
@@ -381,7 +383,10 @@ fn accepts(params: &[&str], args: &[Option<Class>]) -> bool {
     }
     let matches = |param: &str, arg: &Option<Class>| match class_of(param) {
         Some(param) => is_assignable(param, *arg),
-        None => arg.is_none() || !is_unrelated(param),
+        None => match param.strip_prefix("java.time.") {
+            Some(param) => is_time_argument(param, *arg),
+            None => arg.is_none() || !is_unrelated(param),
+        },
     };
     let Some((last, fixed)) = params.split_last() else {
         return args.is_empty();
@@ -408,6 +413,38 @@ fn accepts(params: &[&str], args: &[Option<Class>]) -> bool {
 /// The class behind the name of a parameter type.
 fn class_of(param: &str) -> Option<Class> {
     Class::named(param).or_else(|| Class::find(param).filter(|class| class.is_primitive()))
+}
+
+/// Whether a parameter with this interface or class of `java.time` accepts an
+/// argument. Closures count as any interface with a single method.
+fn is_time_argument(param: &str, arg: Option<Class>) -> bool {
+    use Class::{
+        ChronoUnit, Closure, DayOfWeek, Duration, LocalDate, LocalDateTime, LocalTime, Month,
+        Period,
+    };
+    let Some(arg) = arg else {
+        return true;
+    };
+    match param {
+        "chrono.ChronoLocalDate" => arg == LocalDate,
+        "chrono.ChronoLocalDateTime" => arg == LocalDateTime,
+        "chrono.ChronoPeriod" => arg == Period,
+        "temporal.Temporal" => matches!(arg, LocalDate | LocalTime | LocalDateTime),
+        "temporal.TemporalAccessor" => {
+            matches!(
+                arg,
+                LocalDate | LocalTime | LocalDateTime | DayOfWeek | Month
+            )
+        }
+        "temporal.TemporalAdjuster" => matches!(
+            arg,
+            LocalDate | LocalTime | LocalDateTime | DayOfWeek | Month | Closure
+        ),
+        "temporal.TemporalAmount" => matches!(arg, Duration | Period),
+        "temporal.TemporalQuery" => arg == Closure,
+        "temporal.TemporalUnit" => arg == ChronoUnit,
+        _ => false,
+    }
 }
 
 /// Whether no value that exists here can be an argument of this type. Closures
@@ -463,6 +500,18 @@ pub fn is_assignable(param: Class, arg: Option<Class>) -> bool {
 
 const MAX_SHOWN: usize = 80;
 
+/// The packages whose classes are shown without their package.
+const SHORTENED: [&str; 8] = [
+    "java.lang",
+    "java.util",
+    "java.io",
+    "java.net",
+    "java.math",
+    "java.time",
+    "groovy.lang",
+    "groovy.util",
+];
+
 pub(crate) fn type_list(host: &dyn Host, args: &[Value]) -> String {
     let mut plain = String::new();
     let mut short = String::new();
@@ -473,7 +522,10 @@ pub(crate) fn type_list(host: &dyn Host, args: &[Value]) -> String {
             Some(Class::GStringImpl | Class::ObjectArray | Class::StringArray) | None => &full,
             // The simple name of a nested class has no outer class.
             Some(Class::MapEntry) => "Entry",
-            Some(_) => &full[full.rfind('.').map_or(0, |dot| dot + 1)..],
+            Some(_) => match full.rsplit_once('.') {
+                Some((package, name)) if SHORTENED.contains(&package) => name,
+                _ => &full,
+            },
         };
         let separator = if index > 0 { ", " } else { "" };
         if plain.len() < MAX_SHOWN {

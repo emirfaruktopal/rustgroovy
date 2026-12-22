@@ -158,7 +158,15 @@ impl Interpreter<'_> {
         self.stack.push(value);
         let set = self.call_category_in_order(receiver, &setter, top, false);
         self.stack.truncate(top);
-        Ok(set?.is_some())
+        let is_set = set?.is_some();
+        let class = receiver.class(&self.state.heap);
+        let mut categories = self.categories.iter();
+        if !is_set
+            && categories.any(|&index| !self.category_methods(index, &setter, class).is_empty())
+        {
+            return self.refuse("converting a value for a setter of a category");
+        }
+        Ok(is_set)
     }
 
     /// The static methods of a category with this name whose first
