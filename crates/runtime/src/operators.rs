@@ -149,33 +149,43 @@ fn pair(a: Number, b: Number) -> Pair {
     }
 }
 
+/// The result of an operator for two `Integer`, or `None` where that takes more
+/// than an instruction or two.
+#[inline(always)]
+pub fn integer(op: Operator, x: i32, y: i32) -> Option<i32> {
+    match op {
+        Operator::Add => Some(x.wrapping_add(y)),
+        Operator::Subtract => Some(x.wrapping_sub(y)),
+        Operator::Multiply => Some(x.wrapping_mul(y)),
+        Operator::Remainder if y != 0 => Some(x.wrapping_rem(y)),
+        _ => None,
+    }
+}
+
+/// Like [`integer`] for `Long`, also if one of the two was an `Integer`.
+#[inline(always)]
+pub fn long(op: Operator, x: i64, y: i64) -> Option<i64> {
+    match op {
+        Operator::Add => Some(x.wrapping_add(y)),
+        Operator::Subtract => Some(x.wrapping_sub(y)),
+        Operator::Multiply => Some(x.wrapping_mul(y)),
+        _ => None,
+    }
+}
+
 /// Applies an operator to two values. Collections have methods for it instead.
 pub fn binary(host: &mut dyn Host, op: Operator, a: Value, b: Value) -> Result<Value> {
-    use Operator::{Add, BitAnd, BitOr, BitXor, Divide, Multiply, Remainder, Subtract};
+    use Operator::{Add, BitAnd, BitOr, BitXor, Divide, Multiply, Subtract};
 
-    if let (Value::Integer(x), Value::Integer(y)) = (a, b) {
-        match op {
-            Add => return Ok(Value::Integer(x.wrapping_add(y))),
-            Subtract => return Ok(Value::Integer(x.wrapping_sub(y))),
-            Multiply => return Ok(Value::Integer(x.wrapping_mul(y))),
-            Remainder if y != 0 => return Ok(Value::Integer(x.wrapping_rem(y))),
-            _ => {}
-        }
-    }
-    let long = |value| match value {
-        Value::Integer(n) => Some(i64::from(n)),
-        Value::Long(n) => Some(n),
+    let whole = match (a, b) {
+        (Value::Integer(x), Value::Integer(y)) => integer(op, x, y).map(Value::Integer),
+        (Value::Long(x), Value::Long(y)) => long(op, x, y).map(Value::Long),
+        (Value::Long(x), Value::Integer(y)) => long(op, x, y.into()).map(Value::Long),
+        (Value::Integer(x), Value::Long(y)) => long(op, x.into(), y).map(Value::Long),
         _ => None,
     };
-    // Two integers only get here for the other operators.
-    if matches!(op, Add | Subtract | Multiply)
-        && let (Some(x), Some(y)) = (long(a), long(b))
-    {
-        return Ok(Value::Long(match op {
-            Add => x.wrapping_add(y),
-            Subtract => x.wrapping_sub(y),
-            _ => x.wrapping_mul(y),
-        }));
+    if let Some(value) = whole {
+        return Ok(value);
     }
     if a.is_text(host.heap()) {
         return text_operator(host, op, a, b);

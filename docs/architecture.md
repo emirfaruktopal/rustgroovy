@@ -3,8 +3,8 @@
 ## Pipeline
 
 ```text
-source -> lexer -> parser -> AST -> sema -> HIR -> interpreter -> runtime + stdlib
-                                             \-> (later) bytecode -> VM
+source -> lexer -> parser -> AST -> sema -> HIR -> bytecode -> machine -> runtime + stdlib
+                                             \-> tree walker (what has no bytecode yet)
 ```
 
 ## Crates
@@ -21,14 +21,13 @@ placeholders.
 | `regex` | Regular expressions with the rules of `java.util.regex` | exists |
 | `sema` | Scopes, name resolution, lowering to HIR | exists |
 | `runtime` | Values, heap, operators, conversions, overload selection | exists |
-| `interp` | Executes the HIR | exists |
+| `interp` | Compiles the HIR to bytecode and runs it, or walks the tree | exists |
 | `stdlib` | GDK methods and the supported JDK classes | exists |
-| `bytecode`, `vm` | Only if measurements justify them | 6 |
 | `jvm-bridge` | Optional access to Java libraries | 7 |
 
 Dependencies point one way: `runtime` does not know about `interp`. Library
 methods that call closures do so through a trait that `interp` implements, so
-a VM can replace the interpreter without touching `stdlib`.
+bytecode can replace the tree walker without touching `stdlib`.
 
 ## Key choices
 
@@ -36,10 +35,25 @@ The reasons are in the [design decisions](adr).
 
 - The [parser is written by hand](adr/0001-hand-written-parser.md).
 - A [tree-walking interpreter over a resolved tree](adr/0002-tree-walking-interpreter.md)
-  comes first.
+  comes first, and [register bytecode](adr/0007-register-bytecode.md) replaces it
+  in parts.
 - Objects live in a [handle-based heap with mark-sweep collection](adr/0003-handle-based-heap.md).
 - Values [keep Java's types](adr/0004-java-value-model.md).
 - The first versions are [single-threaded](adr/0005-single-threaded.md).
+
+## Bytecode
+
+`interp` compiles a body the first time that it runs (`bytecode.rs`) and runs it
+on a register machine (`machine.rs`). The registers are the local variables and
+the temporary values, and lie on the interpreter's stack. So far numbers, all
+variables, comparisons, conditions, loops and calls without a receiver have
+instructions. Other expressions and statements are handed to the tree walker,
+one at a time. A body that would only do that, and all code of the REPL, stays in
+the tree.
+
+Calls between methods of the script do not use the stack of the thread. They
+count as `FRAME` bytes of it, so that `StackOverflowError` comes at a similar
+depth in both ways.
 
 ## Method dispatch
 

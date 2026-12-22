@@ -7,7 +7,7 @@ use rustgroovy_sema::hir::{Case, Catch, Expr, Items, Stmt, Variable};
 use crate::{Interpreter, Result, at, default_value};
 
 /// What to do after a statement.
-enum Flow {
+pub(crate) enum Flow {
     Next,
     /// Leaves as many loops and switches as given, and one more.
     Break(usize),
@@ -46,7 +46,8 @@ impl Interpreter<'_> {
         Ok(Flow::Next)
     }
 
-    fn statement(&mut self, statement: &Stmt) -> Result<Flow> {
+    #[inline(always)]
+    pub(crate) fn statement(&mut self, statement: &Stmt) -> Result<Flow> {
         let kept = self.kept.len();
         match statement {
             Stmt::Expr(expr) => {

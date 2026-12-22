@@ -24,14 +24,42 @@ pub struct Program {
     pub classes: Vec<ClassCode>,
     /// The statements outside of methods.
     pub main: Body,
+    /// How many bodies there are.
+    pub bodies: usize,
     /// The number of local variables that stay when the statements are done, if
     /// more code can follow. Methods are then looked up when they are called.
     pub kept: Option<usize>,
 }
 
+impl Program {
+    /// Gives every body its number.
+    pub(crate) fn number_bodies(&mut self) {
+        let functions = self.functions.iter_mut();
+        let closures = self
+            .closures
+            .iter_mut()
+            .map(|closure| &mut closure.function);
+        let classes = self.classes.iter_mut().flat_map(|class| {
+            let methods = class.methods.iter_mut().map(|method| &mut method.function);
+            let constructors = class.constructors.iter_mut();
+            let functions = methods.chain(constructors.map(|new| &mut new.function));
+            let bodies = functions.map(|function| &mut function.body);
+            bodies.chain([&mut class.initializer, &mut class.static_initializer])
+        });
+        let bodies = functions.chain(closures).map(|function| &mut function.body);
+        self.bodies = 0;
+        for body in bodies.chain(classes).chain([&mut self.main]) {
+            body.number = self.bodies;
+            self.bodies += 1;
+        }
+    }
+}
+
 /// Code with its own local variables.
 #[derive(Debug, Clone, Default)]
 pub struct Body {
+    /// Its number among all bodies of the program.
+    pub number: usize,
     /// The number of local variables, parameters included.
     pub slots: usize,
     /// The statements.

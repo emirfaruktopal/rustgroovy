@@ -47,8 +47,8 @@ pub use methods::{
     script_accepts_call, script_has_method, script_has_property, takes_interface, type_list,
 };
 pub use operators::{
-    Operator, binary, bit_not, compare, compare_any, concatenate, integer_divide, java_power,
-    negate, plus_sign, step, to_double, to_int, to_long,
+    Operator, binary, bit_not, compare, compare_any, concatenate, integer, integer_divide,
+    java_power, long, negate, plus_sign, step, to_double, to_int, to_long,
 };
 pub use overload::{Argument, Choice, choose, collects};
 pub use range::{RangeItems, new_range};

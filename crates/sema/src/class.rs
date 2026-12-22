@@ -889,6 +889,7 @@ impl Resolver<'_> {
         }
         self.blocks(decl, false, &mut statements)?;
         self.classes[index].initializer = hir::Body {
+            number: 0,
             slots: self.scope.slots(),
             statements,
         };
@@ -940,6 +941,7 @@ impl Resolver<'_> {
         }
         self.blocks(decl, true, &mut statements)?;
         self.classes[index].static_initializer = hir::Body {
+            number: 0,
             slots: self.scope.slots(),
             statements,
         };
@@ -1021,6 +1023,7 @@ impl Resolver<'_> {
             overloads: overloads(&function.params),
             returns: hir::Returns::Void,
             body: hir::Body {
+                number: 0,
                 slots: self.scope.slots(),
                 statements,
             },

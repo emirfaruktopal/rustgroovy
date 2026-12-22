@@ -519,7 +519,8 @@ impl Interpreter<'_> {
     }
 
     /// `left op right`
-    fn operate(
+    #[inline(always)]
+    pub(crate) fn operate(
         &mut self,
         op: Operator,
         left: Value,
@@ -764,7 +765,8 @@ impl Interpreter<'_> {
         self.with_args(&[left, right], |this, _| work(this, left, right))
     }
 
-    fn compare(
+    #[inline(always)]
+    pub(crate) fn compare(
         &mut self,
         op: Comparison,
         left: Value,

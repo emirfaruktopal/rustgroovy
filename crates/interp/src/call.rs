@@ -13,7 +13,7 @@ use rustgroovy_sema::is_closure_method;
 use rustgroovy_stdlib::{call_method, sprintf};
 
 use crate::object::hook_variant;
-use crate::{Interpreter, LINE_END, at, default_value};
+use crate::{Interpreter, LINE_END, at};
 
 /// A method or closure and the parameters that receive the arguments.
 type Target<'a> = (&'a hir::Function, &'a [usize]);
@@ -312,7 +312,8 @@ impl<'a> Interpreter<'a> {
             self.collect_rest(function, used, start)?;
         }
         let args = self.stack.len() - start;
-        let slots = function.body.slots;
+        let code = self.code_of(&function.body);
+        let slots = code.map_or(function.body.slots, |code| code.registers);
         let returned = self.in_frame(slots, closure, this, function.class, |this| {
             for (index, param) in function.params.iter().enumerate() {
                 let value = match used.iter().position(|&used| used == index) {
@@ -335,20 +336,17 @@ impl<'a> Interpreter<'a> {
                     this.store(param.slot, param.shared, value);
                 }
             }
-            this.body(&function.body.statements)
+            this.run_either(code, &function.body)
         })?;
         if let Some((value, _)) = returned {
             // Converting it can run code of the script.
             self.stack.push(value);
         }
-        Ok(match (function.returns, returned) {
-            (hir::Returns::Void, _) => Value::Null,
-            (hir::Returns::Value(Class::Object), Some((value, _))) => value,
-            (hir::Returns::Value(class), Some((value, span))) => {
-                cast(self, value, class).map_err(at(span))?
-            }
-            (hir::Returns::Value(class), None) => default_value(class),
-        })
+        match (function.returns, returned) {
+            // Closures are fast enough for this shortcut to show.
+            (hir::Returns::Value(Class::Object), Some((value, _))) => Ok(value),
+            (returns, returned) => self.returned(returns, returned),
+        }
     }
 
     /// Replaces the arguments for a parameter such as `Object... rest` by an

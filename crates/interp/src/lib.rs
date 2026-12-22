@@ -1,10 +1,13 @@
-//! Runs resolved scripts by walking their tree.
+//! Runs resolved scripts, as bytecode as far as possible and else by walking
+//! their tree.
 
 mod assertion;
+mod bytecode;
 mod call;
 mod category;
 mod eval;
 mod exec;
+mod machine;
 mod meta;
 mod names;
 mod object;
@@ -86,8 +89,10 @@ impl State {
             self.names.push(name.clone());
         }
         self.globals.resize(self.names.len(), None);
+        let codes: Vec<_> = (0..program.bodies).map(|_| OnceCell::new()).collect();
         let mut interpreter = Interpreter {
             program,
+            codes: &codes,
             options,
             out,
             state: self,
@@ -102,8 +107,10 @@ impl State {
             built_in: vec![OnceCell::new(); program.functions.len()],
             methods: vec![HashMap::new(); program.classes.len()].into(),
             stack_start: address_of_stack(),
+            frames: 0,
         };
-        interpreter.enter(program.main.slots);
+        let code = interpreter.code_of(&program.main);
+        interpreter.enter(code.map_or(program.main.slots, |code| code.registers));
         let old = interpreter.state.locals.len();
         let (stack, state) = (&mut interpreter.stack, &interpreter.state);
         stack[..old].copy_from_slice(&state.locals);
@@ -148,6 +155,8 @@ fn address_of_stack() -> usize {
 
 struct Interpreter<'a> {
     program: &'a hir::Program,
+    /// The bytecode of each body, once it ran. `None` inside if it has none.
+    codes: &'a [OnceCell<Option<bytecode::Code<'a>>>],
     options: &'a Options,
     out: &'a mut dyn Write,
     state: &'a mut State,
@@ -174,7 +183,13 @@ struct Interpreter<'a> {
     /// The methods of each class that were looked up before, by name.
     methods: RefCell<Vec<HashMap<String, Vec<object::Lookup>>>>,
     stack_start: usize,
+    /// How many calls run that do not need the stack of this thread.
+    frames: usize,
 }
+
+/// The stack that a call inside of bytecode counts for. It is about what a call
+/// through the tree takes, so that recursion ends at a similar depth.
+const FRAME: usize = 2 << 10;
 
 /// Adds the place to a fault that has none yet.
 fn at(span: Span) -> impl Fn(Box<Fault>) -> Box<Fault> {
@@ -187,10 +202,11 @@ fn at(span: Span) -> impl Fn(Box<Fault>) -> Box<Fault> {
     }
 }
 
-impl Interpreter<'_> {
+impl<'a> Interpreter<'a> {
     /// Runs the statements outside of methods. Returns the text of their value.
-    fn main(&mut self, program: &hir::Program) -> Result<Option<Text>> {
-        let Some((value, span)) = self.body(&program.main.statements)? else {
+    fn main(&mut self, program: &'a hir::Program) -> Result<Option<Text>> {
+        let Some((value, span)) = self.run_either(self.code_of(&program.main), &program.main)?
+        else {
             return Ok(None);
         };
         if program.kept.is_none() {
@@ -226,7 +242,12 @@ impl Interpreter<'_> {
         Diagnostic::exception(class, message, span)
     }
 
-    /// Makes room for the local variables of a method.
+    /// How much of the stack of this thread is in use.
+    fn native_stack(&self) -> usize {
+        self.stack_start.abs_diff(address_of_stack())
+    }
+
+    /// Makes room for the registers of a method.
     fn enter(&mut self, slots: usize) {
         self.base = self.stack.len();
         self.stack.resize(self.base + slots, Value::Null);
@@ -299,11 +320,8 @@ impl Host for Interpreter<'_> {
     }
 
     fn check_stack(&self) -> rustgroovy_runtime::Result<()> {
-        if self.stack_start.abs_diff(address_of_stack()) > self.options.stack {
-            return Err(Box::new(Fault::Exception {
-                class: "java.lang.StackOverflowError",
-                message: None,
-            }));
+        if self.native_stack() + self.frames * FRAME > self.options.stack {
+            return Err(Fault::bare("java.lang.StackOverflowError"));
         }
         Ok(())
     }

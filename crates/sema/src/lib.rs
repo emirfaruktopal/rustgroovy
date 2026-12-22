@@ -148,6 +148,7 @@ impl Session {
         self.traits.extend(new_traits.cloned());
         self.program = hir::Program {
             main: hir::Body {
+                number: 0,
                 slots: resolver.scope.slots(),
                 statements,
             },
@@ -156,8 +157,10 @@ impl Session {
             closures: resolver.closures,
             functions: replaced(old, functions),
             classes: resolver.classes,
+            bodies: 0,
             kept: program.kept,
         };
+        self.program.number_bodies();
         self.scope = resolver.scope;
         Ok(())
     }
@@ -345,6 +348,7 @@ impl Resolver<'_> {
             overloads: overloads(declared),
             returns: self.returns,
             body: hir::Body {
+                number: 0,
                 slots: self.scope.slots(),
                 statements,
             },
@@ -366,6 +370,7 @@ impl Resolver<'_> {
                 overloads: Vec::new(),
                 returns: hir::Returns::Value(Class::Object),
                 body: hir::Body {
+                    number: 0,
                     slots: 0,
                     statements: Vec::new(),
                 },

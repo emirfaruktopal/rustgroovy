@@ -33,7 +33,7 @@ Grails and `@Grab` are out of scope because they need a JVM (`README.md`,
 ## Architecture
 
 ```text
-source -> lexer -> parser -> AST -> sema -> HIR -> interp -> runtime + stdlib
+source -> lexer -> parser -> AST -> sema -> HIR -> interp (bytecode, tree) -> runtime + stdlib
 ```
 
 | Crate | Role |
@@ -42,7 +42,7 @@ source -> lexer -> parser -> AST -> sema -> HIR -> interp -> runtime + stdlib
 | `lexer`, `ast`, `parser` | Hand-written lexer and recursive descent parser |
 | `sema` | Scopes, name and import resolution, traits, `@Canonical`/`@Immutable` expansion, lowering to HIR |
 | `runtime` | Values, handle-based heap with mark-sweep GC, operators, conversions, overload choice, method tables |
-| `interp` | Tree-walking interpreter over the HIR; hooks, metaclass additions, categories, power assertions |
+| `interp` | Register bytecode for part of the HIR, tree walker for the rest; hooks, metaclass additions, categories, power assertions |
 | `stdlib` | GDK methods and the supported JDK classes (`File`, `printf`, JSON, `java.time`, regex, collections, ...) |
 | `regex` | Backtracking matcher with the rules of `java.util.regex` |
 | `cli` | The `rustgroovy` binary: run a file, `-e`, `check`, `repl` |
@@ -56,13 +56,13 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/` — the crates above; integration tests in `crates/*/tests`.
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 154 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 155 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
   (currently none).
 - `docs/` — architecture, compatibility, roadmap, design decisions
-  (`docs/adr/0001`–`0006`), and the first approved plan in Turkish
+  (`docs/adr/0001`–`0007`), and the first approved plan in Turkish
   (`docs/tr/plan.md`, not updated).
 - `.github/workflows/ci.yml` (fmt, clippy, tests and conformance on Linux,
   macOS and Windows) and `oracle.yml` (checks records against a real Groovy).
@@ -94,8 +94,10 @@ pushes happen only on their explicit request, and commits carry no
 
 ## Status
 
-Current stage: **phase 6, step 4 of 6 done** (committed locally, not
-pushed). Steps 1 to 3 (up to `9b114c8`) are pushed.
+Current stage: **phase 6, step 7 of 12 done**: the first part of the move to
+bytecode (`docs/adr/0007`). Steps 1 to 4 (up to `38d3e53`) are pushed; steps 5 to
+7 are committed locally, not pushed. Numbers, variables, loops and calls of script methods run
+as bytecode; everything else still goes through the tree walker.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -105,7 +107,7 @@ pushed). Steps 1 to 3 (up to `9b114c8`) are pushed.
 | 3 | Classes, inheritance, dispatch, properties, enums, exceptions, power assertions | Done |
 | 4 | Object hooks, `metaClass`, categories, traits, `@Canonical`, `@Immutable`, sample DSLs | Done |
 | 5 | JSON, files, dates, formatting | Done |
-| 6 | Profiling; bytecode VM only if 1.5× faster | In progress |
+| 6 | Profiling; move to bytecode, as the prototype was 1.5× faster or more | In progress |
 | 7 | Optional JVM bridge | Not started |
 
 Phase 5 steps, as approved by the maintainer on 2026-12-19:
@@ -129,20 +131,40 @@ approves each step before it starts:
 3. Link-time optimization, and the lookup of methods by name that it needed —
    done (`9b114c8`)
 4. Faster interpreter: remember which function a call chooses and the results of
-   class checks, and allocate less per call — done, not pushed
+   class checks, and allocate less per call — done (`38d3e53`)
 5. Bytecode prototype for numbers, variables, loops and calls; dropped unless it
-   is 1.5× faster than the interpreter after step 4
-6. Decision in `docs/adr`, roadmap and this file
+   is 1.5× faster than the interpreter after step 4 — done: 6.2× on `calls`, 3.6×
+   on `loop`, no gain where the code still ran through the tree
+6. Decision in `docs/adr`, roadmap and this file — done: move to bytecode in
+   parts (`docs/adr/0007`)
+
+Steps for the move, planned on 2026-12-22. The maintainer approved step 7 and
+decides about each further one before it starts. Each is a commit of its own;
+results must not change, and no benchmark may get more than 5% slower:
+
+7. Compiler and register machine for what the prototype covered, for all
+   bodies: main statements, methods, closures, class methods and initializers.
+   Limit for deep recursion. Everything else falls back to the tree. — done, not
+   pushed; also reads and writes of shared variables, fields and globals
+8. All other statements: `for (x in y)`, `switch`, `try`, `throw`, `assert`,
+   multiple assignment. The tree walker for statements is removed.
+9. Method calls on objects, calls of closures, `super` and constructors, with the
+   found method kept at the place of the call.
+10. Properties and `x[i]`. Afterwards
+    `objects` and `closures` should be at least 1.3× faster than `38d3e53`;
+    if not, the rest of the move is reconsidered.
+11. The remaining expressions and the REPL. The tree walker is removed.
+12. Final comparison, and phase 6 is closed.
 
 Last verified on 2026-12-22 on Linux: fmt and clippy clean; `cargo test
 --workspace` 113 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`) 154 passed, 0 unsupported, 0 mismatched; `cargo conformance
-verify` 154 verified, 0 stale.
+`--always-collect`, and with the release build) 155 passed, 0 unsupported, 0 mismatched; `cargo conformance
+verify` 155 verified, 0 stale.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
 `errors/file_not_found` got the wording of Windows for a missing file. The CI
-runs since the fix (`7566a8c`, `d0b1434`, `b0673f6`, `439b187`, `8a7b2ff`, `141398d`, `9b114c8`) passed on Linux
-and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
+runs since the fix (`7566a8c`, `d0b1434`, `b0673f6`, `439b187`, `8a7b2ff`, `141398d`,
+`9b114c8`, `38d3e53`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
 GitHub had no runner, so those runs count as failed.
 
 ## Known limitations and issues
@@ -162,6 +184,9 @@ Verified on 2026-12-22:
 - **Wrong error:** a property that starts with a capital letter by mistake
   (`file.Directory`) throws `MissingPropertyException`; Apache Groovy finds the
   getter.
+- **Printing a `BigDecimal` with more than 65,535 digits after the point**
+  crashes the interpreter (`with_point` in `crates/runtime/src/decimal.rs`), also
+  before the move to bytecode. Not yet fixed.
 - **`list.add` with `list.removeLast`** was about 19% slower in `d0b1434` than in
   `7566a8c`; not measured again since.
 - **Slow on large collections:** `substring` and `indexOf` of a `StringBuilder`
@@ -190,7 +215,8 @@ Verified on 2026-12-22:
 Recorded in `docs/adr`: hand-written parser (0001), tree-walking interpreter
 before any bytecode (0002), handle-based heap with mark-sweep GC at safepoints
 (0003), Java's value types kept distinct (0004), single-threaded (0005),
-Apache-2.0 and a provisional name (0006). Decisions taken during development:
+Apache-2.0 and a provisional name (0006), move to register bytecode in parts
+(0007). Decisions taken during development:
 
 - **Unsupported, never wrong.** Where Groovy's exact behavior is not
   reproduced, the feature is refused (for example Java-rejected format flags,
@@ -263,12 +289,22 @@ Apache-2.0 and a provisional name (0006). Decisions taken during development:
   index is made per class at its first use. Indexing all 16,000 methods at the
   start took 3 ms. Every call of a script method asks for them, so nothing may go
   through the whole list there.
+- **Bytecode is made on first use**, per body: `sema` numbers the bodies
+  (`hir::Body::number`), and `Interpreter::codes` has a place for each. The
+  compiler keeps the left operand in its own register only if the right side
+  could change a local variable (`changes_locals`); new kinds of expressions
+  count as changing them unless listed there.
+- **The machine writes whole numbers directly into registers.** Putting a `Value`
+  together elsewhere and copying it made the loop benchmark a third slower.
+  `operate`, `compare` and `statement` stay inlined in the tree walker, because
+  closures got slower without that. Benchmarks are steady when pinned to a
+  core: `taskset -c 2 cargo speed`.
 
 ## Next steps
 
 - Check CI after every push.
-- Push phase 6 step 4 when the maintainer asks for it; step 5 (the
-  bytecode prototype) starts after their approval.
+- Phase 6 step 8, bytecode for all other statements, after the maintainer
+  approves it.
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
@@ -276,7 +312,36 @@ Apache-2.0 and a provisional name (0006). Decisions taken during development:
 
 Newest first. Dates and hashes are from `git log`.
 
-- **2026-12-22** — Phase 6 step 4. Less repeated work: found
+- **2026-12-22** — Phase 6 step 7: first part of the move to bytecode. New:
+  `bytecode.rs` (compiler) and `machine.rs` (register machine) in `crates/interp`.
+  Used for main statements, methods, closures, constructors and initializers.
+  Calls between script methods no longer use the stack of the thread; they count
+  as 2 KB of it. Medians of 7 runs on one core against `38d3e53`: calls 72.1 → 20.0
+  ms (3.6×), loop 282.5 → 92.8 ms (3.0×), lists 1.34×, decimals 1.18×, objects 1.16×,
+  text 1.06×, maps 1.04×, closures 1.01×. New case `core/evaluation_order`. About
+  18,000 random programs with functions, closures, classes, loops, `switch` and
+  `try` gave the results of `38d3e53`, except that endless recursion ends at
+  another depth, as the calls take another amount of stack; a few dozen that
+  reached the time limit were not compared. They also found an old crash, listed
+  under known limitations.
+- **2026-12-22** — Phase 6 step 6: decided to move to register bytecode in parts
+  (`docs/adr/0007`), because the prototype was well above the 1.5× that the roadmap
+  asked for. It will live in `interp`; the crates `bytecode` and `vm` that
+  `docs/architecture.md` had foreseen are dropped. The roadmap now closes phase 6
+  when all code runs as bytecode. Only documents changed, so no checks were run.
+- **2026-12-22** — Phase 6 step 5: bytecode prototype, written in a copy of
+  `38d3e53` and not added to the repository. It compiles script methods and the main
+  statements to register code; everything it does not cover, closure bodies and
+  class methods included, still runs through the tree. Medians of 9 alternating
+  runs against `38d3e53`: calls 112.8 → 18.3 ms (6.2×), loop 322.9 → 89.9 ms (3.6×),
+  decimals 1.23×, maps 1.08×, objects and text 0.98×, lists 0.93×, closures 0.92×. The
+  cause of the small losses was not looked into. Same results: conformance 154/154
+  (also with `--always-collect`), and 13,000 random programs with numbers,
+  variables, loops and calls gave the output and errors of `38d3e53`, except
+  for 4 that reached the time limit (3 of them in every run). Not solved in the
+  prototype: calls inside bytecode are limited to a fixed 8,000 levels, and the
+  REPL still uses the tree.
+- **2026-12-22** — Phase 6 step 4 (`38d3e53`). Less repeated work: found
   methods are kept, a single fitting method needs no choice and no allocation,
   `map[key]` goes straight to the map, and common integer operations (`%`, `++`,
   `==`, mixed `int` and `long`) take a short path. Against `9b114c8` (medians of

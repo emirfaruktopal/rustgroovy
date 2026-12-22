@@ -1,0 +1,7 @@
+{
+  "script_hash": "e93372c34f0909c0",
+  "stdout": "11\n16\n20\n10\n24\nfalse\n[20, 20, 21]\n21,3\n3,4\n15\n9\n19\n344\nInteger Long\n-2147483648\n2147483647 -2147483648\n-32768\n0 1\n0 3\n0 4\n3 n3 0 null\ncleanup\ncleanup\nfound 2 null\n300\njava.lang.StackOverflowError\njava.lang.StackOverflowError\n300\n",
+  "ending": {
+    "status": "completed"
+  }
+}
