@@ -383,7 +383,8 @@ impl Interpreter<'_> {
             }
             ExprKind::In(value, container) => {
                 let (value, container) = self.pair(value, container)?;
-                Value::Boolean(is_in(self, value, container).map_err(at(span))?)
+                let found = self.with_both(value, container, is_in);
+                Value::Boolean(found.map_err(at(span))?)
             }
             ExprKind::Negate(value) => {
                 let value = self.eval(value)?;
@@ -752,6 +753,17 @@ impl Interpreter<'_> {
         self.state.heap.allocate(Object::Closure(Box::new(closure)))
     }
 
+    /// Compares two values that nothing else may keep while the script runs.
+    #[inline(never)]
+    fn with_both<T>(
+        &mut self,
+        left: Value,
+        right: Value,
+        work: fn(&mut dyn Host, Value, Value) -> rustgroovy_runtime::Result<T>,
+    ) -> rustgroovy_runtime::Result<T> {
+        self.with_args(&[left, right], |this, _| work(this, left, right))
+    }
+
     fn compare(
         &mut self,
         op: Comparison,
@@ -766,7 +778,11 @@ impl Interpreter<'_> {
             return Ok(Value::Boolean(compare_doubles(op, left, right)));
         }
         if matches!(op, Comparison::Equal | Comparison::NotEqual) {
-            let equal = equal(self, left, right).map_err(at(span))?;
+            let equal = match (left, right) {
+                (Value::Object(_), Value::Object(_)) => self.with_both(left, right, equal),
+                _ => equal(self, left, right),
+            };
+            let equal = equal.map_err(at(span))?;
             return Ok(Value::Boolean(equal == (op == Comparison::Equal)));
         }
         if op != Comparison::Order {
@@ -781,7 +797,7 @@ impl Interpreter<'_> {
         }
         let order = match (left, right) {
             (Value::Integer(left), Value::Integer(right)) => left.cmp(&right) as i32,
-            _ => compare(self, left, right).map_err(at(span))?,
+            _ => self.with_both(left, right, compare).map_err(at(span))?,
         };
         let ordering = order.cmp(&0);
         Ok(Value::Boolean(match op {

@@ -1,5 +1,7 @@
 //! Methods that go through the items of a value.
 
+use std::cmp::Ordering;
+
 use rustgroovy_runtime::{
     Array, Class, Cursor, Fault, Host, List, Object, Operator, Result, Table, TextBuilder, Value,
     binary, cast, compare, compare_any, equal, is_case, is_true, items_of, java_hash, map_get,
@@ -82,7 +84,7 @@ fn add_entry(host: &mut dyn Host, map: Value, entry: Value) -> Result<()> {
         return Ok(());
     }
     if entry.is(host.heap(), Class::Map) {
-        for item in items_of(host, entry)? {
+        for item in kept_items(host, entry)? {
             let (key, value) = entry_parts(host, item);
             map_put(host, map, key, value)?;
         }
@@ -177,7 +179,7 @@ pub(crate) fn call(
         }
         ("count", [item]) if !is_map => {
             let mut found = 0;
-            for other in items_of(host, receiver)? {
+            for other in kept_items(host, receiver)? {
                 found += usize::from(equal(host, other, *item)?);
             }
             count(found)
@@ -321,6 +323,15 @@ pub(crate) fn call(
     }))
 }
 
+/// The order that `<` and `>` see. For them, 0.0 equals -0.0, and NaN has none.
+fn order_of(host: &mut dyn Host, a: Value, b: Value) -> Result<Option<Ordering>> {
+    Ok(match (a, b) {
+        (Value::Float(a), Value::Float(b)) => a.partial_cmp(&b),
+        (Value::Double(a), Value::Double(b)) => a.partial_cmp(&b),
+        _ => Some(compare(host, a, b)?.cmp(&0)),
+    })
+}
+
 /// Whether one of the items has the same rank as this one when sorting.
 fn has_rank(host: &mut dyn Host, items: &[Value], item: Value) -> Result<bool> {
     for other in items {
@@ -399,11 +410,13 @@ fn without_args(host: &mut dyn Host, receiver: Value, name: &str) -> Result<Opti
                 if item == Value::Null {
                     continue;
                 }
-                if best == Value::Null || (compare(host, item, best)? > 0) == (name == "max") {
-                    // The first one of equal items stays.
-                    if best == Value::Null || compare(host, item, best)? != 0 {
-                        best = item;
-                    }
+                let better = if name == "min" {
+                    Ordering::Less
+                } else {
+                    Ordering::Greater
+                };
+                if best == Value::Null || order_of(host, item, best)? == Some(better) {
+                    best = item;
                 }
             }
             best
@@ -659,8 +672,14 @@ fn with_closure(
                 host.keep(key);
                 let better = match best {
                     None => true,
-                    Some((_, other)) if name == "min" => compare(host, key, other)? < 0,
-                    Some((_, other)) => compare(host, other, key)? < 0,
+                    Some((_, other)) => {
+                        let (a, b) = if name == "min" {
+                            (key, other)
+                        } else {
+                            (other, key)
+                        };
+                        order_of(host, a, b)? == Some(Ordering::Less)
+                    }
                 };
                 if better {
                     best = Some((item, key));
@@ -925,6 +944,7 @@ fn group_by(host: &mut dyn Host, receiver: Value, closures: &[Value]) -> Result<
                     true => similar_map(host, receiver),
                     false => host.list(Vec::new()),
                 };
+                host.keep(group);
                 map_put(host, groups, key, group)?;
                 group
             }

@@ -6,7 +6,7 @@ use crate::format::identity;
 use crate::operators::equal_simple;
 use crate::{
     Class, Fault, Heap, Host, Object, Result, Table, Text, Time, Value, compare, entry_value,
-    is_true, items_of, to_text,
+    is_true, items_of, ordered_ids, to_text,
 };
 
 /// `a == b`
@@ -32,10 +32,10 @@ pub fn equal(host: &mut dyn Host, a: Value, b: Value) -> Result<bool> {
         return Ok(java_equals(host, a_key, b_key)? && equal(host, a_value, b_value)?);
     }
     if both(Class::Map) {
-        return equal_maps(host, a, b, equal);
+        return Ok(has_same_keys(host, a, b)? && equal_maps(host, a, b, equal)?);
     }
     if both(Class::Set) {
-        return equal_sets(host, a, b);
+        return releasing(host, |host| equal_sets(host, a, b));
     }
     java_equals(host, a, b)
 }
@@ -47,6 +47,22 @@ fn entry_parts(heap: &Heap, entry: Value) -> (Value, Value) {
     }
 }
 
+/// The items of a value, which are kept because comparing them can run code of
+/// the script.
+fn kept_items(host: &mut dyn Host, value: Value) -> Result<Vec<Value>> {
+    let items = items_of(host, value)?;
+    items.iter().for_each(|item| host.keep(*item));
+    Ok(items)
+}
+
+/// Forgets what this kept.
+fn releasing<T>(host: &mut dyn Host, work: impl FnOnce(&mut dyn Host) -> Result<T>) -> Result<T> {
+    let kept = host.kept();
+    let result = work(host);
+    host.release(kept);
+    result
+}
+
 type Equals = fn(&mut dyn Host, Value, Value) -> Result<bool>;
 
 fn equal_lists(host: &mut dyn Host, a: Value, b: Value) -> Result<bool> {
@@ -55,12 +71,34 @@ fn equal_lists(host: &mut dyn Host, a: Value, b: Value) -> Result<bool> {
 
 fn equal_items(host: &mut dyn Host, a: Value, b: Value, equals: Equals) -> Result<bool> {
     host.check_stack()?;
-    let (a, b) = (items_of(host, a)?, items_of(host, b)?);
-    if a.len() != b.len() {
+    releasing(host, |host| {
+        let (a, b) = (kept_items(host, a)?, kept_items(host, b)?);
+        if a.len() != b.len() {
+            return Ok(false);
+        }
+        for (a, b) in a.into_iter().zip(b) {
+            if !equals(host, a, b)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    })
+}
+
+/// Whether `a` finds the keys of `b`. That `b` finds those of `a` does not imply
+/// it if one of them is a sorted map, which only compares the keys.
+fn has_same_keys(host: &mut dyn Host, a: Value, b: Value) -> Result<bool> {
+    if host.table(a).len() != host.table(b).len() {
         return Ok(false);
     }
-    for (a, b) in a.into_iter().zip(b) {
-        if !equals(host, a, b)? {
+    if host.table(a).sorted_ids().is_none() && host.table(b).sorted_ids().is_none() {
+        return Ok(true);
+    }
+    for id in ordered_ids(host, b) {
+        let key = host.table(b).key(id);
+        if let Some(key) = key
+            && find_other_key(host, a, key)?.is_none()
+        {
             return Ok(false);
         }
     }
@@ -78,7 +116,7 @@ fn equal_maps(host: &mut dyn Host, a: Value, b: Value, equals: Equals) -> Result
         let Some((key, value)) = table.key(id).zip(table.value(id)) else {
             continue;
         };
-        let Some(other) = find_key(host, b, key)? else {
+        let Some(other) = find_other_key(host, b, key)? else {
             return Ok(false);
         };
         let other = host.table(b).value(other).unwrap_or(Value::Null);
@@ -91,8 +129,8 @@ fn equal_maps(host: &mut dyn Host, a: Value, b: Value, equals: Equals) -> Result
 
 fn equal_sets(host: &mut dyn Host, a: Value, b: Value) -> Result<bool> {
     host.check_stack()?;
-    let a = items_of(host, a)?;
-    let mut others = items_of(host, b)?;
+    let a = kept_items(host, a)?;
+    let mut others = kept_items(host, b)?;
     if a.len() != others.len() {
         return Ok(false);
     }
@@ -149,8 +187,8 @@ pub fn java_equals(host: &mut dyn Host, a: Value, b: Value) -> Result<bool> {
             _ if a.is(heap, Class::Map) && b.is(heap, Class::Map) => {
                 equal_maps(host, a, b, java_equals)?
             }
-            _ if a.is(heap, Class::Set) && b.is(heap, Class::Set) => {
-                let (a, others) = (items_of(host, a)?, items_of(host, b)?);
+            _ if a.is(heap, Class::Set) && b.is(heap, Class::Set) => releasing(host, |host| {
+                let (a, others) = (kept_items(host, a)?, items_of(host, b)?);
                 if a.len() != others.len() {
                     return Ok(false);
                 }
@@ -159,8 +197,8 @@ pub fn java_equals(host: &mut dyn Host, a: Value, b: Value) -> Result<bool> {
                         return Ok(false);
                     }
                 }
-                true
-            }
+                Ok(true)
+            })?,
             _ => false,
         },
         _ => false,
@@ -216,12 +254,14 @@ pub fn java_hash(host: &mut dyn Host, value: Value) -> Result<i32> {
             }
             Object::List(_) | Object::SubList(_) | Object::Range(_) => {
                 host.check_stack()?;
-                let mut hash = 1_i32;
-                for item in items_of(host, value)? {
-                    let item = java_hash(host, item)?;
-                    hash = hash.wrapping_mul(31).wrapping_add(item);
-                }
-                hash
+                releasing(host, |host| {
+                    let mut hash = 1_i32;
+                    for item in kept_items(host, value)? {
+                        let item = java_hash(host, item)?;
+                        hash = hash.wrapping_mul(31).wrapping_add(item);
+                    }
+                    Ok(hash)
+                })?
             }
             Object::Entry(_) => {
                 let (key, value) = entry_parts(host.heap(), value);
@@ -230,11 +270,13 @@ pub fn java_hash(host: &mut dyn Host, value: Value) -> Result<i32> {
             Object::View(view) if view.class == Class::Values => identity(value),
             Object::Map(_) | Object::MapWithDefault { .. } | Object::Set(_) | Object::View(_) => {
                 host.check_stack()?;
-                let mut hash = 0_i32;
-                for item in items_of(host, value)? {
-                    hash = hash.wrapping_add(java_hash(host, item)?);
-                }
-                hash
+                releasing(host, |host| {
+                    let mut hash = 0_i32;
+                    for item in kept_items(host, value)? {
+                        hash = hash.wrapping_add(java_hash(host, item)?);
+                    }
+                    Ok(hash)
+                })?
             }
             Object::Instance(_) => match host.invoke(value, "hashCode", &[])? {
                 Value::Integer(hash) => hash,
@@ -259,11 +301,59 @@ fn big_integer_hash(n: &BigInt) -> i32 {
 
 /// Finds the entry of a map or set with this key.
 pub fn find_key(host: &mut dyn Host, table: Value, key: Value) -> Result<Option<u64>> {
+    if let Some(ids) = host.table(table).sorted_ids().cloned() {
+        return Ok(find_sorted(host, table, &ids, key)?.ok());
+    }
     if host.table(table).is_empty() {
         return Ok(None);
     }
     let hash = java_hash(host, key)?;
     find_hashed(host, table, hash, key)
+}
+
+/// Finds a key of a sorted map like Java, which only compares the keys. Returns
+/// the id, or the place for a new key.
+fn find_sorted(
+    host: &mut dyn Host,
+    map: Value,
+    ids: &[u64],
+    key: Value,
+) -> Result<std::result::Result<u64, usize>> {
+    if key == Value::Null {
+        return Err(Fault::bare("java.lang.NullPointerException"));
+    }
+    let class = key.class(host.heap());
+    let first = ids.first().and_then(|id| host.table(map).key(*id));
+    // Java casts the keys to the class of the others.
+    if class.is_none_or(|class| !class.extends(Class::Comparable))
+        || first.is_some_and(|first| {
+            first.class(host.heap()) != class && !is_text_key(host.heap(), key, first)
+        })
+    {
+        return host.unsupported("keys of different classes in a sorted map");
+    }
+    let (mut low, mut high) = (0, ids.len());
+    while low < high {
+        let middle = usize::midpoint(low, high);
+        let other = host.table(map).key(ids[middle]).unwrap_or(Value::Null);
+        match compare_keys(host, key, other)? {
+            0 => return Ok(Ok(ids[middle])),
+            n if n < 0 => high = middle,
+            _ => low = middle + 1,
+        }
+    }
+    Ok(Err(low))
+}
+
+/// `a.compareTo(b)`, which Java calls even if both are the same object.
+fn compare_keys(host: &mut dyn Host, a: Value, b: Value) -> Result<i32> {
+    if a.as_instance(host.heap()).is_none() {
+        return compare(host, a, b);
+    }
+    match host.invoke(a, "compareTo", &[b])? {
+        Value::Integer(order) => Ok(order),
+        _ => host.unsupported("this result of `compareTo`"),
+    }
 }
 
 fn find_hashed(host: &mut dyn Host, table: Value, hash: i32, key: Value) -> Result<Option<u64>> {
@@ -275,6 +365,30 @@ fn find_hashed(host: &mut dyn Host, table: Value, hash: i32, key: Value) -> Resu
         }
     }
     Ok(None)
+}
+
+/// Like `find_key` for comparing maps, where Java ignores that a sorted map
+/// cannot contain the key.
+fn find_other_key(host: &mut dyn Host, table: Value, key: Value) -> Result<Option<u64>> {
+    let first = host.table(table).sorted_ids().and_then(|ids| ids.first());
+    let first = first.and_then(|id| host.table(table).key(*id));
+    if let Some(first) = first {
+        let heap = host.heap();
+        let fits = key.class(heap) == first.class(heap)
+            || is_text_key(heap, key, first)
+            || key.as_instance(heap).is_some()
+            || first.as_instance(heap).is_some();
+        if key == Value::Null || !fits {
+            return Ok(None);
+        }
+    }
+    find_key(host, table, key)
+}
+
+/// Whether this is a `GString`, which can be compared to the strings of a sorted
+/// map.
+fn is_text_key(heap: &Heap, key: Value, first: Value) -> bool {
+    key.class(heap) == Some(Class::GStringImpl) && first.class(heap) == Some(Class::String)
 }
 
 /// The value of a key in a map.
@@ -316,32 +430,31 @@ pub fn map_put(host: &mut dyn Host, map: Value, key: Value, value: Value) -> Res
 /// Sets the value of a key in a sorted map.
 fn put_sorted(host: &mut dyn Host, map: Value, key: Value, value: Value) -> Result<Option<Value>> {
     let ids = host.table(map).sorted_ids().cloned().unwrap_or_default();
-    let class = key.class(host.heap());
+    if key == Value::Null && ids.is_empty() {
+        return Err(Fault::null_pointer(
+            "Cannot invoke \"java.lang.Comparable.compareTo(Object)\" because \"k1\" is null",
+        ));
+    }
+    let at = match find_sorted(host, map, &ids, key)? {
+        Ok(id) => {
+            let old = host.table(map).value(id);
+            host.table_mut(map).set_value(id, value);
+            return Ok(old);
+        }
+        Err(at) => at,
+    };
+    if ids.is_empty() {
+        // Java checks this way that the first key can be compared.
+        compare_keys(host, key, key)?;
+    }
     let first = ids.first().and_then(|id| host.table(map).key(*id));
-    // Java casts the keys to the class of the others.
-    if class.is_none_or(|class| !class.extends(Class::Comparable))
-        || first.is_some_and(|first| first.class(host.heap()) != class)
-    {
+    if first.is_some_and(|first| is_text_key(host.heap(), key, first)) {
+        // The strings could not be compared to this key afterwards.
         return host.unsupported("keys of different classes in a sorted map");
     }
-    let (mut low, mut high) = (0, ids.len());
-    while low < high {
-        let middle = (low + high) / 2;
-        let other = host.table(map).key(ids[middle]).unwrap_or(Value::Null);
-        match compare(host, key, other)? {
-            0 => {
-                let old = host.table(map).value(ids[middle]);
-                host.table_mut(map).set_value(ids[middle], value);
-                return Ok(old);
-            }
-            n if n < 0 => high = middle,
-            _ => low = middle + 1,
-        }
-    }
-    let hash = java_hash(host, key)?;
     // The table would copy the order while it is shared.
     drop(ids);
-    host.table_mut(map).insert_sorted(low, hash, key, value);
+    host.table_mut(map).insert_sorted(at, key, value);
     host.heap_mut().grew(48);
     Ok(None)
 }
@@ -404,16 +517,18 @@ pub fn contains(host: &mut dyn Host, container: Value, item: Value) -> Result<bo
         }
         _ => {}
     }
-    for other in items_of(host, container)? {
-        let equal = match item {
-            Value::Null => other == Value::Null,
-            _ => java_equals(host, item, other)?,
-        };
-        if equal {
-            return Ok(true);
+    releasing(host, |host| {
+        for other in kept_items(host, container)? {
+            let equal = match item {
+                Value::Null => other == Value::Null,
+                _ => java_equals(host, item, other)?,
+            };
+            if equal {
+                return Ok(true);
+            }
         }
-    }
-    Ok(false)
+        Ok(false)
+    })
 }
 
 /// Whether `value` matches `case` in a `switch`.

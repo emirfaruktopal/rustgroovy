@@ -130,6 +130,9 @@ until they behave the same:
   and `subList(range)`
 - in `BitSet`: shifts, `valueOf`, `stream`, `toLongArray`, `toByteArray`, null
   or missing arguments, and bit sets in `toJson`
+- keys of a sorted map (`TreeMap`, `map.sort()`) of different classes, also for
+  looking one up, where Java throws a `ClassCastException`; and adding a `GString`
+  key to a map with `String` keys. Finding a `String` key by a `GString` works.
 - the class of an iterator, as in `list.iterator().class`
 - array types such as `String[]` and `int[]`, except for the last parameter of a
   method (`String... names`)

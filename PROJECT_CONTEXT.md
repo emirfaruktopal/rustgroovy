@@ -56,7 +56,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/` — the crates above; integration tests in `crates/*/tests`.
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 150 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 152 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -94,8 +94,8 @@ pushes happen only on their explicit request, and commits carry no
 
 ## Status
 
-Current stage: **phase 6, step 2 of 6 done** (committed locally, not
-pushed). Step 1 is pushed (`b0673f6`).
+Current stage: **phase 6, step 2 of 6 done** and pushed (`439b187`). After
+it, sorted maps and a crash were fixed (committed locally, not pushed).
 
 | Phase | Scope | State |
 |---|---|---|
@@ -125,7 +125,7 @@ approves each step before it starts:
 1. Remove the copying in `list.get(i)` and `StringBuilder` appends — done
    (`b0673f6`)
 2. Benchmarks in the repository, and a check for operations whose time grows
-   faster than their data, and fixes for what it finds — done, not pushed
+   faster than their data, and fixes for what it finds — done (`439b187`)
 3. Link-time optimization: most benchmarks ran 8–25% faster in a trial, method
    calls 25% slower; to be understood before it is turned on
 4. Faster interpreter: remember which function a call chooses and the results of
@@ -136,12 +136,12 @@ approves each step before it starts:
 
 Last verified on 2026-12-22 on Linux: fmt and clippy clean; `cargo test
 --workspace` 113 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`) 150 passed, 0 unsupported, 0 mismatched; `cargo conformance
-verify` 150 verified, 0 stale.
+`--always-collect`) 152 passed, 0 unsupported, 0 mismatched; `cargo conformance
+verify` 152 verified, 0 stale.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
 `errors/file_not_found` got the wording of Windows for a missing file. The CI
-runs since the fix (`7566a8c`, `d0b1434`, `b0673f6`) passed on Linux
+runs since the fix (`7566a8c`, `d0b1434`, `b0673f6`, `439b187`) passed on Linux
 and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
 GitHub had no runner, so those runs count as failed.
 
@@ -168,10 +168,15 @@ Verified on 2026-12-22:
 - **Slow on large collections:** `substring` and `indexOf` of a `StringBuilder`
   copy its text, `asImmutable()` copies the list, and `hashCode()` of a string is
   computed every time. The results are right.
-- **Maps with keys that are neither equal nor different:** `map.sort()` and
-  `new TreeMap(map)` keep both of two keys whose `compareTo` gives 0 although
-  they are not equal, and put `0.0d` before `-0.0d`. Apache Groovy keeps one key,
-  and sorts `-0.0d` first. **This is a silently wrong result**, not yet fixed.
+- **`HashMap` plus a map:** `new HashMap(a) + b` returns a `LinkedHashMap` with
+  the keys of `b` last; Apache Groovy returns a `HashMap` in the order of its hash
+  codes. **This is a silently wrong order**, not yet fixed.
+- **Sorted maps are slower than before they were right:** a key is found by
+  comparing it, in about 1.3 µs with 40,000 entries, and `map.sort()` of 40,000
+  entries takes about 54 ms (17 ms in `439b187`, 886 ms before it).
+- **How often `compareTo`, `equals` and `hashCode` of the script are called** by
+  sorted maps and by comparing maps and sets differs from Java. The results are
+  the same unless these methods have side effects.
 - **Classes of views and iterators:** parts of the `keySet()` of a `TreeMap` are
   a `LinkedHashSet` instead of a `TreeSet`, entries of a `HashMap` are of the
   class of a `LinkedHashMap`, `any { }` of an iterator is reported as missing,
@@ -235,6 +240,13 @@ Apache-2.0 and a provisional name (0006). Decisions taken during development:
 - **Texts and the order of hash and sorted maps are shared** (`Rc`), so that
   going through them starts without a copy. `Table` forgets the order of a
   `HashMap` with every change.
+- **Sorted maps only compare their keys**, like `TreeMap`; `hashCode` and `equals`
+  are never used to find one. `find_key` in `crates/runtime/src/equality.rs` is the
+  single place for that. Keys that Java could not cast are refused.
+- **Whatever compares values keeps them.** `==`, `in`, `<=>` and `switch` put the
+  operands on the stack, and `equality.rs` keeps the items it goes through,
+  because `equals`, `hashCode` and `compareTo` of the script can trigger a
+  collection.
 - `clippy.toml` ignores interior mutability of `Definition`, because classes are
   keys of maps and compare by identity.
 - Release builds have no LTO, so unrelated changes can move timings by about
@@ -243,9 +255,9 @@ Apache-2.0 and a provisional name (0006). Decisions taken during development:
 ## Next steps
 
 - Check CI after every push.
-- Push phase 6 step 2 when the maintainer asks for it; step 3 starts
-  after their approval.
-- Fix the sorting of maps with such keys (known limitations).
+- Push the fix of sorted maps when the maintainer asks for it; phase 6
+  step 3 (LTO) starts after their approval.
+- Fix the order of `HashMap` plus a map (known limitations).
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
@@ -253,7 +265,21 @@ Apache-2.0 and a provisional name (0006). Decisions taken during development:
 
 Newest first. Dates and hashes are from `git log`.
 
-- **2026-12-22** — Phase 6 step 2. New: `cargo speed` with
+- **2026-12-22** — Sorted maps find keys like Java. `get`,
+  `containsKey`, `remove`, `putIfAbsent`, `merge`, `in`, `keySet().removeAll` and the
+  like used `equals` and `hashCode`, so `treeMap[1.00]` missed the key `1.0`, and
+  `putIfAbsent` overwrote its value. `map.sort()` and `new TreeMap(map)` kept both
+  of two keys that `compareTo` calls equal. `==` of maps now looks for the keys in
+  both directions, as Groovy does. Null and keys of other classes no longer give
+  a silent null: null throws `NullPointerException`, other classes are refused.
+  Sorting now puts `-0.0d` before `0.0d`, while `min` and `max` take them as equal and
+  ignore `NaN` after the first item. Found on the way and fixed: comparing
+  temporary maps, lists or entries whose items have an `equals` or `hashCode` in the
+  script (`f() == g()`) could crash the interpreter when memory was collected.
+  New cases `collections/sorted_maps` and `collections/temporary_values`. About
+  8,000 new probes: no difference is new; the remaining ones are listed under known
+  limitations. `cargo speed` is unchanged.
+- **2026-12-22** — Phase 6 step 2 (`439b187`). New: `cargo speed` with
   eight scripts in `crates/cli/benches/speed`, and the test
   `crates/interp/tests/growth.rs`. On the code of `b0673f6` the test finds 27 slow
   operations: `first()`, `last()`, `take` and parts of lists, ranges, arrays, sets

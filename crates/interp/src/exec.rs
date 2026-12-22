@@ -375,7 +375,8 @@ impl Interpreter<'_> {
             if let Some(value) = &case.value {
                 let case_span = value.span;
                 let value = self.eval(value)?;
-                if is_case(self, value, subject).map_err(at(case_span))? {
+                let matches = self.with_args(&[value], |this, _| is_case(this, value, subject));
+                if matches.map_err(at(case_span))? {
                     start = Some(index);
                     break;
                 }

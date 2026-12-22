@@ -63,8 +63,9 @@ impl Table {
     }
 
     /// Adds an entry to a sorted map as number `at`.
-    pub fn insert_sorted(&mut self, at: usize, hash: i32, key: Value, value: Value) {
-        self.insert(hash, key, value);
+    pub fn insert_sorted(&mut self, at: usize, key: Value, value: Value) {
+        // Nothing looks for the hash code, so any one that spreads the entries does.
+        self.insert(self.next_id as i32, key, value);
         if let Some(sorted) = &mut self.sorted {
             let sorted = Rc::make_mut(sorted);
             if let Some(id) = sorted.pop() {

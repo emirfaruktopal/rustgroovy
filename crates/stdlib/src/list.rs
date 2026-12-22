@@ -171,7 +171,7 @@ fn call_collection(
         ("size", []) => Value::Integer(size(host, receiver)? as i32),
         ("isEmpty", []) => Value::Boolean(size(host, receiver)? == 0),
         ("contains", [item]) if element.is_some() => {
-            for other in items_of(host, receiver)? {
+            for other in kept_items(host, receiver)? {
                 if equal(host, other, *item)? {
                     return Ok(Some(Value::Boolean(true)));
                 }
@@ -189,7 +189,7 @@ fn call_collection(
         }
         ("indexOf" | "lastIndexOf", [item]) if receiver.is(host.heap(), Class::List) => {
             let mut found = -1;
-            for (at, other) in items_of(host, receiver)?.into_iter().enumerate() {
+            for (at, other) in kept_items(host, receiver)?.into_iter().enumerate() {
                 let equal = match item {
                     Value::Null => other == Value::Null,
                     _ => java_equals(host, *item, other)?,
@@ -499,7 +499,7 @@ fn call_set(
                 || items.is(host.heap(), Class::ObjectArray) =>
         {
             let before = host.table(receiver).len();
-            for item in items_of(host, *items)? {
+            for item in kept_items(host, *items)? {
                 if map_get(host, receiver, item)?.is_none() {
                     map_put(host, receiver, item, Value::Null)?;
                 }
@@ -529,6 +529,22 @@ fn call_set(
             if is_closure(host, *filter)
                 || (name != "removeIf" && filter.is(host.heap(), Class::Collection)) =>
         {
+            let size = host.table(table).len();
+            // Java searches the smaller collection of the two. Only a sorted map
+            // finds other keys than the collection would.
+            if name == "removeAll"
+                && view.is_some_and(|view| view.class == Class::KeySet)
+                && host.table(table).sorted_ids().is_some()
+                && filter.is(host.heap(), Class::Collection)
+            {
+                let keys = kept_items(host, *filter)?;
+                if size > keys.len() {
+                    for key in keys {
+                        map_remove(host, table, key)?;
+                    }
+                    return Ok(Some(Value::Boolean(host.table(table).len() < size)));
+                }
+            }
             let items = kept_items(host, receiver)?;
             let ids = ordered_ids(host, table);
             let mut result = false;

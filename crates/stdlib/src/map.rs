@@ -304,26 +304,26 @@ pub(crate) fn call(
 
 /// `new TreeMap(map)`
 pub(crate) fn sorted_map(host: &mut dyn Host, map: Value) -> Result<Value> {
-    let entries = kept_items(host, map)?;
-    let by_key = entries.iter().map(|e| (entry_parts(host, *e).0, *e));
-    let by_key: Vec<_> = by_key.collect();
-    // A TreeMap compares the keys itself, which fails for different classes.
-    let class = by_key.first().and_then(|(key, _)| key.class(host.heap()));
-    let comparable = by_key
-        .iter()
-        .all(|(key, _)| key.class(host.heap()) == class);
-    if !by_key.is_empty()
-        && (!comparable || class.is_none_or(|class| !class.extends(Class::Comparable)))
+    let mut entries = kept_items(host, map)?;
+    let keys = entries.iter().map(|entry| entry_parts(host, *entry).0);
+    let keys: Vec<_> = keys.collect();
+    let class = keys.first().and_then(|key| key.class(host.heap()));
+    // Adding keys in their order is much faster. The script could notice that
+    // its own keys are compared in another order.
+    if class.is_some_and(|class| class.extends(Class::Comparable))
+        && keys
+            .iter()
+            .all(|key| key.class(host.heap()) == class && key.as_instance(host.heap()).is_none())
     {
-        return host.unsupported("sorting a map with keys of different classes");
+        entries = sorted_pairs(host, None, keys.into_iter().zip(entries).collect())?;
     }
-    let entries = sorted_pairs(host, None, by_key)?;
-    let like = host.heap_mut().map(Class::TreeMap, Table::sorted());
-    host.keep(like);
+    let sorted = host.heap_mut().map(Class::TreeMap, Table::sorted());
+    host.keep(sorted);
     for entry in entries {
-        copy_entry(host, like, entry)?;
+        let (key, value) = entry_parts(host, entry);
+        map_put(host, sorted, key, value)?;
     }
-    Ok(like)
+    Ok(sorted)
 }
 
 /// Stores the result of `compute` and similar methods, where null removes the

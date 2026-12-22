@@ -721,11 +721,6 @@ pub fn compare(host: &mut dyn Host, a: Value, b: Value) -> Result<i32> {
 /// The order that sorting uses. Values that cannot be compared are in the order
 /// of their hash codes.
 pub fn compare_any(host: &mut dyn Host, a: Value, b: Value) -> Result<i32> {
-    match (a, b) {
-        (Value::Float(x), Value::Float(y)) if x == 0.0 && y == 0.0 => return Ok(0),
-        (Value::Double(x), Value::Double(y)) if x == 0.0 && y == 0.0 => return Ok(0),
-        _ => {}
-    }
     if let Some(order) = compare_if_possible(host, a, b)? {
         return Ok(order);
     }

@@ -1,0 +1,7 @@
+{
+  "script_hash": "b73743dba08865df",
+  "stdout": "[2:c, 1-beta:a, 1-final:b]\n[1-beta:b, 2:c]\n[1-beta:b, 2:c]\n2\nx\ntrue\ntrue\ntrue\nx\nx\ny\nyz\nx\n[1.0:yz, 2.50:w]\nyz\n[2.50:w]\n[1.0:3, 2.5:2]\n[-1.0:one, -0.0:minus, 0.0:zero, NaN:nan]\njava.lang.NullPointerException\njava.lang.NullPointerException\njava.lang.NullPointerException\n2\ntrue\n2\nfalse\nfalse\ntrue\nfalse\ntrue\n[2.0:b, 3.0:c]\n[-0.0, 0.0]\n0.0 -0.0\n0.0 -0.0\n1.0\n[0.0, -0.0]\n[0.0]\n",
+  "ending": {
+    "status": "completed"
+  }
+}
