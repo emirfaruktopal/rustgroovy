@@ -1,0 +1,7 @@
+{
+  "script_hash": "2cc53f9d6b65f308",
+  "stdout": "x is 5\n1\nfrom finally\ninner 0 1\nouter 0 1\nreturn 1\ninner 1 1\nouter 1 1\nend\ninner 2 1\nouter 2 1\ninner 2 2\nouter 2 2\ninner 2 3\nouter 2 3\nend\ninner 3 1\nthrown 1\nouter 3 1\ninner 3 2\nthrown 2\nouter 3 2\nfrom catch\ninner 4 1\nouter 4 1\ninner 4 2\nouter 4 2\ninner 4 3\nouter 4 3\nend\ninner 5 1\nouter 5 1\ninner return\ninner 6 1\nafter inner 6\nouter 6 1\ninner 6 2\nafter inner 6\nouter 6 2\ninner 6 3\nafter inner 6\nouter 6 3\nend\nin finally: a\nin finally: c\nfirst\nx1\nleaving x2\ny1\nleaving y2\nclose r1\nclose r2\nr2\nclose r1\nbody 1\nclose r2\nbody 2\nnone\nclose r1\nbody 1\nclose r2\nbody 2\nnone\nclose r1\nclosing r1\nclose r2\nclosing r2\nnone\n[1000, 1000, 1000]\n123\n012345 bottom\n012345 bottom\n2 1\nkv\njava.lang.NullPointerException\n",
+  "ending": {
+    "status": "completed"
+  }
+}

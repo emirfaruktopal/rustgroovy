@@ -1,5 +1,5 @@
-//! Runs resolved scripts, as bytecode as far as possible and else by walking
-//! their tree.
+//! Runs resolved scripts as bytecode, which hands some expressions to a tree
+//! walker.
 
 mod assertion;
 mod bytecode;
@@ -108,13 +108,17 @@ impl State {
             methods: vec![HashMap::new(); program.classes.len()].into(),
             stack_start: address_of_stack(),
             frames: 0,
+            faults: Vec::new(),
         };
         let code = interpreter.code_of(&program.main);
-        interpreter.enter(code.map_or(program.main.slots, |code| code.registers));
+        let slots = code
+            .as_ref()
+            .map_or(program.main.slots, |code| code.registers);
+        interpreter.enter(slots);
         let old = interpreter.state.locals.len();
         let (stack, state) = (&mut interpreter.stack, &interpreter.state);
         stack[..old].copy_from_slice(&state.locals);
-        let result = interpreter.main(program);
+        let result = code.and_then(|code| interpreter.main(code));
         let result = result.map_err(|fault| interpreter.diagnostic(*fault));
         if let Some(kept) = program.kept {
             let mut locals = interpreter.stack[..kept].to_vec();
@@ -155,7 +159,7 @@ fn address_of_stack() -> usize {
 
 struct Interpreter<'a> {
     program: &'a hir::Program,
-    /// The bytecode of each body, once it ran. `None` inside if it has none.
+    /// The bytecode of each body, once it ran. `None` inside if it is too large.
     codes: &'a [OnceCell<Option<bytecode::Code<'a>>>],
     options: &'a Options,
     out: &'a mut dyn Write,
@@ -185,6 +189,9 @@ struct Interpreter<'a> {
     stack_start: usize,
     /// How many calls run that do not need the stack of this thread.
     frames: usize,
+    /// The faults that `finally` blocks interrupt, or `None` for those that
+    /// started without one.
+    faults: Vec<Option<Box<Fault>>>,
 }
 
 /// The stack that a call inside of bytecode counts for. It is about what a call
@@ -204,12 +211,11 @@ fn at(span: Span) -> impl Fn(Box<Fault>) -> Box<Fault> {
 
 impl<'a> Interpreter<'a> {
     /// Runs the statements outside of methods. Returns the text of their value.
-    fn main(&mut self, program: &'a hir::Program) -> Result<Option<Text>> {
-        let Some((value, span)) = self.run_either(self.code_of(&program.main), &program.main)?
-        else {
+    fn main(&mut self, code: &'a bytecode::Code<'a>) -> Result<Option<Text>> {
+        let Some((value, span)) = self.run_code(code)? else {
             return Ok(None);
         };
-        if program.kept.is_none() {
+        if self.program.kept.is_none() {
             return Ok(None);
         }
         self.stack.push(value);
@@ -261,11 +267,20 @@ impl<'a> Interpreter<'a> {
             let roots = self.stack.iter().chain(&self.state.constants);
             let statics = self.state.statics.iter().flatten().flatten();
             let records = self.records.iter().map(|(_, value)| value);
+            let faults = self
+                .faults
+                .iter()
+                .flatten()
+                .filter_map(|fault| match **fault {
+                    Fault::Thrown(ref value, _) => Some(value),
+                    _ => None,
+                });
             let roots = roots
                 .chain(globals)
                 .chain(&self.kept)
                 .chain(statics)
                 .chain(records)
+                .chain(faults)
                 .copied()
                 .chain(self.state.meta.values());
             self.state.heap.collect(roots);

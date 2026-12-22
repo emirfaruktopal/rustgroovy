@@ -5,7 +5,7 @@ use rustgroovy_diagnostics::Diagnostic;
 use rustgroovy_runtime::{
     Fault, Host, Object, Text, Value, class_name, identity, inspect, to_java_text, to_text,
 };
-use rustgroovy_sema::hir::{Expr, ExprKind};
+use rustgroovy_sema::hir::{Expr, ExprKind, Stmt};
 
 use crate::exec::is_unsupported;
 use crate::{Interpreter, Result, at};
@@ -15,13 +15,18 @@ const NEWLINE: u16 = b'\n' as u16;
 const RETURN: u16 = b'\r' as u16;
 
 impl Interpreter<'_> {
-    pub(crate) fn assert(
-        &mut self,
-        condition: &Expr,
-        message: Option<&Expr>,
-        text: &std::result::Result<String, &'static str>,
-        values: &[(String, Expr)],
-    ) -> Result<()> {
+    /// Runs an `assert`.
+    #[inline(never)]
+    pub(crate) fn assert(&mut self, statement: &Stmt) -> Result<()> {
+        let Stmt::Assert {
+            condition,
+            message,
+            text,
+            values,
+        } = statement
+        else {
+            unreachable!("the compiler lists assertions only");
+        };
         let mark = self.records.len();
         let result = match (self.condition(condition), text) {
             (Ok(true), _) => Ok(()),

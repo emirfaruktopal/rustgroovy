@@ -42,7 +42,7 @@ source -> lexer -> parser -> AST -> sema -> HIR -> interp (bytecode, tree) -> ru
 | `lexer`, `ast`, `parser` | Hand-written lexer and recursive descent parser |
 | `sema` | Scopes, name and import resolution, traits, `@Canonical`/`@Immutable` expansion, lowering to HIR |
 | `runtime` | Values, handle-based heap with mark-sweep GC, operators, conversions, overload choice, method tables |
-| `interp` | Register bytecode for part of the HIR, tree walker for the rest; hooks, metaclass additions, categories, power assertions |
+| `interp` | Register bytecode for statements and simple expressions, tree walker for other expressions; hooks, metaclass additions, categories, power assertions |
 | `stdlib` | GDK methods and the supported JDK classes (`File`, `printf`, JSON, `java.time`, regex, collections, ...) |
 | `regex` | Backtracking matcher with the rules of `java.util.regex` |
 | `cli` | The `rustgroovy` binary: run a file, `-e`, `check`, `repl` |
@@ -56,7 +56,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/` — the crates above; integration tests in `crates/*/tests`.
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 155 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 156 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -94,10 +94,10 @@ pushes happen only on their explicit request, and commits carry no
 
 ## Status
 
-Current stage: **phase 6, step 7 of 12 done**: the first part of the move to
-bytecode (`docs/adr/0007`). Steps 1 to 7 (up to `2193d56`) are pushed; the fix
-for printing long decimals after them is committed locally, not pushed. Numbers,
-variables, loops and calls of script methods run as bytecode; everything else still goes
+Current stage: **phase 6, step 8 of 12 done**: the second part of the move to
+bytecode (`docs/adr/0007`). Everything up to `5261b08` is pushed; step 8 is
+committed locally, not pushed. All statements run as bytecode, also in the REPL, and so do numbers,
+variables, conditions and calls of script methods. Other expressions still go
 through the tree walker.
 
 | Phase | Scope | State |
@@ -139,8 +139,8 @@ approves each step before it starts:
 6. Decision in `docs/adr`, roadmap and this file — done: move to bytecode in
    parts (`docs/adr/0007`)
 
-Steps for the move, planned on 2026-12-22. The maintainer approved step 7 and
-decides about each further one before it starts. Each is a commit of its own;
+Steps for the move, planned on 2026-12-22. The maintainer approved steps 7 and
+8 and decides about each further one before it starts. Each is a commit of its own;
 results must not change, and no benchmark may get more than 5% slower:
 
 7. Compiler and register machine for what the prototype covered, for all
@@ -148,24 +148,25 @@ results must not change, and no benchmark may get more than 5% slower:
    Limit for deep recursion. Everything else falls back to the tree. — done
    (`2193d56`); also reads and writes of shared variables, fields and globals
 8. All other statements: `for (x in y)`, `switch`, `try`, `throw`, `assert`,
-   multiple assignment. The tree walker for statements is removed.
+   multiple assignment. The tree walker for statements is removed. — done, not
+   pushed; the REPL moved with it, as its statements needed the walker
 9. Method calls on objects, calls of closures, `super` and constructors, with the
    found method kept at the place of the call.
 10. Properties and `x[i]`. Afterwards
     `objects` and `closures` should be at least 1.3× faster than `38d3e53`;
     if not, the rest of the move is reconsidered.
-11. The remaining expressions and the REPL. The tree walker is removed.
+11. The remaining expressions. The tree walker is removed.
 12. Final comparison, and phase 6 is closed.
 
 Last verified on 2026-12-22 on Linux: fmt and clippy clean; `cargo test
 --workspace` 113 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 155 passed, 0 unsupported, 0 mismatched; `cargo conformance
-verify` 155 verified, 0 stale.
+`--always-collect`, and with the release build) 156 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 156 verified, 0 stale.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
 `errors/file_not_found` got the wording of Windows for a missing file. The CI
 runs since the fix (`7566a8c`, `d0b1434`, `b0673f6`, `439b187`, `8a7b2ff`, `141398d`,
-`9b114c8`, `38d3e53`, `2193d56`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
+`9b114c8`, `38d3e53`, `2193d56`, `5261b08`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
 GitHub had no runner, so those runs count as failed.
 
 ## Known limitations and issues
@@ -294,15 +295,21 @@ Apache-2.0 and a provisional name (0006), move to register bytecode in parts
   count as changing them unless listed there.
 - **The machine writes whole numbers directly into registers.** Putting a `Value`
   together elsewhere and copying it made the loop benchmark a third slower.
-  `operate`, `compare` and `statement` stay inlined in the tree walker, because
+  `operate` and `compare` stay inlined in the tree walker, because
   closures got slower without that. Benchmarks are steady when pinned to a
   core: `taskset -c 2 cargo speed`.
+- **Faults go to handlers that `Try` registers**, and `finally` has one copy that a
+  register tells where to go on. Copies for every way out, as `javac` makes them,
+  would grow with each nested `try`. No `catch` or `finally` runs for something
+  unsupported, as before.
+- **Code with more than 65,535 registers is refused as unsupported.** Java refuses
+  methods of that size too.
 
 ## Next steps
 
 - Check CI after every push.
-- Phase 6 step 8, bytecode for all other statements, after the maintainer
-  approves it.
+- Phase 6 step 9, calls on objects, of closures and of constructors, after the
+  maintainer approves it.
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
@@ -310,6 +317,19 @@ Apache-2.0 and a provisional name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-22** — Phase 6 step 8: `for (x in y)`, `switch`, `try`, `throw`,
+  `assert` and multiple assignment run as bytecode, and the tree walker for
+  statements is gone (`exec.rs` keeps only helpers). The REPL runs as bytecode
+  too. Medians of 7 runs on one core against `38d3e53`: calls
+  74.2 → 20.5 ms, loop 283.8 → 92.9, lists 159.0 → 123.9, decimals 192.2 → 162.0,
+  objects 102.5 → 87.6, text 139.7 → 129.8, maps 203.2 → 195.6, closures
+  123.6 → 128.8 (4% slower, within the limit of 5%). A script of only these
+  statements takes 19% less time. `lists` is a few percent
+  slower than in `5261b08`, and `closures` too: entering a closure does a little
+  more. New case `core/leaving_blocks`. About 14,500 random programs of nested
+  statements (4,000 of them with the final version) gave the results of `38d3e53`, also with `--always-collect`; 24 of
+  them reached the time limit and were not compared. CI for
+  `5261b08`: lint, Linux and Windows passed; macOS had no machine yet.
 - **2026-12-22** — Fixed a crash when a `BigDecimal` with more than 65,534
   digits after the point is turned into text, for example
   `(1.5 ** 70000).toString()`: the zeros in front came from a `format!` width,

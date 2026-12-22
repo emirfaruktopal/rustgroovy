@@ -312,9 +312,8 @@ impl<'a> Interpreter<'a> {
             self.collect_rest(function, used, start)?;
         }
         let args = self.stack.len() - start;
-        let code = self.code_of(&function.body);
-        let slots = code.map_or(function.body.slots, |code| code.registers);
-        let returned = self.in_frame(slots, closure, this, function.class, |this| {
+        let code = self.code_of(&function.body)?;
+        let returned = self.in_frame(code.registers, closure, this, function.class, |this| {
             for (index, param) in function.params.iter().enumerate() {
                 let value = match used.iter().position(|&used| used == index) {
                     Some(arg) if arg < args => {
@@ -336,7 +335,7 @@ impl<'a> Interpreter<'a> {
                     this.store(param.slot, param.shared, value);
                 }
             }
-            this.run_either(code, &function.body)
+            this.run_code(code)
         })?;
         if let Some((value, _)) = returned {
             // Converting it can run code of the script.

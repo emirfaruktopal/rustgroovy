@@ -1,12 +1,12 @@
 //! Code for the register machine, and the compiler that makes it from the tree.
 //!
 //! The registers of a method are its local variables, followed by temporary
-//! values. What the compiler does not know stays a piece of the tree, which the
-//! machine hands to the tree walker.
+//! values. Expressions that the compiler does not know stay pieces of the tree,
+//! which the machine hands to the tree walker.
 
 use rustgroovy_diagnostics::Span;
 use rustgroovy_runtime::{Class, Operator, Value, script_has_method};
-use rustgroovy_sema::hir::{self, Comparison, Expr, ExprKind, Stmt, Variable};
+use rustgroovy_sema::hir::{self, Case, Catch, Comparison, Expr, ExprKind, Items, Stmt, Variable};
 
 use crate::default_value;
 
@@ -121,9 +121,64 @@ pub(crate) enum Op {
         dst: Register,
         expr: u32,
     },
-    /// Runs a piece of the tree.
-    Run {
+    /// Starts to go through the items of a value. The register after it gets the
+    /// iterator that the value made.
+    Items {
+        src: Register,
+    },
+    /// Like `Items` for the range between a register and the one after it.
+    RangeItems {
+        from: Register,
+        exclude_from: bool,
+        exclude_to: bool,
+    },
+    /// Starts the round for the next item, or jumps if there is none.
+    Next {
+        round: u32,
+        to: u32,
+    },
+    EndItems,
+    /// Jumps if a `case` with this value matches.
+    JumpCase {
+        value: Register,
+        subject: Register,
+        to: u32,
+    },
+    /// Writes an item of the value of a multiple assignment.
+    Item {
+        dst: Register,
+        src: Register,
+        index: u16,
+    },
+    /// Gives a new variable without a register of its own its first value.
+    Declare {
+        src: Register,
+        variable: u32,
+    },
+    Throw {
+        src: Register,
+    },
+    Assert {
         statement: u32,
+    },
+    /// Faults go to `to` until `EndTry`, and are pending there.
+    Try {
+        to: u32,
+    },
+    EndTry,
+    /// Goes on in the `catch` block for the pending fault, or throws it again.
+    Catch {
+        catches: u32,
+    },
+    /// Enters a `finally` block without a fault.
+    Finally,
+    /// Throws the fault that was pending when the `finally` block started.
+    EndFinally,
+    /// Leaves a `finally` block in another way, which drops that fault.
+    Forget,
+    /// Closes the resource of a `try`. A fault that is pending wins over one here.
+    Close {
+        variable: u32,
     },
 }
 
@@ -137,11 +192,13 @@ pub(crate) struct Site<'a> {
     pub(crate) direct: Option<&'a hir::Function>,
 }
 
-/// A statement that runs through the tree.
-pub(crate) struct Statement<'a> {
-    pub(crate) tree: &'a Stmt,
-    /// Where `break` and `continue` go in the loops around it, the closest last.
-    pub(crate) loops: Vec<(usize, usize)>,
+/// The variable of a `for (x in y)`.
+pub(crate) struct Round {
+    pub(crate) slot: usize,
+    pub(crate) class: Class,
+    pub(crate) shared: bool,
+    /// Holds the item before its conversion.
+    pub(crate) item: Register,
 }
 
 /// The code of a method, closure or initializer.
@@ -156,11 +213,16 @@ pub(crate) struct Code<'a> {
     pub(crate) variables: Vec<Variable>,
     pub(crate) sites: Vec<Site<'a>>,
     pub(crate) exprs: Vec<&'a Expr>,
-    pub(crate) statements: Vec<Statement<'a>>,
+    pub(crate) rounds: Vec<Round>,
+    pub(crate) asserts: Vec<&'a Stmt>,
+    /// The `catch` blocks of each `try`, and where their code starts.
+    pub(crate) catches: Vec<Vec<(&'a Catch, usize)>>,
+    /// The only thing that the code does, if that is to return an expression
+    /// that the tree walker evaluates.
+    pub(crate) only: Option<&'a Expr>,
 }
 
-/// Compiles a body. Returns `None` if it needs too many registers, or if the
-/// machine would only hand pieces to the tree walker.
+/// Compiles a body. Returns `None` if it needs too many registers.
 pub(crate) fn compile<'a>(
     program: &'a hir::Program,
     constants: &[Value],
@@ -175,36 +237,33 @@ pub(crate) fn compile<'a>(
         },
         free: body.slots,
         labels: Vec::new(),
-        loops: Vec::new(),
+        scopes: Vec::new(),
     };
     compiler.block(&body.statements);
     compiler.emit(Op::End, NOWHERE);
     let Compiler {
         mut code, labels, ..
     } = compiler;
-    let is_tree = |op: &Op| {
-        use Op::{End, Eval, Load, Return, Run};
-        matches!(
-            op,
-            Load { .. } | Return { .. } | End | Eval { .. } | Run { .. }
-        )
-    };
-    if code.registers > usize::from(Register::MAX) || code.ops.iter().all(is_tree) {
+    if code.registers > usize::from(Register::MAX) {
         return None;
+    }
+    if let [Op::Eval { .. }, Op::Return { .. }, Op::End] = code.ops[..] {
+        code.only = Some(code.exprs[0]);
     }
     for op in &mut code.ops {
         if let Op::Jump { to }
         | Op::JumpIf { to, .. }
         | Op::JumpCompare { to, .. }
-        | Op::JumpCompareInteger { to, .. } = op
+        | Op::JumpCompareInteger { to, .. }
+        | Op::Next { to, .. }
+        | Op::JumpCase { to, .. }
+        | Op::Try { to } = op
         {
             *to = labels[*to as usize] as u32;
         }
     }
-    for statement in &mut code.statements {
-        for (end, next) in &mut statement.loops {
-            (*end, *next) = (labels[*end], labels[*next]);
-        }
+    for (_, to) in code.catches.iter_mut().flatten() {
+        *to = labels[*to];
     }
     Some(code)
 }
@@ -215,6 +274,38 @@ const NOWHERE: Span = Span { start: 0, end: 0 };
 /// A place in the code that may not be known yet.
 type Label = usize;
 
+/// What is around the code that the compiler makes, as far as leaving it early
+/// takes more than a jump.
+enum Scope {
+    /// A loop or `switch`, which `break` counts as a level.
+    Level {
+        end: Label,
+        /// Where `continue` goes.
+        next: Label,
+        has_items: bool,
+    },
+    /// The part of a `try` whose faults its `catch` blocks handle.
+    Catching,
+    /// The part of a `try` that its `finally` block follows.
+    Finally {
+        start: Label,
+        /// The number of the exit to take after the block, or 0 to go on.
+        exit: Register,
+        /// Holds the value of a `return` meanwhile.
+        result: Register,
+        exits: Vec<Exit>,
+    },
+    InFinally,
+}
+
+/// A way out of scopes. Levels are numbers of scopes.
+#[derive(Clone, Copy)]
+enum Exit {
+    Break(usize),
+    Continue(usize),
+    Return(Register, Span),
+}
+
 struct Compiler<'a, 'c> {
     program: &'a hir::Program,
     constants: &'c [Value],
@@ -222,8 +313,8 @@ struct Compiler<'a, 'c> {
     /// The first register that is not in use.
     free: usize,
     labels: Vec<usize>,
-    /// Where `break` and `continue` go, the closest loop last.
-    loops: Vec<(Label, Label)>,
+    /// The closest one last.
+    scopes: Vec<Scope>,
 }
 
 impl<'a> Compiler<'a, '_> {
@@ -526,7 +617,9 @@ impl<'a> Compiler<'a, '_> {
             && in_order.all(|(index, param)| param.slot == index && !param.shared)
             // The last arguments may have to become an array.
             && params.last().is_none_or(|param| param.class.element().is_none());
-        (fits && !script_has_method(name)).then_some(function)
+        // More code can replace a method.
+        let is_final = self.program.kept.is_none();
+        (fits && is_final && !script_has_method(name)).then_some(function)
     }
 
     /// Goes to a label if a condition is `when`, and else to what follows.
@@ -627,9 +720,7 @@ impl<'a> Compiler<'a, '_> {
                 }
                 self.place(start);
                 self.emit(Op::Round, NOWHERE);
-                self.loops.push((end, next));
-                self.block(body);
-                self.loops.pop();
+                self.level(end, next, false, |this| this.block(body));
                 self.place(next);
                 for expr in update {
                     let free = self.free;
@@ -646,38 +737,301 @@ impl<'a> Compiler<'a, '_> {
                 }
                 self.place(end);
             }
-            Stmt::Break(level) => {
-                let (end, _) = self.loops[self.loops.len() - 1 - level];
-                self.jump(end);
-            }
-            Stmt::Continue(level) => {
-                let (_, next) = self.loops[self.loops.len() - 1 - level];
-                self.jump(next);
-            }
+            Stmt::Break(level) => self.exit(Exit::Break(self.scope_of(*level))),
+            Stmt::Continue(level) => self.exit(Exit::Continue(self.scope_of(*level))),
             Stmt::Return(Some(expr)) => {
                 let src = self.value(expr);
-                self.emit(Op::Return { src }, expr.span);
+                self.exit(Exit::Return(src, expr.span));
             }
             Stmt::Return(None) => {
                 let src = self.temporary();
                 self.load(Value::Null, src);
-                self.emit(Op::Return { src }, NOWHERE);
+                self.exit(Exit::Return(src, NOWHERE));
             }
-            Stmt::ForIn { .. }
-            | Stmt::AssignMany { .. }
-            | Stmt::Switch { .. }
-            | Stmt::Try { .. }
-            | Stmt::With { .. }
-            | Stmt::Throw(_)
-            | Stmt::Assert { .. } => {
-                self.code.statements.push(Statement {
-                    tree: statement,
-                    loops: self.loops.clone(),
-                });
-                let statement = self.code.statements.len() as u32 - 1;
-                self.emit(Op::Run { statement }, NOWHERE);
+            Stmt::ForIn {
+                slot,
+                class,
+                shared,
+                items,
+                body,
+            } => self.for_in((*slot, *class, *shared), items, body),
+            Stmt::AssignMany { variables, value } => self.assign_many(variables, value),
+            Stmt::Switch { subject, cases } => self.switch(subject, cases),
+            Stmt::Try {
+                body,
+                catches,
+                finally,
+            } => {
+                let run = |this: &mut Self| match &catches[..] {
+                    [] => this.block(body),
+                    _ => this.catching(body, catches),
+                };
+                match &finally[..] {
+                    [] => run(self),
+                    _ => self.finally(run, |this| this.block(finally)),
+                }
+            }
+            Stmt::With {
+                resource,
+                declaration,
+                body,
+            } => {
+                let free = self.free;
+                self.value(declaration);
+                self.free = free;
+                let variable = self.variable(*resource);
+                self.finally(
+                    |this| this.block(body),
+                    |this| this.emit(Op::Close { variable }, declaration.span),
+                );
+            }
+            Stmt::Throw(expr) => {
+                let src = self.value(expr);
+                self.emit(Op::Throw { src }, expr.span);
+            }
+            Stmt::Assert { .. } => {
+                self.code.asserts.push(statement);
+                let statement = self.code.asserts.len() as u32 - 1;
+                self.emit(Op::Assert { statement }, NOWHERE);
             }
         }
+    }
+
+    /// Compiles the inside of a loop or `switch`.
+    fn level(&mut self, end: Label, next: Label, has_items: bool, inside: impl FnOnce(&mut Self)) {
+        self.scopes.push(Scope::Level {
+            end,
+            next,
+            has_items,
+        });
+        inside(self);
+        self.scopes.pop();
+    }
+
+    /// The number of the loop or `switch` this many levels out.
+    fn scope_of(&self, level: usize) -> usize {
+        let scopes = self.scopes.iter().enumerate().rev();
+        let mut levels = scopes.filter(|(_, scope)| matches!(scope, Scope::Level { .. }));
+        let (index, _) = levels.nth(level).expect("the resolver counted the levels");
+        index
+    }
+
+    /// Leaves the scopes up to the target of an exit. If there is a `finally`
+    /// block on the way, the rest follows after it.
+    fn exit(&mut self, mut exit: Exit) {
+        let inside = match exit {
+            Exit::Break(level) | Exit::Continue(level) => level + 1,
+            Exit::Return(..) => 0,
+        };
+        for index in (inside..self.scopes.len()).rev() {
+            match &mut self.scopes[index] {
+                Scope::Level { has_items, .. } => {
+                    if *has_items {
+                        self.emit(Op::EndItems, NOWHERE);
+                    }
+                }
+                Scope::Catching => self.emit(Op::EndTry, NOWHERE),
+                Scope::InFinally => self.emit(Op::Forget, NOWHERE),
+                Scope::Finally {
+                    start,
+                    exit: number,
+                    result,
+                    exits,
+                } => {
+                    let (start, number, dst) = (*start, *number, *result);
+                    let returned = exit;
+                    if let Exit::Return(src, _) = &mut exit {
+                        *src = dst;
+                    }
+                    exits.push(exit);
+                    let count = exits.len() as i32;
+                    if let Exit::Return(src, _) = returned {
+                        self.emit(Op::Move { dst, src }, NOWHERE);
+                    }
+                    self.load(Value::Integer(count), number);
+                    self.emit(Op::EndTry, NOWHERE);
+                    self.emit(Op::Finally, NOWHERE);
+                    self.jump(start);
+                    return;
+                }
+            }
+        }
+        match exit {
+            Exit::Return(src, span) => self.emit(Op::Return { src }, span),
+            Exit::Break(level) | Exit::Continue(level) => {
+                let Scope::Level { end, next, .. } = self.scopes[level] else {
+                    unreachable!("only loops and switches are levels");
+                };
+                self.jump(if matches!(exit, Exit::Break(_)) {
+                    end
+                } else {
+                    next
+                });
+            }
+        }
+    }
+
+    fn try_to(&mut self, label: Label) {
+        self.emit(Op::Try { to: label as u32 }, NOWHERE);
+    }
+
+    /// Compiles a `try` with `catch` blocks.
+    fn catching(&mut self, body: &'a [Stmt], catches: &'a [Catch]) {
+        let (caught, end) = (self.label(), self.label());
+        self.try_to(caught);
+        self.scopes.push(Scope::Catching);
+        self.block(body);
+        self.scopes.pop();
+        self.emit(Op::EndTry, NOWHERE);
+        self.jump(end);
+        self.place(caught);
+        let blocks: Vec<_> = catches.iter().map(|catch| (catch, self.label())).collect();
+        self.code.catches.push(blocks.clone());
+        let catches = self.code.catches.len() as u32 - 1;
+        self.emit(Op::Catch { catches }, NOWHERE);
+        for (catch, start) in blocks {
+            self.place(start);
+            self.block(&catch.body);
+            self.jump(end);
+        }
+        self.place(end);
+    }
+
+    /// Compiles code that `last` follows however it ends. There is one copy of
+    /// `last`, and its register `exit` tells where to go on afterwards.
+    fn finally(&mut self, body: impl FnOnce(&mut Self), last: impl FnOnce(&mut Self)) {
+        let (failed, start) = (self.label(), self.label());
+        let (exit, result) = (self.temporary(), self.temporary());
+        self.try_to(failed);
+        self.scopes.push(Scope::Finally {
+            start,
+            exit,
+            result,
+            exits: Vec::new(),
+        });
+        body(self);
+        let Some(Scope::Finally { exits, .. }) = self.scopes.pop() else {
+            unreachable!("scopes are left in order");
+        };
+        self.load(Value::Integer(0), exit);
+        self.emit(Op::EndTry, NOWHERE);
+        self.emit(Op::Finally, NOWHERE);
+        self.place(failed);
+        self.place(start);
+        self.scopes.push(Scope::InFinally);
+        last(self);
+        self.scopes.pop();
+        self.emit(Op::EndFinally, NOWHERE);
+        for (index, way) in exits.into_iter().enumerate() {
+            let other = self.label();
+            let op = Op::JumpCompareInteger {
+                op: Comparison::NotEqual,
+                primitive: true,
+                when: true,
+                left: exit,
+                right: index as i32 + 1,
+                to: other as u32,
+            };
+            self.emit(op, NOWHERE);
+            self.exit(way);
+            self.place(other);
+        }
+    }
+
+    fn for_in(
+        &mut self,
+        (slot, class, shared): (usize, Class, bool),
+        items: &'a Items,
+        body: &'a [Stmt],
+    ) {
+        let (first, second) = (self.temporary(), self.temporary());
+        let span = match items {
+            Items::Value(expr) => {
+                self.value_in(expr, first);
+                self.emit(Op::Items { src: first }, expr.span);
+                expr.span
+            }
+            Items::Range(range) => {
+                self.value_in(&range.from, first);
+                self.value_in(&range.to, second);
+                let span = range.from.span.to(range.to.span);
+                let op = Op::RangeItems {
+                    from: first,
+                    exclude_from: range.exclude_from,
+                    exclude_to: range.exclude_to,
+                };
+                self.emit(op, span);
+                span
+            }
+        };
+        let item = self.temporary();
+        self.code.rounds.push(Round {
+            slot,
+            class,
+            shared,
+            item,
+        });
+        let round = self.code.rounds.len() as u32 - 1;
+        let (next, end) = (self.label(), self.label());
+        self.place(next);
+        let to = end as u32;
+        self.emit(Op::Next { round, to }, span);
+        self.level(end, next, true, |this| this.block(body));
+        self.jump(next);
+        self.place(end);
+        self.emit(Op::EndItems, NOWHERE);
+    }
+
+    /// `(a, b) = value`
+    fn assign_many(&mut self, variables: &[(Variable, bool)], value: &'a Expr) {
+        let (src, dst) = (self.temporary(), self.temporary());
+        let span = value.span;
+        self.value_in(value, src);
+        for (index, (variable, declare)) in variables.iter().enumerate() {
+            let index = index as u16;
+            self.emit(Op::Item { dst, src, index }, span);
+            match *variable {
+                Variable::Local(slot, class) => self.store(slot, class, dst, span),
+                variable if *declare => {
+                    let variable = self.variable(variable);
+                    self.emit(Op::Declare { src: dst, variable }, span);
+                }
+                variable => self.write(variable, dst, span),
+            }
+        }
+    }
+
+    fn switch(&mut self, subject: &'a Expr, cases: &'a [Case]) {
+        let register = self.temporary();
+        self.value_in(subject, register);
+        let end = self.label();
+        let mut default = end;
+        let mut starts = Vec::new();
+        for case in cases {
+            let start = self.label();
+            starts.push(start);
+            let Some(value) = &case.value else {
+                default = start;
+                continue;
+            };
+            let free = self.free;
+            let op = Op::JumpCase {
+                value: self.value(value),
+                subject: register,
+                to: start as u32,
+            };
+            self.emit(op, value.span);
+            self.free = free;
+        }
+        self.jump(default);
+        // The resolver counts no `continue` that ends here.
+        self.level(end, end, false, |this| {
+            for (case, start) in cases.iter().zip(starts) {
+                this.place(start);
+                this.block(&case.body);
+            }
+        });
+        self.place(end);
     }
 }
 

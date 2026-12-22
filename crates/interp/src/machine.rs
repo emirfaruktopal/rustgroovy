@@ -1,11 +1,14 @@
 //! Runs the code of [`bytecode`](crate::bytecode).
 
 use rustgroovy_diagnostics::Span;
-use rustgroovy_runtime::{Class, Fault, Operator, Value, cast, integer, is_true, long, step};
-use rustgroovy_sema::hir::{Body, Comparison, Returns, Stmt};
+use rustgroovy_runtime::{
+    Class, Cursor, Fault, Host, Object, Operator, RangeItems, Value, cast, integer, is_case,
+    is_true, long, step, to_text,
+};
+use rustgroovy_sema::hir::{Body, Catch, Comparison, Returns, Variable};
 
 use crate::bytecode::{Code, Op, Register, compile};
-use crate::exec::Flow;
+use crate::exec::is_unsupported;
 use crate::{FRAME, Interpreter, Result, at, default_value};
 
 /// Where to go on after a call.
@@ -18,50 +21,95 @@ struct Caller<'a> {
     dst: Register,
 }
 
+/// Where to go on after a fault, and what was running there.
+struct Handler<'a> {
+    code: &'a Code<'a>,
+    to: usize,
+    base: usize,
+    callers: usize,
+    items: usize,
+    faults: usize,
+}
+
+/// The items that a `for` loop goes through.
+enum Items {
+    Value(Cursor),
+    Range(RangeItems),
+}
+
+/// What is going on in code and the methods that it called.
+#[derive(Default)]
+struct Run<'a> {
+    callers: Vec<Caller<'a>>,
+    handlers: Vec<Handler<'a>>,
+    items: Vec<Items>,
+}
+
 impl<'a> Interpreter<'a> {
-    /// The code of a body, or `None` if it has to run through the tree.
-    pub(crate) fn code_of(&self, body: &'a Body) -> Option<&'a Code<'a>> {
-        // The variables of a session outlive its code.
-        if self.program.kept.is_some() {
-            return None;
-        }
+    pub(crate) fn code_of(&self, body: &'a Body) -> Result<&'a Code<'a>> {
         let compile = || compile(self.program, &self.state.constants, body);
-        self.codes[body.number].get_or_init(compile).as_ref()
+        let code = self.codes[body.number].get_or_init(compile).as_ref();
+        code.ok_or_else(|| Fault::unsupported("code with this many variables"))
     }
 
     /// Runs bytecode whose registers are on top of the stack. Returns its value
     /// and the place where that was computed, or `None` without `return`.
     pub(crate) fn run_code(&mut self, code: &'a Code<'a>) -> Result<Option<(Value, Span)>> {
-        let mut callers = Vec::new();
-        let result = self.execute(code, &mut callers);
-        // Those that a fault left.
-        self.frames -= callers.len();
-        result
+        if let Some(expr) = code.only {
+            return Ok(Some((self.eval(expr)?, expr.span)));
+        }
+        let (kept, faults) = (self.kept.len(), self.faults.len());
+        let mut run = Run::default();
+        let (mut code, mut pc) = (code, 0);
+        loop {
+            match self.execute(&mut run, code, pc, kept) {
+                Ok(value) => return Ok(value),
+                Err(fault) => (code, pc) = self.handle(fault, &mut run, faults)?,
+            }
+            self.kept.truncate(kept);
+        }
     }
 
-    /// Runs a body in a frame of its own size, see `code_of`.
-    pub(crate) fn run_either(
+    /// Makes a fault pending in the code that handles it, and returns where that
+    /// starts. `faults` is how many were pending before the run.
+    #[cold]
+    fn handle(
         &mut self,
-        code: Option<&'a Code<'a>>,
-        body: &'a Body,
-    ) -> Result<Option<(Value, Span)>> {
-        match code {
-            Some(code) => self.run_code(code),
-            None => self.body(&body.statements),
-        }
+        fault: Box<Fault>,
+        run: &mut Run<'a>,
+        faults: usize,
+    ) -> Result<(&'a Code<'a>, usize)> {
+        let handler = match is_unsupported(&fault) {
+            true => None,
+            false => run.handlers.pop(),
+        };
+        let Some(handler) = handler else {
+            self.frames -= run.callers.len();
+            self.faults.truncate(faults);
+            return Err(fault);
+        };
+        self.frames -= run.callers.len() - handler.callers;
+        run.callers.truncate(handler.callers);
+        run.items.truncate(handler.items);
+        self.faults.truncate(handler.faults);
+        self.faults.push(Some(fault));
+        self.base = handler.base;
+        let registers = self.base + handler.code.registers;
+        self.stack.resize(registers, Value::Null);
+        Ok((handler.code, handler.to))
     }
 
     #[inline(never)]
     fn execute(
         &mut self,
+        run: &mut Run<'a>,
         mut code: &'a Code<'a>,
-        callers: &mut Vec<Caller<'a>>,
+        mut pc: usize,
+        kept: usize,
     ) -> Result<Option<(Value, Span)>> {
-        let kept = self.kept.len();
         // Found out at the first call, as most code makes none.
         let mut max_frames = 0;
         let mut base = self.base;
-        let mut pc = 0;
 
         macro_rules! register {
             ($register:expr) => {
@@ -114,7 +162,7 @@ impl<'a> Interpreter<'a> {
         macro_rules! leave {
             ($value:expr) => {{
                 let value = $value;
-                let Some(caller) = callers.pop() else {
+                let Some(caller) = run.callers.pop() else {
                     return Ok(value);
                 };
                 self.frames -= 1;
@@ -278,7 +326,7 @@ impl<'a> Interpreter<'a> {
                     if let Some(function) = site.direct
                         && self.closure == Value::Null
                         && self.class.is_none()
-                        && let Some(callee) = self.code_of(&function.body)
+                        && let Ok(callee) = self.code_of(&function.body)
                         && let mut args = self.stack[from..].iter().zip(&function.params)
                         && args.all(|(value, param)| self.fits(*value, param.class))
                     {
@@ -289,7 +337,7 @@ impl<'a> Interpreter<'a> {
                             }
                         }
                         self.frames += 1;
-                        callers.push(Caller {
+                        run.callers.push(Caller {
                             code,
                             pc,
                             base,
@@ -320,23 +368,172 @@ impl<'a> Interpreter<'a> {
                     clean!();
                     register!(dst) = value;
                 }
-                Op::Run { statement } => {
-                    let statement = &code.statements[statement as usize];
-                    let flow = self.run_statement(statement.tree)?;
+                Op::Items { src } => {
+                    let value = register!(src);
+                    let source = check!(self.start_items(&mut run.items, value));
                     clean!();
-                    let around = |level| statement.loops[statement.loops.len() - 1 - level];
-                    match flow {
-                        Flow::Next => {}
-                        Flow::Break(level) => pc = around(level).0,
-                        Flow::Continue(level) => pc = around(level).1,
-                        Flow::Return(value, span) => {
-                            // Converting it can run code of the script.
-                            self.stack.push(value);
-                            leave!(Some((value, span)));
-                        }
+                    register!(src + 1) = source;
+                }
+                Op::RangeItems {
+                    from,
+                    exclude_from,
+                    exclude_to,
+                } => {
+                    let (from, to) = (register!(from), register!(from + 1));
+                    let exclude = (exclude_from, exclude_to);
+                    check!(self.start_range(&mut run.items, from, to, exclude));
+                    clean!();
+                }
+                Op::Next { round, to } => {
+                    let item = match run.items.last_mut().expect("a loop has items") {
+                        Items::Value(cursor) => cursor.next(self),
+                        Items::Range(range) => range.next(self),
+                    };
+                    let Some(item) = check!(item) else {
+                        pc = to as usize;
+                        continue;
+                    };
+                    let round = &code.rounds[round as usize];
+                    // The next item of a range is computed from this one.
+                    register!(round.item) = item;
+                    let item = check!(self.converted(item, round.class));
+                    self.declare(round.slot, round.shared, item);
+                    clean!();
+                    self.safepoint();
+                }
+                Op::EndItems => {
+                    run.items.pop();
+                }
+                Op::JumpCase { value, subject, to } => {
+                    let (value, subject) = (register!(value), register!(subject));
+                    let matches = check!(is_case(self, value, subject));
+                    clean!();
+                    if matches {
+                        pc = to as usize;
                     }
                 }
+                Op::Item { dst, src, index } => {
+                    let value = register!(src);
+                    let item = check!(self.item_of(value, index.into()));
+                    clean!();
+                    register!(dst) = item;
+                }
+                Op::Declare { src, variable } => {
+                    let value = Some(register!(src));
+                    check!(self.declare_variable(code.variables[variable as usize], value));
+                }
+                Op::Throw { src } => {
+                    let value = register!(src);
+                    if value == Value::Null {
+                        let message = "Cannot throw exception because \"null\" is null";
+                        check!(Err(Fault::null_pointer(message)));
+                    }
+                    return Err(Box::new(Fault::Thrown(value, code.spans[pc - 1])));
+                }
+                Op::Assert { statement } => {
+                    self.assert(code.asserts[statement as usize])?;
+                    clean!();
+                }
+                Op::Try { to } => run.handlers.push(Handler {
+                    code,
+                    to: to as usize,
+                    base,
+                    callers: run.callers.len(),
+                    items: run.items.len(),
+                    faults: self.faults.len(),
+                }),
+                Op::EndTry => {
+                    run.handlers.pop();
+                }
+                Op::Catch { catches } => {
+                    pc = self.catch(&code.catches[catches as usize])?;
+                }
+                Op::Finally => self.faults.push(None),
+                Op::EndFinally => {
+                    if let Some(fault) = self.faults.pop().flatten() {
+                        return Err(fault);
+                    }
+                }
+                Op::Forget => {
+                    self.faults.pop();
+                }
+                Op::Close { variable } => {
+                    check!(self.close(code.variables[variable as usize]));
+                    clean!();
+                }
             }
+        }
+    }
+
+    // These are apart to keep the frame of `execute` small.
+
+    /// Starts a `for` loop. Returns what must be kept besides the value.
+    #[inline(never)]
+    fn start_items(&mut self, items: &mut Vec<Items>, value: Value) -> Result<Value> {
+        let cursor = if let Some(Object::GString(_)) = self.state.heap.object(value) {
+            Cursor::of_text(to_text(self, value)?)
+        } else {
+            Cursor::new(self, value)?
+        };
+        // It can depend on an iterator that the value made.
+        let source = cursor.source();
+        items.push(Items::Value(cursor));
+        Ok(source)
+    }
+
+    #[inline(never)]
+    fn start_range(
+        &mut self,
+        items: &mut Vec<Items>,
+        from: Value,
+        to: Value,
+        exclude: (bool, bool),
+    ) -> Result<()> {
+        items.push(Items::Range(RangeItems::new(self, from, to, exclude)?));
+        Ok(())
+    }
+
+    /// Gives the pending fault to the first `catch` block that handles it.
+    /// Returns where that starts.
+    #[inline(never)]
+    fn catch(&mut self, catches: &[(&Catch, usize)]) -> Result<usize> {
+        let fault = self.faults.pop().flatten().expect("a fault is pending");
+        let value = self.exception(&fault)?;
+        let class = value.class(&self.state.heap).unwrap_or(Class::Object);
+        let handles = |catch: &Catch| catch.classes.iter().any(|caught| class.extends(*caught));
+        let Some((catch, to)) = catches.iter().find(|(catch, _)| handles(catch)) else {
+            return Err(fault);
+        };
+        self.declare(catch.slot, catch.shared, value);
+        Ok(*to)
+    }
+
+    /// Closes the resource of a `try`.
+    #[inline(never)]
+    fn close(&mut self, variable: Variable) -> Result<()> {
+        let resource = self.read(variable)?;
+        if resource == Value::Null {
+            return Ok(());
+        }
+        match self.invoke(resource, "close", &[]) {
+            // Java adds the exception of `close` to the other one.
+            Err(fault) if !is_unsupported(&fault) && !matches!(self.faults.last(), Some(None)) => {
+                Ok(())
+            }
+            result => result.map(drop),
+        }
+    }
+
+    /// An item of the value of `(a, b) = value`.
+    #[inline(never)]
+    fn item_of(&mut self, value: Value, index: usize) -> Result<Value> {
+        let heap = &self.state.heap;
+        if value.is(heap, Class::Map) || value.is(heap, Class::Set) {
+            return self.refuse("multiple assignment from this value");
+        }
+        match heap.object(value) {
+            Some(Object::Array(array)) if index >= array.items.len() => Ok(Value::Null),
+            _ => self.get_index(value, Value::Integer(index as i32)),
         }
     }
 
@@ -370,8 +567,8 @@ impl<'a> Interpreter<'a> {
         }
     }
 
-    // The tree walker has `compare`, `statement` and `operate` inlined, and gets
-    // slower if they are not. So there is one more copy of each for the machine.
+    // The tree walker has `compare` and `operate` inlined, and gets slower if they
+    // are not. So there is one more copy of each for the machine.
     #[inline(never)]
     fn compare_at(
         &mut self,
@@ -382,11 +579,6 @@ impl<'a> Interpreter<'a> {
         span: Span,
     ) -> Result<Value> {
         self.compare(op, left, right, primitive, span)
-    }
-
-    #[inline(never)]
-    fn run_statement(&mut self, statement: &Stmt) -> Result<Flow> {
-        self.statement(statement)
     }
 
     #[inline(never)]

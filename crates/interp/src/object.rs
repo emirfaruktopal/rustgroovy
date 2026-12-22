@@ -93,10 +93,9 @@ impl<'a> Interpreter<'a> {
 
     /// Runs initializers of a class.
     fn run_body(&mut self, body: &'a hir::Body, this: Value, class: usize) -> Result<()> {
-        let code = self.code_of(body);
-        let slots = code.map_or(body.slots, |code| code.registers);
-        let run = |interpreter: &mut Self| interpreter.run_either(code, body);
-        self.in_frame(slots, Value::Null, this, Some(class), run)?;
+        let code = self.code_of(body)?;
+        let run = |interpreter: &mut Self| interpreter.run_code(code);
+        self.in_frame(code.registers, Value::Null, this, Some(class), run)?;
         Ok(())
     }
 

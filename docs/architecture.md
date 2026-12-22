@@ -4,7 +4,7 @@
 
 ```text
 source -> lexer -> parser -> AST -> sema -> HIR -> bytecode -> machine -> runtime + stdlib
-                                             \-> tree walker (what has no bytecode yet)
+                                             \-> tree walker (expressions without bytecode)
 ```
 
 ## Crates
@@ -21,7 +21,7 @@ placeholders.
 | `regex` | Regular expressions with the rules of `java.util.regex` | exists |
 | `sema` | Scopes, name resolution, lowering to HIR | exists |
 | `runtime` | Values, heap, operators, conversions, overload selection | exists |
-| `interp` | Compiles the HIR to bytecode and runs it, or walks the tree | exists |
+| `interp` | Compiles the HIR to bytecode and runs it; walks the tree of some expressions | exists |
 | `stdlib` | GDK methods and the supported JDK classes | exists |
 | `jvm-bridge` | Optional access to Java libraries | 7 |
 
@@ -45,15 +45,19 @@ The reasons are in the [design decisions](adr).
 
 `interp` compiles a body the first time that it runs (`bytecode.rs`) and runs it
 on a register machine (`machine.rs`). The registers are the local variables and
-the temporary values, and lie on the interpreter's stack. So far numbers, all
-variables, comparisons, conditions, loops and calls without a receiver have
-instructions. Other expressions and statements are handed to the tree walker,
-one at a time. A body that would only do that, and all code of the REPL, stays in
-the tree.
+the temporary values, and lie on the interpreter's stack. All statements have
+instructions, and of the expressions numbers, all variables, comparisons,
+conditions and calls without a receiver. Other expressions, and the condition of
+an `assert`, are handed to the tree walker, one at a time.
+
+`Try` registers where a fault goes on, and `EndTry` ends that; code without a
+fault pays for nothing else. Each `finally` block is compiled once. A register
+tells it where to go on afterwards, for example with a `return`, and the fault
+that it interrupts waits in `Interpreter::faults`.
 
 Calls between methods of the script do not use the stack of the thread. They
 count as `FRAME` bytes of it, so that `StackOverflowError` comes at a similar
-depth in both ways.
+depth for all kinds of calls.
 
 ## Method dispatch
 
