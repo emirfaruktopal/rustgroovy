@@ -1,0 +1,7 @@
+{
+  "script_hash": "abf6a77988aec56b",
+  "stdout": "moved 199.99 from Ada to Grace\nmoved 100 from Ada to Grace\nrefused: 457.99 missing (BigDecimal)\nInvalid amount: -5\nACC-1 Ada -52.99\n  +    250.00 \n  -    201.99 with fee\n  -    101.00 with fee\nACC-2 Grace 1332.49\n  +      1000 \n  +    199.99 \n  +       100 \n  %     32.50 \n[Giro: refused 500]\n[]\nTransaction(DEPOSIT, 250.00, )\ntrue\n[DEPOSIT:1549.99, WITHDRAWAL:302.99, INTEREST:32.50]\n",
+  "ending": {
+    "status": "completed"
+  }
+}

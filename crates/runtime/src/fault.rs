@@ -21,6 +21,9 @@ pub enum Fault {
     Thrown(Value, Span),
 }
 
+/// Java numbers these classes.
+pub(crate) const PROXY_CLASS: &str = "the class of an object made from a closure";
+
 /// The result of an operation that can stop the script.
 pub type Result<T> = std::result::Result<T, Box<Fault>>;
 
@@ -74,6 +77,9 @@ impl Fault {
                 format!("Cannot cast 'null' to class '{target}'. Try '{wrapper}' instead")
             }
             Value::Null => format!("Cannot cast 'null' to class '{target}'"),
+            _ if value.as_proxy(host.heap()).is_some() => {
+                return Self::unsupported(PROXY_CLASS);
+            }
             _ => {
                 let text = match to_java_text(host, value) {
                     Ok(text) => text.to_output(),

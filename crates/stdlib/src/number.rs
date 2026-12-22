@@ -1,6 +1,7 @@
 use rustgroovy_runtime::{
-    Class, Fault, Host, Object, Operator, Result, Value, binary, compare, integer_divide, negate,
-    parse_number, to_double, to_int, to_long, to_number, to_text, widen_float,
+    Class, Fault, Host, Object, Operator, ROUNDING_MODES, Result, Time, Value, binary, compare,
+    integer_divide, negate, parse_number, to_double, to_int, to_long, to_number, to_text,
+    widen_float,
 };
 
 use crate::callback::is_closure;
@@ -55,14 +56,44 @@ pub(crate) fn call(
             _ => return Ok(None),
         },
         ("setScale", [Value::Integer(scale)]) if let Some(n) = decimal(host, receiver) => {
-            let rounded = n.round_to_scale(*scale)?;
-            if rounded.compare(&n).is_ne() {
-                return Err(Fault::exception(
-                    "java.lang.ArithmeticException",
-                    "Rounding necessary",
-                ));
-            }
+            let rounded = n.with_scale(*scale, "UNNECESSARY")?;
             host.heap_mut().big_decimal(rounded)
+        }
+        ("setScale", [Value::Integer(scale), mode])
+            if let Some(n) = decimal(host, receiver)
+                && let Some(mode) = rounding_mode(host, *mode)? =>
+        {
+            let rounded = n.with_scale(*scale, mode)?;
+            host.heap_mut().big_decimal(rounded)
+        }
+        ("divide", [other, rest @ ..])
+            if let Some(n) = decimal(host, receiver)
+                && let Some(other) = decimal_argument(host, *other)? =>
+        {
+            let (scale, mode) = match *rest {
+                [] => {
+                    let Some(quotient) = n.divide_exactly(&other)? else {
+                        return Err(Fault::exception(
+                            "java.lang.ArithmeticException",
+                            "Non-terminating decimal expansion; no exact representable \
+                             decimal result.",
+                        ));
+                    };
+                    return Ok(Some(host.heap_mut().big_decimal(quotient)));
+                }
+                [mode] => (n.scale(), mode),
+                [Value::Integer(scale), mode] => (scale, mode),
+                _ => return Ok(None),
+            };
+            let Some(mode) = rounding_mode(host, mode)? else {
+                return Ok(None);
+            };
+            if other.signum() == 0 {
+                // The message depends on how Java stores the numbers.
+                return host.unsupported("dividing by zero with a rounding mode");
+            }
+            let quotient = n.divide_to_scale(&other, scale, mode)?;
+            host.heap_mut().big_decimal(quotient)
         }
         ("scale", []) if let Some(n) = decimal(host, receiver) => Value::Integer(n.scale()),
         ("precision", []) if let Some(n) = decimal(host, receiver) => {
@@ -240,6 +271,34 @@ fn count_in_steps(
         current = next;
     }
     Ok(Value::Null)
+}
+
+/// The name of a `RoundingMode` or of a number such as `BigDecimal.ROUND_UP`.
+fn rounding_mode(host: &dyn Host, mode: Value) -> Result<Option<&'static str>> {
+    let place = match (mode, host.object(mode)) {
+        (Value::Integer(place), _) => usize::try_from(place).unwrap_or(usize::MAX),
+        (_, Some(Object::Time(Time::Rounding(place)))) => usize::from(*place),
+        _ => return Ok(None),
+    };
+    match ROUNDING_MODES.get(place) {
+        Some(mode) => Ok(Some(mode)),
+        None => Err(Fault::illegal_argument("Invalid rounding mode")),
+    }
+}
+
+/// An argument for a parameter of the type `BigDecimal`.
+fn decimal_argument(
+    host: &mut dyn Host,
+    value: Value,
+) -> Result<Option<rustgroovy_runtime::BigDecimal>> {
+    if !matches!(
+        value.class(host.heap()),
+        Some(Class::Integer | Class::Long | Class::BigInteger | Class::BigDecimal)
+    ) {
+        return Ok(None);
+    }
+    let value = to_number(host.heap_mut(), value, Class::BigDecimal)?;
+    Ok(decimal(host, value))
 }
 
 fn decimal(host: &dyn Host, value: Value) -> Option<rustgroovy_runtime::BigDecimal> {

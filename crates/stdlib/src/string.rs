@@ -1,6 +1,6 @@
 use rustgroovy_runtime::{
-    Class, Fault, Host, Object, Operator, Result, Text, TextBuilder, Value, binary, is_true,
-    parse_number, to_java_text, to_text,
+    Class, ClosureKind, Fault, Host, Object, Operator, Result, Text, TextBuilder, Value, binary,
+    is_true, parse_number, to_java_text, to_text,
 };
 
 use crate::callback::{is_closure, max_params};
@@ -49,6 +49,13 @@ pub(crate) fn call(
         [Value::Integer(n), b] if b.is_text(host.heap()) => {
             let padding = to_text(host, *b)?;
             pad(host, &text, name, *n, &padding)
+        }
+        // The locales that exist here change letters in the same way.
+        [locale]
+            if matches!(name, "toUpperCase" | "toLowerCase")
+                && locale.is(host.heap(), Class::Locale) =>
+        {
+            return without_args(host, receiver, &text, name);
         }
         [Value::Character(a), Value::Character(b)] if name == "replace" => {
             let units = text.units().map(|unit| if unit == *a { *b } else { unit });
@@ -352,6 +359,33 @@ fn more(
             string_list(host, tokens(text, &delimiters))
         }
         ("readLines", []) => string_list(host, lines(text)),
+        ("collectReplacements", [closure]) if is_closure(host, *closure) => {
+            let params = match host.object(*closure) {
+                Some(Object::Closure(closure)) => match closure.kind {
+                    ClosureKind::Code { index, .. } => host.closure_params(index),
+                    _ => return host.unsupported("collectReplacements() with this closure"),
+                },
+                _ => Vec::new(),
+            };
+            let takes_char = matches!(params[..], [Class::Character | Class::PrimitiveChar]);
+            let mut result = TextBuilder::new();
+            for unit in text.units() {
+                let argument = match takes_char {
+                    true => Value::Character(unit),
+                    false => host.string(Text::from_units([unit])),
+                };
+                let unit = Text::from_units([unit]);
+                host.keep(argument);
+                match host.call(*closure, &[argument])? {
+                    Value::Null => result.push_text(&unit),
+                    new if new.is(host.heap(), Class::String) => {
+                        result.push_text(&to_text(host, new)?);
+                    }
+                    _ => return host.unsupported("replacements that are no strings"),
+                }
+            }
+            host.string(result.finish())
+        }
         ("eachLine", [closure]) if is_closure(host, *closure) => {
             each_line(host, text, 0, *closure)?
         }

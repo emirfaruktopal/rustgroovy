@@ -75,19 +75,33 @@ impl Parser<'_> {
             return Ok(expr);
         }
 
-        let is_call = matches!(expr.kind, ExprKind::Call { .. });
+        let is_call = matches!(
+            expr.kind,
+            ExprKind::Call { .. } | ExprKind::Computed { args: Some(_), .. }
+        );
         // `(name) 1` is not a call, but `(a).name 1` is.
         let ends_with_name = !matches!(
             self.tokens[self.at - 1].kind,
             TokenKind::Symbol(Symbol::ParenClose)
         );
-        let (target, name, access) = match expr.kind {
-            ExprKind::Name(name) if self.at == first + 1 => (None, name, Access::Plain),
+        let mut call = match expr.kind {
+            ExprKind::Name(name) if self.at == first + 1 => ExprKind::Call {
+                target: None,
+                name,
+                args: Vec::new(),
+                access: Access::Plain,
+            },
             ExprKind::Property {
                 object,
                 name,
                 access,
-            } if ends_with_name => (Some(object), name, access),
+            } if ends_with_name => ExprKind::Call {
+                target: Some(object),
+                name,
+                args: Vec::new(),
+                access,
+            },
+            ExprKind::Computed { .. } if ends_with_name && !is_call => expr.kind,
             _ if is_call => return self.unsupported("chains of calls without parentheses"),
             _ => return self.unsupported("calling the result of an expression"),
         };
@@ -101,13 +115,13 @@ impl Parser<'_> {
         if self.argument_starts() {
             return self.unsupported("chains of calls without parentheses");
         }
+        match &mut call {
+            ExprKind::Call { args: all, .. } => *all = args.finish(),
+            ExprKind::Computed { args: all, .. } => *all = Some(args.finish()),
+            _ => unreachable!("only calls and computed names get here"),
+        }
         Ok(Expr {
-            kind: ExprKind::Call {
-                target,
-                name,
-                args: args.finish(),
-                access,
-            },
+            kind: call,
             span: self.span_since(start),
         })
     }
@@ -237,9 +251,10 @@ impl Parser<'_> {
         match expr.kind {
             ExprKind::Name(_) => text.starts_with('('),
             // `(a).b` ends with a name, `(a.b)` does not.
-            ExprKind::Property { .. } | ExprKind::Index { .. } | ExprKind::Assign { .. } => {
-                text.starts_with('(') && text.ends_with(')')
-            }
+            ExprKind::Property { .. }
+            | ExprKind::Computed { .. }
+            | ExprKind::Index { .. }
+            | ExprKind::Assign { .. } => text.starts_with('(') && text.ends_with(')'),
             _ => false,
         }
     }
@@ -587,6 +602,18 @@ impl Parser<'_> {
                         args: self.arguments()?,
                         access: Access::Plain,
                     },
+                    ExprKind::GString { .. } => {
+                        if self.source[expr.span.start as usize..].starts_with('(') {
+                            let feature = "calling a name in parentheses";
+                            return Err(Diagnostic::unsupported(feature, expr.span));
+                        }
+                        ExprKind::Computed {
+                            target: None,
+                            name: Box::new(expr),
+                            args: Some(self.arguments()?),
+                            access: Access::Plain,
+                        }
+                    }
                     _ => ExprKind::CallValue {
                         callee: Box::new(expr),
                         args: self.arguments()?,
@@ -666,6 +693,27 @@ impl Parser<'_> {
                     access,
                 }
             }
+            ExprKind::GString { .. } => ExprKind::Computed {
+                target: None,
+                name: Box::new(expr),
+                args: Some(vec![closure]),
+                access: Access::Plain,
+            },
+            ExprKind::Computed {
+                target,
+                name,
+                args,
+                access,
+            } => {
+                let mut args = args.unwrap_or_default();
+                args.push(closure);
+                ExprKind::Computed {
+                    target,
+                    name,
+                    args: Some(args),
+                    access,
+                }
+            }
             ExprKind::CallValue { callee, mut args } => {
                 args.push(closure);
                 ExprKind::CallValue { callee, args }
@@ -682,10 +730,20 @@ impl Parser<'_> {
         let name = match self.token().kind.clone() {
             TokenKind::Name(name) | TokenKind::String(name) => name,
             TokenKind::GStringStart(_) | TokenKind::Symbol(Symbol::ParenOpen) => {
-                return self.unsupported("computed member names");
+                let name = Box::new(self.computed_name()?);
+                let is_call = self.is_symbol(Symbol::ParenOpen) && !self.token().newline_before;
+                return Ok(ExprKind::Computed {
+                    target: Some(object),
+                    name,
+                    args: is_call.then(|| self.arguments()).transpose()?,
+                    access,
+                });
             }
             TokenKind::Symbol(Symbol::At) => {
                 self.advance();
+                if matches!(self.token().kind, TokenKind::GStringStart(_)) {
+                    return self.unsupported("computed member names after `.@`");
+                }
                 let (name, _) = self.expect_name()?;
                 return Ok(ExprKind::Attribute {
                     object,
@@ -727,6 +785,18 @@ impl Parser<'_> {
             name,
             access,
         })
+    }
+
+    /// `"$name"` or `(name)` after a dot.
+    fn computed_name(&mut self) -> Result<Expr> {
+        let token = self.token().clone();
+        self.advance();
+        if let TokenKind::GStringStart(text) = token.kind {
+            return self.gstring(text, token.span);
+        }
+        let name = self.expression()?;
+        self.expect(Symbol::ParenClose)?;
+        Ok(name)
     }
 
     /// Reports `A<B>` where it cannot be a comparison.
@@ -1067,7 +1137,8 @@ fn check_target(target: &Expr, span: Span) -> Result<()> {
         ExprKind::Name(_)
         | ExprKind::Property { .. }
         | ExprKind::Index { .. }
-        | ExprKind::Attribute { .. } => Ok(()),
+        | ExprKind::Attribute { .. }
+        | ExprKind::Computed { args: None, .. } => Ok(()),
         _ => Err(Diagnostic::invalid("cannot assign to this", span)
             .with_help("expected a variable, property or index")),
     }

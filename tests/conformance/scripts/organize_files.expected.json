@@ -1,0 +1,7 @@
+{
+  "script_hash": "7443b1165d587319",
+  "stdout": "README -> other\na.properties -> config\nnotes.txt -> texts\nphoto.jpg -> other\ntodo.txt -> texts\n[color:blue, size:12, url:http://example.org/?a=b]\nnotes.txt:2 second line\ntodo.txt:1 write tests\ntodo.txt:2 buy milk\nfirst line\nsecond line\nthird line\nadded at the end!\n\n52 bytes\n[config/a.properties, other/README, other/photo.jpg, texts/notes.txt, texts/todo.txt]\n183 bytes in all files\nfalse\n",
+  "ending": {
+    "status": "completed"
+  }
+}

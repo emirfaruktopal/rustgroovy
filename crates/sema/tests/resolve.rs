@@ -119,7 +119,7 @@ fn annotations_of_classes_are_checked() {
         "import groovy.transform.Canonical\n@Canonical enum E { X }",
         "import groovy.transform.Canonical\ntrait T { }\n@Canonical class A implements T { }",
         "import groovy.transform.Canonical\n@Canonical class A extends Exception { def a }",
-        "import groovy.transform.Immutable\n@Immutable class A { List a }",
+        "import groovy.transform.Immutable\n@Immutable class A { Set a }",
         "import groovy.transform.Immutable\n@Immutable class A { def a }",
         "import groovy.transform.Immutable\n@Immutable class A { String a = 'x' }",
         "import groovy.transform.Immutable\n@Immutable class A { private int a }",

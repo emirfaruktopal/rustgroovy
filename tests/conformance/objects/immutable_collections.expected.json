@@ -1,0 +1,7 @@
+{
+  "script_hash": "5596c8e2e8512bed",
+  "stdout": "Team(compilers, [Ada, Grace], [Ada:3, Grace:5])\n2\ntrue\njava.lang.UnsupportedOperationException: null\njava.lang.UnsupportedOperationException: null\njava.lang.UnsupportedOperationException: null\njava.lang.UnsupportedOperationException: null\ngroovy.lang.ReadOnlyPropertyException: Cannot set read-only property: members for class: Team\nTeam(compilers, [Ada, Grace], [Ada:3, Grace:5])\nTeam(empty, null, null)\ntrue\n[ADA, GRACE, Ada=3, Grace=5]\n",
+  "ending": {
+    "status": "completed"
+  }
+}

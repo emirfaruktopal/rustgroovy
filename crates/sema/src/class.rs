@@ -4,6 +4,7 @@ use rustgroovy_ast::{self as ast, ClassKind, Member, Modifiers, Visibility};
 use rustgroovy_diagnostics::{Diagnostic, Span};
 use rustgroovy_runtime::{self as runtime, Class, Definition, capitalized, has_property};
 
+use crate::expression::unrecorded;
 use crate::hir::{self, Action, Expr, ExprKind, Field, Stmt, Variable};
 use crate::scope::Scope;
 use crate::{Parent, Resolver, Result, overloads};
@@ -184,7 +185,6 @@ impl Resolver<'_> {
             initializer: hir::Body::default(),
             static_initializer: hir::Body::default(),
             constants: 0,
-            array: Class::ObjectArray,
         });
         self.classes.len() - 1
     }
@@ -290,16 +290,6 @@ impl Resolver<'_> {
         let mut interfaces: Vec<_> = interfaces.iter().map(|(class, _)| *class).collect();
         if info.kind == ClassKind::Enum {
             interfaces.push(Class::Comparable);
-            let array = Definition {
-                name: format!("[L{};", info.full_name),
-                simple_name: format!("{}[]", info.name),
-                kind: runtime::ClassKind::Class,
-                superclass: Some(Class::ObjectArray),
-                interfaces: Vec::new(),
-                index: None,
-                members: Vec::new(),
-            };
-            self.classes[index].array = array.define();
         }
         let definition = Definition {
             name: info.full_name.clone(),
@@ -309,6 +299,8 @@ impl Resolver<'_> {
             interfaces,
             index: Some(index),
             members: Vec::new(),
+            element: None,
+            functional: Default::default(),
         };
         self.classes[index].class = definition.define();
         self.infos[index].state = State::Defined;
@@ -762,7 +754,44 @@ impl Resolver<'_> {
             return invalid(message, decl.name_span);
         }
         self.infos[index].missing = demands;
+        if let Some(demand) = self.single_method(class)
+            && let Some(definition) = class.definition()
+        {
+            let _ = definition.functional.set(demand.params.len());
+        }
         Ok(())
+    }
+
+    /// The only abstract method of a class or interface.
+    fn single_method(&self, class: Class) -> Option<Demand> {
+        let mut demands = Vec::new();
+        match class.index() {
+            Some(index) => demands.extend(self.infos[index].missing.iter().cloned()),
+            None => library_demands(class, &mut demands),
+        }
+        demands
+            .retain(|demand| library_method(Class::Object, &demand.name, &demand.params).is_none());
+        let first = demands.pop()?;
+        let same = |other: &Demand| other.name == first.name && other.params == first.params;
+        demands.iter().all(same).then_some(first)
+    }
+
+    /// Calling an expression whose type only has one abstract method calls
+    /// that method. Returns its name and parameters.
+    pub(crate) fn functional_call(&self, callee: &Expr) -> Option<(String, Vec<Class>)> {
+        let class = match unrecorded(callee).kind {
+            ExprKind::Read(
+                Variable::Local(_, class)
+                | Variable::Shared(_, class)
+                | Variable::Field(_, class)
+                | Variable::Static(_, _, class),
+            )
+            | ExprKind::Cast(class, _)
+            | ExprKind::As(class, _) => class,
+            _ => return None,
+        };
+        let demand = self.single_method(class)?;
+        Some((demand.name, demand.params))
     }
 
     /// Checks that constructors which do not call another one can be compiled.
@@ -1139,6 +1168,9 @@ impl Resolver<'_> {
 
     /// Finds a class by the name that the code uses for it.
     pub(crate) fn find_class(&self, name: &str) -> Option<Class> {
+        if let Some(element) = name.strip_suffix("[]") {
+            return self.find_class(element)?.array_of();
+        }
         let mut params = self.type_params.iter().rev();
         if let Some((_, class)) = params.find(|(param, _)| param == name) {
             return Some(*class);

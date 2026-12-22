@@ -1,6 +1,6 @@
 use rustgroovy_runtime::{
-    Choice, Class, Fault, Host, Object, Result, Value, choose, compare, items_of, java_equals,
-    java_power, parse_number, to_java_text, to_text,
+    Choice, Class, Fault, Host, Object, ROUNDING_MODES, Result, Value, choose, compare, items_of,
+    java_equals, java_power, parse_number, to_java_text, to_text,
 };
 
 use crate::cast_all;
@@ -44,6 +44,12 @@ pub(crate) fn static_property(host: &mut dyn Host, class: Class, name: &str) -> 
                 host.heap_mut().big_decimal(n.into())
             }
         }
+        (Class::BigDecimal, _)
+            if let Some(mode) = name.strip_prefix("ROUND_")
+                && let Some(place) = ROUNDING_MODES.iter().position(|known| *known == mode) =>
+        {
+            Value::Integer(place as i32)
+        }
         (Class::Closure, "OWNER_FIRST") => Value::Integer(0),
         (Class::Closure, "DELEGATE_FIRST") => Value::Integer(1),
         (Class::Closure, "OWNER_ONLY") => Value::Integer(2),
@@ -52,7 +58,7 @@ pub(crate) fn static_property(host: &mut dyn Host, class: Class, name: &str) -> 
         (Class::Math, "PI") => Value::Double(std::f64::consts::PI),
         (Class::Math, "E") => Value::Double(std::f64::consts::E),
         _ => {
-            if class.is_time()
+            if has_constants(class)
                 && let Some(value) = crate::time::static_property(host, class, name)
             {
                 return Ok(value);
@@ -61,6 +67,56 @@ pub(crate) fn static_property(host: &mut dyn Host, class: Class, name: &str) -> 
             return Err(Fault::unsupported(format!("the property {class}.{name}")));
         }
     })
+}
+
+fn has_constants(class: Class) -> bool {
+    class.is_time() || matches!(class, Class::RoundingMode | Class::Locale)
+}
+
+/// `System.name(args)`
+fn call_system(host: &mut dyn Host, name: &str, args: &[Value]) -> Result<Option<Value>> {
+    /// The starts of the names that Java itself or Groovy sets.
+    const RESERVED: &[&str] = &[
+        "awt.", "file.", "ftp.", "groovy.", "http.", "java.", "jdk.", "line.", "native.", "os.",
+        "path.", "program.", "script.", "socks", "stderr.", "stdin.", "stdout.", "sun.", "tools.",
+        "user.",
+    ];
+    let line_end = if cfg!(windows) { "\r\n" } else { "\n" };
+    let (key, default) = match (name, args) {
+        ("lineSeparator", []) => return Ok(Some(host.string(line_end))),
+        ("getProperty", [key]) if key.is_text(host.heap()) => (*key, Value::Null),
+        ("getProperty", [key, default])
+            if key.is_text(host.heap())
+                && (*default == Value::Null || default.is_text(host.heap())) =>
+        {
+            (*key, *default)
+        }
+        _ => return Ok(None),
+    };
+    let key = to_text(host, key)?.to_output();
+    let path = |path: std::path::PathBuf| path.to_str().map(str::to_owned);
+    let value = match key.as_str() {
+        "" => return Err(Fault::illegal_argument("key can't be empty")),
+        "file.separator" => Some(std::path::MAIN_SEPARATOR.to_string()),
+        "path.separator" => Some(if cfg!(windows) { ";" } else { ":" }.to_owned()),
+        "line.separator" => Some(line_end.to_owned()),
+        // Java does not look at `TMPDIR` there.
+        "java.io.tmpdir" if cfg!(target_os = "linux") => Some("/tmp".to_owned()),
+        "java.io.tmpdir" => path(std::env::temp_dir()),
+        "user.dir" => std::env::current_dir().ok().and_then(path),
+        "os.name" if cfg!(target_os = "linux") => Some("Linux".to_owned()),
+        "os.name" if cfg!(target_os = "macos") => Some("Mac OS X".to_owned()),
+        _ if RESERVED.iter().any(|start| key.starts_with(start)) => None,
+        _ if default == Value::Null => return Ok(Some(Value::Null)),
+        _ => {
+            let text = to_text(host, default)?;
+            return Ok(Some(host.string(text)));
+        }
+    };
+    match value {
+        Some(value) => Ok(Some(host.string(value))),
+        None => host.unsupported(&format!("the system property {key}")),
+    }
 }
 
 /// `Class.name(args)`
@@ -89,6 +145,12 @@ pub(crate) fn call_static(
         ("isCase", [value]) => {
             let found = rustgroovy_runtime::is_case(host, Value::Class(class), *value)?;
             Some(Value::Boolean(found))
+        }
+        // The locales that exist here format in the same way.
+        ("format", [locale, args @ ..])
+            if class == Class::String && locale.is(host.heap(), Class::Locale) =>
+        {
+            return call_static(host, class, name, args);
         }
         ("format", [format, args @ ..])
             if class == Class::String && format.is_text(host.heap()) =>
@@ -126,9 +188,11 @@ pub(crate) fn call_static(
                 host, *text, *regex,
             )?))
         }
+        (_, [Value::Character(unit)]) if class == Class::Character => call_character(name, *unit),
         _ if class == Class::Math => call_math(host, name, args)?,
         _ if class == Class::JsonOutput => crate::json::call_output(host, name, args)?,
-        _ if class.is_time() => crate::time::call_static(host, class, name, args)?,
+        _ if class == Class::System => call_system(host, name, args)?,
+        _ if has_constants(class) => crate::time::call_static(host, class, name, args)?,
         _ if class.is_number() => call_on_number_class(host, class, name, args)?,
         _ => None,
     };
@@ -211,7 +275,10 @@ fn call_math(host: &mut dyn Host, name: &str, args: &[Value]) -> Result<Option<V
         "pow" => &TWO[3..],
         _ => return Ok(None),
     };
-    let classes: Vec<_> = args.iter().map(|arg| arg.class(host.heap())).collect();
+    let classes: Vec<_> = args
+        .iter()
+        .map(|arg| arg.class(host.heap()).into())
+        .collect();
     let Choice::Method(index) = choose(overloads, &classes) else {
         return Ok(None);
     };
@@ -239,5 +306,33 @@ fn call_math(host: &mut dyn Host, name: &str, args: &[Value]) -> Result<Option<V
             if keep_first { *a } else { *b }
         }
         _ => return Ok(None),
+    }))
+}
+
+/// `Character.isLetter(unit)` and similar methods. The categories of other
+/// characters than ASCII are only known in part.
+fn call_character(name: &str, unit: u16) -> Option<Value> {
+    let letter = char::from_u32(unit.into())?;
+    if !letter.is_ascii() && letter > '\u{24f}' {
+        return None;
+    }
+    // Every alphabetic character up to here is a letter.
+    let is_letter = letter.is_alphabetic();
+    let is_digit = letter.is_ascii_digit();
+    Some(Value::Boolean(match name {
+        "isLetter" | "isAlphabetic" => is_letter,
+        "isDigit" => is_digit,
+        "isLetterOrDigit" => is_letter || is_digit,
+        "isUpperCase" => letter.is_uppercase(),
+        "isLowerCase" => letter.is_lowercase(),
+        "isWhitespace" => matches!(letter, '\t'..='\r' | '\u{1c}'..='\u{20}'),
+        "toUpperCase" | "toLowerCase" if letter.is_ascii() => {
+            let changed = match name {
+                "toUpperCase" => letter.to_ascii_uppercase(),
+                _ => letter.to_ascii_lowercase(),
+            };
+            return Some(Value::Character(changed as u16));
+        }
+        _ => return None,
     }))
 }

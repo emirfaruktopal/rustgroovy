@@ -8,15 +8,17 @@ use crate::callback::kept_items;
 use crate::list::range_property;
 use crate::string;
 
+const OUTSIDE_ARRAY: &str = "java.lang.ArrayIndexOutOfBoundsException";
+
 fn negative_index(index: i32, size: usize) -> Box<Fault> {
     Fault::exception(
-        "java.lang.ArrayIndexOutOfBoundsException",
+        OUTSIDE_ARRAY,
         format!("Negative array index [{index}] too large for array size {size}"),
     )
 }
 
 /// The place of an index that counts from the end if it is negative.
-fn place(index: i32, size: usize) -> Result<usize> {
+pub(crate) fn place(index: i32, size: usize) -> Result<usize> {
     let from_start = if index < 0 {
         i64::from(index) + size as i64
     } else {
@@ -27,7 +29,7 @@ fn place(index: i32, size: usize) -> Result<usize> {
 
 /// The part of a list or text with `size` items that a range stands for: its
 /// start, its end, and whether it is reversed.
-fn borders(host: &dyn Host, range: &Range, size: usize) -> Result<(i64, i64, bool)> {
+pub(crate) fn borders(host: &dyn Host, range: &Range, size: usize) -> Result<(i64, i64, bool)> {
     let heap = host.heap();
     let bounds = to_int(heap, range.from).zip(to_int(heap, range.to));
     let Some((from, to)) = bounds else {
@@ -48,7 +50,7 @@ fn borders(host: &dyn Host, range: &Range, size: usize) -> Result<(i64, i64, boo
 }
 
 /// Checks the bounds of a part of a list like Java.
-fn check_part(from: i64, to: i64, size: usize) -> Result<(usize, usize)> {
+pub(crate) fn check_part(from: i64, to: i64, size: usize) -> Result<(usize, usize)> {
     if from < 0 {
         return Err(Fault::out_of_bounds(format!("fromIndex = {from}")));
     }
@@ -113,12 +115,13 @@ pub(crate) fn get(host: &mut dyn Host, receiver: Value, index: Value) -> Result<
     if receiver.is(heap, Class::Matcher) {
         return of_matcher(host, receiver, index);
     }
-    let is_list = receiver.is(heap, Class::List) || receiver.is(heap, Class::ObjectArray);
+    let element = receiver.class(heap).and_then(Class::element);
+    let is_list = receiver.is(heap, Class::List) || element.is_some();
     if !is_list && !receiver.is(heap, Class::Iterable) {
         return Ok(None);
     }
     let is_int = matches!(index, Value::Integer(_) | Value::Short(_) | Value::Byte(_));
-    if is_int || (is_list && index.is(heap, Class::Number)) {
+    if is_int || (is_list && element.is_none() && index.is(heap, Class::Number)) {
         let n = to_int(heap, index).unwrap_or(0);
         return item(host, receiver, n).map(Some);
     }
@@ -129,6 +132,9 @@ pub(crate) fn get(host: &mut dyn Host, receiver: Value, index: Value) -> Result<
     let backwards = is_backwards(host, receiver)?;
     if let Some(range) = as_range(host, index) {
         let (_, to, _) = borders(host, &range, items.len())?;
+        if to > items.len() as i64 && element.is_some_and(Class::is_primitive) {
+            return Err(Fault::bare(OUTSIDE_ARRAY));
+        }
         if to > items.len() as i64
             && matches!(
                 receiver.class(host.heap()),
@@ -141,7 +147,7 @@ pub(crate) fn get(host: &mut dyn Host, receiver: Value, index: Value) -> Result<
         return Ok(Some(host.list(part)));
     }
     let mut selected = Vec::new();
-    select(host, &items, index, backwards, &mut selected)?;
+    select(host, &items, index, (backwards, element), &mut selected)?;
     Ok(Some(host.list(selected)))
 }
 
@@ -166,6 +172,11 @@ fn item(host: &mut dyn Host, receiver: Value, n: i32) -> Result<Value> {
             let at = place(n, list.items.len())?;
             Ok(list.items.get(at).copied().unwrap_or(Value::Null))
         }
+        Some(Object::SubList(_)) => {
+            let items = items_of(host, receiver)?;
+            let at = place(n, items.len())?;
+            Ok(items.get(at).copied().unwrap_or(Value::Null))
+        }
         Some(Object::Array(array)) => {
             let at = place(n, array.items.len())?;
             let item = array.items.get(at).copied();
@@ -187,7 +198,7 @@ fn item(host: &mut dyn Host, receiver: Value, n: i32) -> Result<Value> {
 
 fn outside_array(at: usize, size: usize) -> Box<Fault> {
     Fault::exception(
-        "java.lang.ArrayIndexOutOfBoundsException",
+        OUTSIDE_ARRAY,
         format!("Index {at} out of bounds for length {size}"),
     )
 }
@@ -213,7 +224,7 @@ fn select(
     host: &mut dyn Host,
     items: &[Value],
     indexes: Value,
-    backwards: bool,
+    (backwards, element): (bool, Option<Class>),
     out: &mut Vec<Value>,
 ) -> Result<()> {
     host.check_stack()?;
@@ -221,10 +232,17 @@ fn select(
         if let Some(range) = as_range(host, index) {
             out.extend(part(host, items, &range, backwards)?);
         } else if index.is(host.heap(), Class::Collection) {
-            select(host, items, index, backwards, out)?;
+            select(host, items, index, (backwards, element), out)?;
         } else if let Some(n) = to_int(host.heap(), index) {
             let at = place(n, items.len())?;
-            out.push(items.get(at).copied().unwrap_or(Value::Null));
+            out.push(match (items.get(at), element) {
+                (Some(item), _) => *item,
+                (None, None) => Value::Null,
+                (None, Some(element)) if element.is_primitive() => {
+                    return Err(Fault::bare(OUTSIDE_ARRAY));
+                }
+                (None, Some(_)) => return Err(outside_array(at, items.len())),
+            });
         } else {
             return host.unsupported("other values than numbers as an index");
         }
@@ -292,6 +310,12 @@ pub(crate) fn put(
     index: Value,
     value: Value,
 ) -> Result<bool> {
+    if let (Value::Integer(n @ 0..), Some(list)) = (index, host.heap_mut().list_mut(receiver))
+        && let Some(item) = list.items.get_mut(n as usize)
+    {
+        *item = value;
+        return Ok(true);
+    }
     let heap = host.heap();
     if let Some(Object::Array(array)) = heap.object(receiver) {
         let Value::Integer(n) = index else {
@@ -303,8 +327,18 @@ pub(crate) fn put(
             return Err(outside_array(at, size));
         }
         let value = match class {
-            Class::StringArray => cast(host, value, Class::String)?,
-            _ => value,
+            Class::ObjectArray => value,
+            _ => {
+                let element = class.element().unwrap_or(Class::Object);
+                let is_number = value.is(host.heap(), Class::Number);
+                if element.is_primitive() && !is_number {
+                    return host.unsupported("this value as an item of an array of numbers");
+                }
+                if element.is_number() && !is_number && value != Value::Null {
+                    return host.unsupported("this value as an item of an array of numbers");
+                }
+                cast(host, value, element)?
+            }
         };
         if let Some(Object::Array(array)) = host.heap_mut().object_mut(receiver) {
             array.items[at] = value;
@@ -319,6 +353,7 @@ pub(crate) fn put(
         return Ok(false);
     }
     crate::list::check_mutable(host, receiver)?;
+    crate::list::check_current(host, receiver)?;
     let size = heap_len(host, receiver);
     if is_number {
         let n = to_int(host.heap(), index).unwrap_or(0);
@@ -326,16 +361,13 @@ pub(crate) fn put(
         if at > size + 10_000_000 {
             return host.unsupported("lists this long");
         }
-        let Some(list) = host.heap_mut().list_mut(receiver) else {
-            return Ok(false);
-        };
         if at < size {
-            list.items[at] = value;
+            let items = host.heap_mut().items_mut(receiver).unwrap_or_default();
+            items[at] = value;
         } else {
-            list.items.resize(at, Value::Null);
-            list.items.push(value);
-            list.changes = list.changes.wrapping_add(1);
-            host.heap_mut().grew((at + 1 - size) * size_of::<Value>());
+            let mut added = vec![Value::Null; at - size];
+            added.push(value);
+            host.heap_mut().splice(receiver, size..size, added);
         }
         return Ok(true);
     }
@@ -353,17 +385,11 @@ pub(crate) fn put(
         if length > size + 10_000_000 {
             return host.unsupported("lists this long");
         }
-        if let Some(list) = host.heap_mut().list_mut(receiver) {
-            list.items.resize(length, Value::Null);
-            list.changes = list.changes.wrapping_add(1);
-        }
+        let added = vec![Value::Null; length - size];
+        host.heap_mut().splice(receiver, size..size, added);
         let (from, to) = check_part(from, to, length)?;
         let values = values.unwrap_or_else(|| vec![value]);
-        let added = values.len() * size_of::<Value>();
-        if let Some(list) = host.heap_mut().list_mut(receiver) {
-            list.items.splice(from..to, values);
-        }
-        host.heap_mut().grew(added);
+        host.heap_mut().splice(receiver, from..to, values);
         return Ok(true);
     }
     put_many(host, receiver, index, value, values)?;

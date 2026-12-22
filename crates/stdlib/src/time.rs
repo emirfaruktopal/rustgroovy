@@ -1,10 +1,8 @@
 //! The classes of `java.time`, without those that need the clock or a time
 //! zone.
 
-use std::sync::LazyLock;
-
 use rustgroovy_runtime::{
-    Array, Class, ClassKind, DAYS, Date, Definition, Fault, Host, MONTHS, Object, Result, SECOND,
+    Array, Class, DAYS, Date, Fault, Host, LOCALES, MONTHS, Object, ROUNDING_MODES, Result, SECOND,
     Text, Time, UNITS, Value, missing_method, to_text,
 };
 
@@ -690,9 +688,10 @@ pub(crate) fn call(
             months,
             days,
         } => call_period([*years, *months, *days], name, &given)?,
-        Time::DayOfWeek(place) | Time::Month(place) | Time::Unit(place) => {
+        Time::DayOfWeek(place) | Time::Month(place) | Time::Unit(place) | Time::Rounding(place) => {
             call_constant(&time, *place, name, &given)?
         }
+        Time::Locale(_) => None,
         Time::Formatter(pattern) => match (name, &given[..]) {
             ("format", [Arg::Time(value)]) if parts(value) != (None, None) => {
                 Some(Found::Text(time_format::format(value, pattern)?))
@@ -1153,6 +1152,8 @@ fn constants(class: Class) -> Vec<(&'static str, Time)> {
         Class::DayOfWeek => numbered(&DAYS, Time::DayOfWeek),
         Class::Month => numbered(&MONTHS, Time::Month),
         Class::ChronoUnit => numbered(&UNITS.map(|(name, _)| name), Time::Unit),
+        Class::RoundingMode => numbered(&ROUNDING_MODES, Time::Rounding),
+        Class::Locale => numbered(&LOCALES.map(|(name, _)| name), Time::Locale),
         _ => Vec::new(),
     }
 }
@@ -1187,6 +1188,9 @@ fn call_constant(value: &Time, place: u8, name: &str, args: &[Arg]) -> Result<Op
             _ => return Ok(None),
         }));
     }
+    if let Time::Rounding(_) = value {
+        return Ok(None);
+    }
     let count = args.first().and_then(Arg::long);
     Ok(Some(match (value, name, args) {
         (_, "getValue", []) => Found::Int(i32::from(place) + 1),
@@ -1202,29 +1206,6 @@ fn call_constant(value: &Time, place: u8, name: &str, args: &[Arg]) -> Result<Op
         (Time::Month(_), "firstMonthOfQuarter", []) => Found::Time(Time::Month(place / 3 * 3)),
         _ => return Ok(None),
     }))
-}
-
-/// The class of `values()` of an enum.
-fn array_class(class: Class) -> Class {
-    static ARRAYS: LazyLock<[Class; 3]> = LazyLock::new(|| {
-        [Class::DayOfWeek, Class::Month, Class::ChronoUnit].map(|class| {
-            let definition = Definition {
-                name: format!("[L{};", class.name()),
-                simple_name: format!("{}[]", class.simple_name()),
-                kind: ClassKind::Class,
-                superclass: Some(Class::ObjectArray),
-                interfaces: Vec::new(),
-                index: None,
-                members: Vec::new(),
-            };
-            definition.define()
-        })
-    });
-    ARRAYS[match class {
-        Class::DayOfWeek => 0,
-        Class::Month => 1,
-        _ => 2,
-    }]
 }
 
 /// `Class.NAME`
@@ -1271,7 +1252,7 @@ pub(crate) fn call_static(
             host.keep(item);
             items.push(item);
         }
-        let class = array_class(class);
+        let class = class.array_of().unwrap_or(Class::ObjectArray);
         let array = Object::Array(Array { class, items });
         return Ok(Some(host.heap_mut().allocate(array)));
     }
@@ -1283,13 +1264,20 @@ pub(crate) fn call_static(
         Class::Duration => new_duration(name, &args)?,
         Class::Period => new_period(name, &args)?,
         Class::DateTimeFormatter => match (name, &args[..]) {
-            ("ofPattern", [Arg::Text(_)]) => {
+            // In `ROOT`, the long names of days and months are short.
+            ("ofPattern", [Arg::Text(_), Arg::Time(Time::Locale(locale))])
+                if LOCALES[usize::from(*locale)].0 == "ROOT" =>
+            {
+                return host.unsupported("DateTimeFormatter.ofPattern() with Locale.ROOT");
+            }
+            ("ofPattern", [Arg::Text(_)] | [Arg::Text(_), Arg::Time(Time::Locale(_))]) => {
                 let pattern = args[0].formatter()?;
                 pattern.map(|pattern| Time::Formatter(pattern.into()))
             }
             _ => None,
         },
-        _ => new_constant(class, name, &args)?,
+        _ if class.is_enum() => new_constant(class, name, &args)?,
+        _ => None,
     };
     Ok(time.map(|time| Found::Time(time).into_value(host)))
 }
@@ -1424,7 +1412,7 @@ fn new_constant(class: Class, name: &str, args: &[Arg]) -> Result<Option<Time>> 
                 }
             }
         }
-        ("of", [Arg::Int(number)]) if class != Class::ChronoUnit => {
+        ("of", [Arg::Int(number)]) if matches!(class, Class::DayOfWeek | Class::Month) => {
             let place = usize::try_from(*number - 1).ok();
             if let Some(place) = place.filter(|place| *place < constants.len()) {
                 return Ok(Some(constants.swap_remove(place).1));

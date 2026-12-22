@@ -71,5 +71,7 @@ interface java.util.function.Predicate - test(java.lang.Object)
 interface java.util.function.Supplier - get()
 interface java.util.function.UnaryOperator java.util.function.Function apply(java.lang.Object)
 interface java.util.function.BinaryOperator java.util.function.BiFunction apply(java.lang.Object,java.lang.Object)
+interface java.util.function.BiConsumer - accept(java.lang.Object,java.lang.Object)
+interface java.util.function.BiPredicate - test(java.lang.Object,java.lang.Object)
 abstract java.lang.Enum java.io.Serializable
 interface groovy.lang.GroovyObject - getMetaClass() setMetaClass(groovy.lang.MetaClass)

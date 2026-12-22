@@ -56,10 +56,11 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/` — the crates above; integration tests in `crates/*/tests`.
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 126 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 149 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
-  `isolation`, `objects`, `regex`. `pending.txt` lists cases allowed to be
-  unsupported (currently none).
+  `isolation`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
+  written for this project). `pending.txt` lists cases allowed to be unsupported
+  (currently none).
 - `docs/` — architecture, compatibility, roadmap, design decisions
   (`docs/adr/0001`–`0006`), and the first approved plan in Turkish
   (`docs/tr/plan.md`, not updated).
@@ -93,8 +94,9 @@ pushes happen only on their explicit request, and commits carry no
 
 ## Status
 
-Current stage: **phase 5, step 5 of 6 done**. Steps 1–5 are pushed
-(`4875d2d`).
+Current stage: **phase 5 done, phase 6 not started**. Steps 1–5 of phase 5 are
+pushed (`4875d2d`, CI fix `7566a8c`); step 6 is committed locally, not
+pushed.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -103,7 +105,7 @@ Current stage: **phase 5, step 5 of 6 done**. Steps 1–5 are pushed
 | 2 | Lists, maps, ranges, closures, lazy GStrings, regex, GDK methods, REPL | Done |
 | 3 | Classes, inheritance, dispatch, properties, enums, exceptions, power assertions | Done |
 | 4 | Object hooks, `metaClass`, categories, traits, `@Canonical`, `@Immutable`, sample DSLs | Done |
-| 5 | JSON, files, dates, formatting | In progress |
+| 5 | JSON, files, dates, formatting | Done |
 | 6 | Profiling; bytecode VM only if 1.5× faster | Not started |
 | 7 | Optional JVM bridge | Not started |
 
@@ -115,45 +117,47 @@ Phase 5 steps, as approved by the maintainer on 2026-12-19:
 4. JSON: `JsonSlurper`, `JsonOutput`, `JsonBuilder`, with a hand-written
    parser — done (`240d923`)
 5. `java.time` without time-zone-dependent APIs — done (`4875d2d`)
-6. Real scripts as conformance cases; README and roadmap update — planned
+6. Real scripts as conformance cases; README and roadmap update — done, not
+   pushed; all ten scripts pass
 
-Last verified on 2026-12-22: fmt and clippy clean; `cargo test --workspace` 111
-passed, 0 failed; `cargo conformance check` (also with `--always-collect`) 126
-passed, 0 unsupported, 0 mismatched; `cargo conformance verify` 126 verified,
-0 stale.
+Last verified on 2026-12-22 on Linux: fmt and clippy clean; `cargo test
+--workspace` 112 passed, 0 failed; `cargo conformance check` (also with
+`--always-collect`) 149 passed, 0 unsupported, 0 mismatched; `cargo conformance
+verify` 149 verified, 0 stale.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
-`errors/file_not_found` got the wording of Windows for a missing file. The fix was
-tested on Linux before it was pushed, and `conformance check --always-collect`
-did not run on Windows in that time, so look at the CI run of the fix. The macOS jobs of `36ac39f` and
-`240d923` never started because GitHub had no runner.
+`errors/file_not_found` got the wording of Windows for a missing file. The CI
+run of the fix (`7566a8c`) passed on Linux and Windows, there also with
+`--always-collect`. macOS jobs have been cancelled since `36ac39f` because
+GitHub had no runner, so those runs count as failed.
 
 ## Known limitations and issues
 
-Verified on 2026-12-21, and the entries about `java.time`, setters and
-`getProperty` on 2026-12-22:
+Verified on 2026-12-22:
 
-- **Refused as unsupported:** assertions with a message (`assert x : 'msg'`),
-  methods with a variable number of arguments, static imports, most Java
-  classes (for example `Date`), `inspect()` on lists, annotations other than
-  `@Override`, `@Canonical` and `@Immutable`, and the parts of `groovy.json`
-  and `java.time` listed in `docs/compatibility.md` (for example
-  `JsonGenerator`, script objects in `toJson`, `LocalDate.now()`, time zones,
-  `Year`, `ChronoField`, rare pattern letters).
-- **Wrong error:** assigning a closure to a Java interface
-  (`Runnable r = { ... }`) throws `GroovyCastException`; Apache Groovy accepts
-  it. Not yet fixed.
+- **Refused as unsupported:** array types (`String[] a`, `as int[]`), static
+  imports, `?=`, most Java classes (for example `Date`),
+  `setProperty()` on objects of script classes, `inspect()` on lists,
+  annotations other than `@Override`, `@Canonical`, `@Immutable` and the ignored
+  `@DelegatesTo`, `type`/`method`/`arguments` of a missing member's exception,
+  and what `docs/compatibility.md` lists (for example `JsonGenerator`, script
+  objects in `toJson`, `LocalDate.now()`, time zones, `Year`, `ChronoField`).
 - **Accepted here, refused by Groovy:** `value.getProperty('name')` on objects of
   Java classes (`5.getProperty('class')`); Apache Groovy throws
   `MissingMethodException`. Not yet fixed.
-- **Wrong error:** extra getters of some library exceptions, such as `type` of a
-  `MissingMethodException`, are reported as missing instead of unsupported.
+- **Wrong error:** a property that starts with a capital letter by mistake
+  (`file.Directory`) throws `MissingPropertyException`; Apache Groovy finds the
+  getter.
+- **Speed against `7566a8c`** (medians of 7 runs): recursive fib varied between
+  unchanged and 9% slower from build to build, loops and properties are
+  unchanged, and `list.add` with `list.removeLast` is about 19% slower.
+- **A closure of `subList(...).unique { }` that changes the list** is called more
+  often than in Groovy before the same `ConcurrentModificationException`.
 - **Wrong error kind:** `[x] as Set contains x` is a syntax error here;
   Apache Groovy parses it and throws `MissingPropertyException` at run time.
 - Formatting always follows `en_US`; `File` follows Unix path rules, also on
   Windows (`docs/compatibility.md` lists all known differences).
-- `docs/architecture.md` describes a call-site cache keyed by a metaclass
-  version; no such cache exists in the code.
+- `java.time` and everything after `b15fef1` has never run on macOS.
 
 ## Technical decisions
 
@@ -187,20 +191,69 @@ Apache-2.0 and a provisional name (0006). Decisions taken during development:
 - **A property with exactly one setter converts the value first**, also from
   `double` to `BigDecimal` (`0.1d` becomes `0.1`, but `setX(0.1d)` keeps the
   exact value). With several setters nothing is converted, as in Groovy.
+- **Exceptions have method tables of their own** in `methods.txt` where Groovy
+  finds more on them than on `Throwable`, so their other getters are refused
+  as unsupported instead of reported as missing. A `MissingPropertyException`
+  thrown by the interpreter keeps the name as a third field.
+- **`RoundingMode` and `Locale` constants are `Object::Time` values**, like the
+  enums of `java.time`. Only the three locales that format like `en_US` exist.
+- **The right side of `a().x = b()` is evaluated before `a()`**, as in Groovy.
+- **A sub list is a view** (`Object::SubList`): it keeps its `ArrayList` and the
+  number of changes it knows about, and every use after another change throws
+  `ConcurrentModificationException`. All changes of lists go through
+  `Heap::items_mut` and `Heap::splice`, which work for both.
+- **`BitSet` grows in the steps of Java**, because `size()` and `~` show its
+  capacity. `and`, `or` and `xor` are Groovy's, which leave the receiver alone.
+- `clippy.toml` ignores interior mutability of `Definition`, because classes are
+  keys of maps and compare by identity.
 - Release builds have no LTO, so unrelated changes can move timings by about
   7% through code layout; benchmarks are compared on the same machine.
 
 ## Next steps
 
 - Check CI after every push.
-- Phase 5 step 6 above, after the maintainer's approval.
-- Open issues listed under known limitations, such as closures assigned to
-  Java interfaces.
+- Push step 6 when the maintainer asks for it.
+- Phase 6 (profiling) starts only after the maintainer approves a plan.
+- Rerun the macOS job when GitHub has runners.
+- Open issues listed under known limitations.
 
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-22** — `subList` and `BitSet`, which finishes phase 5. The maintainer had left them out of step 6 and then approved them,
+  because two of the ten scripts needed them; all ten equal Groovy now and
+  `pending.txt` is empty. New `crates/runtime/src/bits.rs` and
+  `crates/stdlib/src/bits.rs`, `Object::SubList`, two sections in `methods.txt`,
+  and the cases `collections/sub_list` and `collections/bit_set`. Also fixed:
+  methods such as `map.keySet().getFirst()` were reported as missing instead of
+  unsupported; `list.iterator().class` gave the interface; and
+  `list.removeIf { list.clear() }` crashed the interpreter. Compared with
+  Groovy 6.0.1: 581 probes of `subList` (534 equal, 42 unsupported, 5 differ:
+  four times the order of equal suggestions or an internal error of Groovy, once
+  the known issue about `unique`) and 338 of `BitSet`, 120 of them random
+  programs (313 equal, 25 unsupported).
+- **2026-12-22** — Phase 5 step 6, realistic scripts. Ten
+  scripts in `tests/conformance/scripts`; eight equal Groovy, two are pending.
+  Added what they and the approved plan needed: `assert` with a message,
+  variable arguments, closures as Java interfaces, computed member names
+  (`obj."$name"`), `List` and `Map` properties in `@Immutable` classes,
+  `RoundingMode` with `setScale` and `divide`, `new BigDecimal(text)`, three
+  locales, `System.getProperty` and `lineSeparator`, constructors of the common
+  collections, more `File` methods, `is…` getters as properties, and `property`
+  of a `MissingPropertyException`. Older bugs found on the way and fixed:
+  `[1] + array`, `contains`, `clone`, `indices` and indexes out of range of
+  arrays; `g(['x', 'y'])` calling `g(String, String)` and static calls wrongly
+  unpacking lists; the evaluation order of property assignment; and class names
+  in "Could not find matching constructor". Eleven other new cases
+  (`errors/assert_message`, `errors/missing_property_name`, `core/varargs`,
+  `core/arrays`, `core/directories`, `core/computed_names`, `core/rounding`,
+  `core/system_and_locale`, `objects/closure_interfaces`,
+  `objects/immutable_collections`, `collections/creation`) and one new unit
+  test. README, roadmap and compatibility updated; the call-site cache that
+  never existed was removed from `docs/architecture.md`. Timings against
+  `7566a8c`: fib 0.755 → 0.826 s, loop 1.492 → 1.475 s, properties
+  1.294 → 1.306 s.
 - **2026-12-22** — A missing file gives `(No such file or directory)` on every
   system, as `File` follows the rules of Linux on Windows too. This was the
   cause of the failing Windows CI since `b15fef1`. One new unit test; changed

@@ -38,7 +38,7 @@ impl Interpreter<'_> {
             self.initialize(index)?;
             categories.push(index);
         }
-        if closure.as_closure(&self.state.heap).is_none() {
+        if !closure.is(&self.state.heap, Class::Closure) {
             return self.refuse("use() without a closure as its last argument");
         }
         let depth = self.categories.len();

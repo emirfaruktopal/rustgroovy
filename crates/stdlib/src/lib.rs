@@ -3,6 +3,7 @@
 //! Only calls that do exactly the same as in Groovy are handled here. Any other
 //! call ends in [`missing_method`], which knows whether Groovy has the method.
 
+mod bits;
 mod callback;
 mod class;
 mod closure;
@@ -28,10 +29,104 @@ pub use pattern::{matches, new_matcher, new_pattern};
 pub use printf::sprintf;
 
 use rustgroovy_runtime::{
-    Class, Fault, GString, Heap, Host, Object, Operator, Result, Value, binary, capitalized, cast,
-    compare, convert_as, equal, has_method, has_property, is_case, is_true, java_equals, java_hash,
-    map_put, missing_method, missing_property, step, to_java_text, to_text,
+    BigDecimal, Buffer, Class, Fault, GString, Heap, Host, List, Object, Operator, Result, Table,
+    TextBuilder, Value, binary, capitalized, cast, compare, convert_as, equal, has_method,
+    has_property, identity, is_case, is_true, items_of, java_equals, java_hash, map_put,
+    missing_method, missing_property, new_set, step, takes_interface, to_java_text, to_text,
 };
+
+/// The copy of a list or map that an object of an `@Immutable` class keeps.
+pub fn immutable_copy(host: &mut dyn Host, value: Value) -> Result<Value> {
+    if value.is(host.heap(), Class::List) {
+        let items = items_of(host, value)?;
+        return Ok(host.heap_mut().allocate(Object::List(List {
+            class: Class::UnmodifiableList,
+            items,
+            changes: 0,
+        })));
+    }
+    match value.class(host.heap()) {
+        None => Ok(Value::Null),
+        Some(Class::LinkedHashMap | Class::UnmodifiableMap) => {
+            let table = host.table(value).clone();
+            Ok(host.heap_mut().map(Class::UnmodifiableMap, table))
+        }
+        Some(class) => {
+            let feature = format!("{} as a property of an @Immutable class", class.name());
+            Err(Fault::unsupported(feature))
+        }
+    }
+}
+
+/// Creates a collection, a map, a `BitSet`, a `BigDecimal` or a `StringBuilder`, or returns `None` for
+/// other classes and arguments.
+pub fn new_object(host: &mut dyn Host, class: Class, args: &[Value]) -> Result<Option<Value>> {
+    if let (Class::BigDecimal, [text]) = (class, args)
+        && text.is(host.heap(), Class::CharSequence)
+    {
+        let text = to_text(host, *text)?;
+        // Java has many different messages for text that is not a number.
+        let number = BigDecimal::parse(&text.to_output());
+        return Ok(number.map(|number| host.heap_mut().big_decimal(number)));
+    }
+    if class == Class::BitSet {
+        return bits::new(host, args);
+    }
+    let is = |of: Class| matches!(args, [arg] if arg.is(host.heap(), of));
+    let (is_collection, is_map) = (is(Class::Collection), is(Class::Map));
+    let capacity = match args {
+        [] => None,
+        [Value::Integer(size)] if *size >= 0 => Some(*size as usize),
+        [_] if is_collection || is_map => None,
+        [text] if text.is(host.heap(), Class::CharSequence) => None,
+        _ => return Ok(None),
+    };
+    let is_new = capacity.is_some() || args.is_empty();
+    Ok(Some(match class {
+        Class::StringBuilder | Class::StringBuffer
+            if is_new || args[0].is(host.heap(), Class::CharSequence) =>
+        {
+            let mut text = TextBuilder::new();
+            if !is_new {
+                text.push_text(&to_text(host, args[0])?);
+            }
+            host.heap_mut()
+                .allocate(Object::Buffer(Buffer { class, text }))
+        }
+        Class::ArrayList | Class::LinkedHashSet | Class::HashSet if is_new || is_collection => {
+            let items = match args {
+                [items] if is_collection => items_of(host, *items)?,
+                _ => Vec::new(),
+            };
+            match (class, capacity) {
+                (Class::ArrayList, _) => host.list(items),
+                (Class::HashSet, Some(size)) => host
+                    .heap_mut()
+                    .set(class, Table::with_java_capacity(size.max(1))),
+                _ => new_set(host, class, &items)?,
+            }
+        }
+        Class::TreeMap if args.is_empty() => host.heap_mut().map(class, Table::sorted()),
+        Class::TreeMap if is_map => map::sorted_map(host, args[0])?,
+        Class::LinkedHashMap | Class::HashMap if is_new || is_map => {
+            let table = match (class, capacity) {
+                (Class::HashMap, Some(size)) => Table::with_java_capacity(size.max(1)),
+                (Class::HashMap, None) if is_map => {
+                    let size = host.table(args[0]).len();
+                    Table::with_java_capacity(size * 4 / 3 + 1)
+                }
+                _ => Table::default(),
+            };
+            let map = host.heap_mut().map(class, table);
+            host.keep(map);
+            if is_map {
+                map::put_all(host, map, args[0])?;
+            }
+            map
+        }
+        _ => return Ok(None),
+    }))
+}
 
 /// Calls a method on a value. The caller keeps the receiver and the arguments.
 pub fn call_method(
@@ -61,7 +156,47 @@ fn has_own_version(name: &str) -> bool {
         || name.starts_with("get")
 }
 
+/// Refuses to take an object that was made from a closure for the closure.
+fn check_proxies(host: &dyn Host, receiver: Value, name: &str, args: &[Value]) -> Result<()> {
+    let as_value = matches!(
+        name,
+        "add"
+            | "leftShift"
+            | "put"
+            | "putAt"
+            | "putIfAbsent"
+            | "get"
+            | "getAt"
+            | "getOrDefault"
+            | "contains"
+            | "containsKey"
+            | "containsValue"
+            | "indexOf"
+            | "lastIndexOf"
+            | "remove"
+            | "equals"
+            | "is"
+            | "plus"
+            | "minus"
+            | "push"
+            | "print"
+            | "println"
+    );
+    for (index, arg) in args.iter().enumerate() {
+        if arg.as_proxy(host.heap()).is_some()
+            && !as_value
+            && !takes_interface(host.heap(), receiver, name, args, index)
+        {
+            return Err(Fault::unsupported(format!(
+                "passing an object made from a closure to {name}()"
+            )));
+        }
+    }
+    Ok(())
+}
+
 fn dispatch(host: &mut dyn Host, receiver: Value, name: &str, args: &[Value]) -> Result<Value> {
+    check_proxies(host, receiver, name, args)?;
     let result = match receiver {
         Value::Null | Value::Boolean(_) | Value::Script => None,
         Value::Class(class) => return class::call_static(host, class, name, args),
@@ -92,6 +227,7 @@ fn dispatch(host: &mut dyn Host, receiver: Value, name: &str, args: &[Value]) ->
             Some(Object::Entry(_)) => map::call_entry(host, receiver, name, args)?,
             Some(Object::Pattern(_)) => pattern::call_pattern(host, receiver, name, args)?,
             Some(Object::Matcher(_)) => pattern::call_matcher(host, receiver, name, args)?,
+            Some(Object::BitSet(_)) => bits::call(host, receiver, name, args)?,
             Some(Object::File(_)) => file::call(host, receiver, name, args)?,
             Some(Object::Writer(_)) => file::call_writer(host, receiver, name, args)?,
             Some(Object::Json(_)) => json::call(host, receiver, name, args)?,
@@ -113,7 +249,10 @@ fn dispatch(host: &mut dyn Host, receiver: Value, name: &str, args: &[Value]) ->
     {
         return binary(host, op, receiver, *arg);
     }
-    let is_list = matches!(host.object(receiver), Some(Object::List(_)));
+    let is_list = matches!(
+        host.object(receiver),
+        Some(Object::List(_) | Object::SubList(_))
+    );
     if receiver != Value::Null
         && (is_list || has_method(host.heap(), receiver, name, args))
         && let Some(value) = iterate::call(host, receiver, name, args)?
@@ -168,6 +307,10 @@ fn call_on_any(host: &mut dyn Host, receiver: Value, name: &str, args: &[Value])
         // What it returns depends on whether it has built its map yet.
         ("clone", []) if receiver.class(host.heap()) == Some(Class::LazyMap) => {
             return host.unsupported("the method LazyMap.clone()");
+        }
+        ("clone", []) if let Some(Object::Array(array)) = host.object(receiver) => {
+            let copy = Object::Array(array.clone());
+            return Ok(host.heap_mut().allocate(copy));
         }
         ("clone", [])
             if receiver != Value::Null && !has_method(host.heap(), receiver, name, args) =>
@@ -263,6 +406,9 @@ fn call_on_any(host: &mut dyn Host, receiver: Value, name: &str, args: &[Value])
         }
         ("asBoolean", []) => Value::Boolean(is_true(host, receiver)?),
         ("getClass", []) if receiver != Value::Null => return class_of(host, receiver),
+        ("hashCode", []) if matches!(host.object(receiver), Some(Object::Array(_))) => {
+            Value::Integer(identity(receiver))
+        }
         ("hashCode", []) => Value::Integer(java_hash(host, receiver)?),
         ("compareTo", [other])
             if class.is_some_and(|class| class.extends(Class::Comparable))
@@ -294,6 +440,9 @@ fn class_of(host: &dyn Host, value: Value) -> Result<Value> {
     match value.class(host.heap()) {
         Some(Class::Closure | Class::Script) => {
             host.unsupported("the class of a script or a closure")
+        }
+        Some(_) if matches!(host.object(value), Some(Object::Iterator(_))) => {
+            host.unsupported("the class of an iterator")
         }
         Some(class) => Ok(Value::Class(class)),
         None => host.unsupported("the class of null"),
@@ -412,7 +561,8 @@ fn read_property(host: &mut dyn Host, receiver: Value, name: &str) -> Result<Val
             "empty",
         ) => Some("isEmpty"),
         (Class::String | Class::GStringImpl, "blank") => Some("isBlank"),
-        (Class::StringArray | Class::ObjectArray, "length") => Some("size"),
+        (_, "length") if class.element().is_some() => Some("size"),
+        (_, "indices") if class.element().is_some() => Some("getIndices"),
         _ if class.extends(Class::Collection) && has_property(class, name) => match name {
             "empty" => Some("isEmpty"),
             "first" => Some("getFirst"),
@@ -425,13 +575,17 @@ fn read_property(host: &mut dyn Host, receiver: Value, name: &str) -> Result<Val
     if let Some(method) = method {
         return dispatch(host, receiver, method, &[]);
     }
+    if class.is_primitive_array() && !has_property(class, name) {
+        return Err(missing_property(class, name));
+    }
     let is_array = class.extends(Class::ObjectArray);
     if is_array || (class.extends(Class::Iterable) && !has_property(class, name)) {
         return map::property_of_items(host, receiver, name);
     }
-    if let Some(Object::Time(_)) = host.object(receiver)
-        && has_property(class, name)
-    {
+    let has_getters = receiver.as_instance(host.heap()).is_some()
+        || matches!(class, Class::BitSet | Class::File | Class::JsonBuilder)
+        || matches!(host.object(receiver), Some(Object::Time(_)));
+    if has_property(class, name) && has_getters {
         let name = capitalized(name);
         let getter = format!("get{name}");
         let getter = match has_method(host.heap(), receiver, &getter, &[]) {
@@ -440,15 +594,7 @@ fn read_property(host: &mut dyn Host, receiver: Value, name: &str) -> Result<Val
         };
         return dispatch(host, receiver, &getter, &[]);
     }
-    let has_getters = receiver.as_instance(host.heap()).is_some()
-        || matches!(class, Class::File | Class::JsonBuilder);
-    if has_property(class, name) && has_getters {
-        let getter = format!("get{}", capitalized(name));
-        return dispatch(host, receiver, &getter, &[]);
-    }
-    let is_known =
-        class.name() == time_format::PARSE_ERROR && matches!(name, "errorIndex" | "parsedString");
-    if has_property(class, name) || is_known {
+    if has_property(class, name) {
         let class = class.simple_name();
         return Err(Fault::unsupported(format!("the property {class}.{name}")));
     }
@@ -474,8 +620,7 @@ pub fn set_property(host: &mut dyn Host, receiver: Value, name: &str, value: Val
         return Ok(());
     }
     if class == Class::MapEntry && name == "value" {
-        map::set_entry_value(host, receiver, value);
-        return Ok(());
+        return map::set_entry_value(host, receiver, value);
     }
     if class == Class::File && name == "text" {
         return dispatch(host, receiver, "setText", &[value]).map(|_| ());

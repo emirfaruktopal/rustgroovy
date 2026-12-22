@@ -43,18 +43,17 @@ The reasons are in the [design decisions](adr).
 
 ## Method dispatch
 
-Today `sema` finds the methods of the script by name, and `runtime` chooses
+`sema` finds the methods of the script by name, and `runtime` chooses
 between overloads with the same distances as Apache Groovy. Library methods are
 found by class and name in `stdlib`. `crates/runtime/data/methods.txt` lists all
 methods that the classes have in Apache Groovy, so that a method that is missing
 there throws `MissingMethodException`, and one that is only missing here is
-reported as unsupported. Metaclasses come with classes:
+reported as unsupported.
 
-Groovy selects overloads by the runtime types of the arguments and lets
-programs change classes while running. Each class has a metaclass. A call site
-caches the method it found together with the receiver's class and a global
-metaclass version; any metaclass change advances the version, and the next
-call looks the method up again.
+Overloads are selected by the runtime types of the arguments. What a script adds
+through `metaClass` or a category is kept next to the classes, in `interp`, and
+looked up at each call. Call sites cache nothing; that is left for phase 6, if
+measurements justify it.
 
 ## Closures
 

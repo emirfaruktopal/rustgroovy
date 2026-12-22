@@ -75,12 +75,29 @@ impl Resolver<'_> {
                     safe: *safe,
                 }
             }
-            E::CallValue { callee, args } => ExprKind::CallMethod {
-                object: self.boxed(callee)?,
-                name: "call".into(),
-                args: check_arguments(self.expressions(args)?)?,
-                access: Access::Plain,
-            },
+            E::Computed {
+                target,
+                name,
+                args,
+                access,
+            } => {
+                let object = target.as_deref().map(|target| self.computed_object(target));
+                let object = object.transpose()?;
+                let name = self.expression(name)?;
+                let args = args.as_deref().map(|args| self.expressions(args));
+                let args = args.transpose()?.map(check_arguments).transpose()?;
+                ExprKind::Computed(Box::new(hir::Computed {
+                    object,
+                    name,
+                    args,
+                    access: *access,
+                }))
+            }
+            E::CallValue { callee, args } => {
+                let callee = self.boxed(callee)?;
+                let args = check_arguments(self.expressions(args)?)?;
+                self.call_object(callee, args, Access::Plain, span)?
+            }
             E::MethodPointer(object, name) => {
                 ExprKind::MethodPointer(self.boxed(object)?, name.clone())
             }
@@ -99,6 +116,7 @@ impl Resolver<'_> {
             }
             E::Spread(value) => ExprKind::Spread(self.boxed(value)?),
             E::Closure(closure) => ExprKind::Closure(self.closure(closure)?),
+            E::ImmutableCopy(value) => ExprKind::ImmutableCopy(self.boxed(value)?),
             E::This => ExprKind::This,
             E::Super => return Err(Diagnostic::unsupported("`super` without a member", span)),
             E::OuterThis(ty) => self.outer_this(ty)?,
@@ -374,7 +392,7 @@ impl Resolver<'_> {
     }
 
     /// The class that a name such as `java.lang.Integer` stands for.
-    fn qualified_class(&self, expr: &ast::Expr) -> Option<Class> {
+    pub(crate) fn qualified_class(&self, expr: &ast::Expr) -> Option<Class> {
         fn path(expr: &ast::Expr) -> Option<String> {
             match &expr.kind {
                 ast::ExprKind::Name(name) => Some(name.clone()),
@@ -413,10 +431,20 @@ impl Resolver<'_> {
             self.check_trait_static(target, span)?;
             // The target comes first, so that closures get their numbers in
             // the order of the source.
+            let object = self.boxed(target)?;
+            let args = check_arguments(self.expressions(args)?)?;
+            // Groovy does not look at the types of properties.
+            let is_property = matches!(
+                target.kind,
+                ast::ExprKind::Property { .. } | ast::ExprKind::Attribute { .. }
+            );
+            if name == "call" && access != Access::Spread && !is_property {
+                return self.call_object(object, args, access, span);
+            }
             return Ok(ExprKind::CallMethod {
-                object: self.boxed(target)?,
+                object,
                 name: name.to_owned(),
-                args: check_arguments(self.expressions(args)?)?,
+                args,
                 access,
             });
         }
@@ -424,14 +452,9 @@ impl Resolver<'_> {
         if let Some(local) = self.scope.find(name) {
             // `name(args)` calls the value of a local variable.
             let kind = ExprKind::Read(local.variable);
-            return Ok(ExprKind::CallMethod {
-                object: Box::new(Expr { kind, span }),
-                name: "call".into(),
-                args,
-                access: Access::Plain,
-            });
+            return self.call_object(Box::new(Expr { kind, span }), args, Access::Plain, span);
         }
-        if matches!(self.current, Parent::Closure(_)) && CLOSURE_METHODS.contains(&name) {
+        if matches!(self.current, Parent::Closure(_)) && is_closure_method(name) {
             let kind = ExprKind::ThisClosure;
             return Ok(ExprKind::CallMethod {
                 object: Box::new(Expr { kind, span }),
@@ -457,6 +480,38 @@ impl Resolver<'_> {
             functions,
             args,
         })
+    }
+
+    /// `object.call(args)`
+    fn call_object(
+        &self,
+        object: Box<Expr>,
+        args: Vec<Expr>,
+        access: Access,
+        span: Span,
+    ) -> Result<ExprKind> {
+        let Some((name, params)) = self.functional_call(&object) else {
+            return Ok(ExprKind::CallMethod {
+                object,
+                name: "call".into(),
+                args,
+                access,
+            });
+        };
+        let is_spread = |arg: &Expr| matches!(arg.kind, ExprKind::Spread(_));
+        if args.len() != params.len() || args.iter().any(is_spread) {
+            // The code that Groovy generates for this is not valid.
+            return Err(Diagnostic::unsupported(
+                "calling an object of an interface with other arguments than its method has",
+                span,
+            ));
+        }
+        Ok(ExprKind::CallFunctional(Box::new(hir::FunctionalCall {
+            object: *object,
+            name,
+            params,
+            args,
+        })))
     }
 
     fn binary(&mut self, op: BinaryOp, left: &ast::Expr, right: &ast::Expr) -> Result<ExprKind> {
@@ -509,6 +564,20 @@ impl Resolver<'_> {
             return Ok(match target {
                 Target::Place(place) => ExprKind::UpdatePlace(Box::new(place), op, value),
                 Target::Variable(variable) => ExprKind::Update(variable, op, value),
+            });
+        }
+        if let E::Computed {
+            target: Some(object),
+            name,
+            args: None,
+            access: access @ (Access::Plain | Access::Safe),
+        } = &target.kind
+        {
+            return Ok(ExprKind::SetComputed {
+                object: Box::new(self.computed_object(object)?),
+                name: self.boxed(name)?,
+                value: self.boxed(value)?,
+                safe: *access == Access::Safe,
             });
         }
         if let Some(field) = self.this_field(target) {
@@ -607,6 +676,15 @@ impl Resolver<'_> {
         })
     }
 
+    fn computed_object(&mut self, target: &ast::Expr) -> Result<Expr> {
+        if target.kind == ast::ExprKind::Super {
+            let feature = "computed member names after `super`";
+            return Err(Diagnostic::unsupported(feature, target.span));
+        }
+        self.check_trait_static(target, target.span)?;
+        self.expression(target)
+    }
+
     fn check_final(&self, (field, is_final): (Variable, bool), span: Span) -> Result<()> {
         if is_final
             && !(self.context.initializes
@@ -632,6 +710,15 @@ impl Resolver<'_> {
                 self.check_trait_static(object, target.span)?;
                 Some(hir::Place::Property(self.expression(object)?, name.clone()))
             }
+            E::Computed {
+                target: Some(object),
+                name,
+                args: None,
+                access: Access::Plain,
+            } => Some(hir::Place::Computed(
+                self.computed_object(object)?,
+                self.expression(name)?,
+            )),
             E::Index {
                 object,
                 index,
@@ -710,6 +797,12 @@ const CLOSURE_PROPERTIES: &[&str] = &[
 ];
 
 /// The methods of a closure that its code finds before all others.
+/// Whether closures have a method of this name, which calls without an object
+/// in them find first.
+pub fn is_closure_method(name: &str) -> bool {
+    CLOSURE_METHODS.contains(&name)
+}
+
 const CLOSURE_METHODS: &[&str] = &[
     "andThen",
     "andThenSelf",
@@ -922,7 +1015,7 @@ fn inner_class(expr: &Expr) -> Option<Class> {
 }
 
 /// The expression whose value an assertion records.
-fn unrecorded(expr: &Expr) -> &Expr {
+pub(crate) fn unrecorded(expr: &Expr) -> &Expr {
     match &expr.kind {
         ExprKind::Record(_, value) => value,
         _ => expr,

@@ -1,0 +1,7 @@
+{
+  "script_hash": "1e694e212a1c5293",
+  "stdout": "Dear Ada Lovelace,\n\nyour order 1815 contains:\n  1. NOTEBOOK x 2: 4.50\n     (wrapped as a gift)\n  2. ENGINE x 1: 12,500.00\nTotal: 12,509.00 EUR\n==============================\nDear Ada Lovelace,\n\nyour order 1815 contains:\n  1. NOTEBOOK x 2: 4.50\n     (wrapped as a gift)\nYou save 15%.\nTotal: 7.65 EUR\nno #end for '#each items as item'\n",
+  "ending": {
+    "status": "completed"
+  }
+}

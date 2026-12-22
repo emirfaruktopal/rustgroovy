@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
+use crate::fault::PROXY_CLASS;
 use crate::format::write_limited;
 use crate::{Class, Fault, Heap, Host, Result, TextBuilder, Value, class_name, items_of};
 
@@ -96,7 +97,7 @@ fn all_members(class: Class) -> Vec<&'static Members> {
         }
     }
     let mut found: Vec<_> = members(class).into_iter().collect();
-    if class.definition().is_some() && !found.is_empty() {
+    if class.definition().is_some() && class.element().is_none() && !found.is_empty() {
         add(class, &mut found);
     }
     found
@@ -255,6 +256,9 @@ fn no_signature(
     name: &str,
     args: &[Value],
 ) -> Box<Fault> {
+    if args.iter().any(|arg| arg.as_proxy(host.heap()).is_some()) {
+        return Fault::unsupported(PROXY_CLASS);
+    }
     let values = match value_list(host, args) {
         Ok(values) => values,
         Err(fault) => return fault,
@@ -280,6 +284,32 @@ pub fn has_method(heap: &Heap, receiver: Value, name: &str, args: &[Value]) -> b
     receiver
         .class(heap)
         .is_some_and(|class| members(class).is_none() || accepts_call(class, heap, name, args))
+}
+
+/// Whether Groovy has a method for a call that takes the argument at `index`
+/// for an object of an interface.
+pub fn takes_interface(
+    heap: &Heap,
+    receiver: Value,
+    name: &str,
+    args: &[Value],
+    index: usize,
+) -> bool {
+    let Some(class) = receiver.class(heap) else {
+        return false;
+    };
+    let args = classes(heap, args);
+    let members = all_members(class);
+    let mut methods = members.into_iter().flat_map(Members::all);
+    methods.any(|method| {
+        method.name == name
+            && accepts(&method.params, &args)
+            && method
+                .params
+                .get(index)
+                .and_then(|param| class_of(param))
+                .is_some_and(Class::is_interface)
+    })
 }
 
 /// The name of a property as a part of the names of its methods, such as
@@ -383,9 +413,11 @@ fn accepts(params: &[&str], args: &[Option<Class>]) -> bool {
     }
     let matches = |param: &str, arg: &Option<Class>| match class_of(param) {
         Some(param) => is_assignable(param, *arg),
-        None => match param.strip_prefix("java.time.") {
-            Some(param) => is_time_argument(param, *arg),
-            None => arg.is_none() || !is_unrelated(param),
+        None => match (param.strip_prefix("java.time."), arg) {
+            (_, None) => true,
+            (Some(param), _) => is_time_argument(param, *arg),
+            (_, Some(arg)) if param.starts_with("java.util.function.") => *arg == Class::Closure,
+            _ => !is_unrelated(param),
         },
     };
     let Some((last, fixed)) = params.split_last() else {
@@ -457,13 +489,11 @@ fn is_unrelated(param: &str) -> bool {
         "java.io.Reader",
         "java.io.Writer",
         "java.math.MathContext",
-        "java.math.RoundingMode",
         "java.net.URL",
         "java.nio.charset.Charset",
         "java.nio.file.Path",
         "java.util.Calendar",
         "java.util.Date",
-        "java.util.Locale",
         "java.util.Random",
         "java.lang.reflect.Method",
         "java.lang.StackTraceElement",
@@ -478,8 +508,8 @@ fn is_unrelated(param: &str) -> bool {
 /// `None` stands for `null`.
 pub fn is_assignable(param: Class, arg: Option<Class>) -> bool {
     use Class::{
-        BigDecimal, BigInteger, Byte, Double, Float, GString, GStringImpl, Integer, Long, Short,
-        String,
+        BigDecimal, BigInteger, Byte, Double, Float, GString, GStringImpl, Integer, Long,
+        ObjectArray, Short, String,
     };
     let Some(arg) = arg else {
         return !param.is_primitive();
@@ -494,7 +524,8 @@ pub fn is_assignable(param: Class, arg: Option<Class>) -> bool {
         Float => small || matches!(arg, Long | Float | BigInteger | BigDecimal),
         Double | BigDecimal => arg.is_number(),
         String => matches!(arg, String | GString | GStringImpl),
-        boxed => arg.extends(boxed),
+        ObjectArray if arg.is_primitive_array() => false,
+        boxed => arg.extends(boxed) || (arg == Class::Closure && boxed.functional().is_some()),
     }
 }
 
@@ -512,18 +543,23 @@ const SHORTENED: [&str; 8] = [
     "groovy.util",
 ];
 
-pub(crate) fn type_list(host: &dyn Host, args: &[Value]) -> String {
+/// The classes of arguments as Groovy's messages show them.
+pub fn type_list(host: &dyn Host, args: &[Value]) -> String {
     let mut plain = String::new();
     let mut short = String::new();
     for (index, arg) in args.iter().enumerate() {
-        // GStringImpl and arrays are shown in full.
+        // These and arrays are shown in full.
         let full = class_name(host, *arg);
         let name = match arg.class(host.heap()) {
-            Some(Class::GStringImpl | Class::ObjectArray | Class::StringArray) | None => &full,
-            // The simple name of a nested class has no outer class.
-            Some(Class::MapEntry) => "Entry",
+            Some(
+                Class::GStringImpl | Class::RoundingMode | Class::ObjectArray | Class::StringArray,
+            )
+            | None => &full,
             Some(_) => match full.rsplit_once('.') {
-                Some((package, name)) if SHORTENED.contains(&package) => name,
+                // The simple name of a nested class has no outer class.
+                Some((package, name)) if SHORTENED.contains(&package) => {
+                    name.rsplit_once('$').map_or(name, |(_, nested)| nested)
+                }
                 _ => &full,
             },
         };

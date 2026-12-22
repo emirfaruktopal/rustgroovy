@@ -360,17 +360,27 @@ impl Parser<'_> {
     /// Whether there are closure parameters after the `{` here.
     fn closure_has_params(&self) -> bool {
         let mut at = 1;
+        let mut group = None;
         loop {
             let token = self.ahead(at);
             match token.kind {
-                TokenKind::Symbol(Symbol::Arrow) => return true,
+                // In `f = (a, b) -> a + b`, the arrow belongs to a lambda.
+                TokenKind::Symbol(Symbol::Arrow) => {
+                    return group != Some(at - 1);
+                }
                 TokenKind::End | TokenKind::Symbol(Symbol::BraceClose | Symbol::Semicolon) => {
                     return false;
                 }
                 TokenKind::Symbol(Symbol::ParenOpen | Symbol::BracketOpen | Symbol::BraceOpen) => {
+                    let is_list = self.is_symbol_ahead(at, Symbol::ParenOpen)
+                        && matches!(self.ahead(at + 1).kind, TokenKind::Name(_))
+                        && self.is_symbol_ahead(at + 2, Symbol::Comma);
                     match self.closing(at) {
                         Some(end) => at = end,
                         None => return false,
+                    }
+                    if is_list {
+                        group = Some(at);
                     }
                 }
                 _ if at > 1
@@ -398,6 +408,10 @@ impl Parser<'_> {
                     self.expect(Symbol::Comma)?;
                 }
                 params.push(self.param()?);
+                if !self.is_symbol(Symbol::Arrow) && !self.is_symbol(Symbol::Comma) {
+                    // Groovy takes `{ f = (x) -> x }` for a closure with `f`.
+                    return self.unsupported("a lambda at the start of a closure");
+                }
             }
             Some(params)
         } else {
@@ -762,7 +776,8 @@ impl Parser<'_> {
                 return self.unsupported("a variable for the rest of a list");
             }
             let mut variable = self.param()?;
-            if variable.default.is_some() {
+            let is_rest = |ty: &TypeRef| ty.name.ends_with("[]");
+            if variable.default.is_some() || variable.ty.as_ref().is_some_and(is_rest) {
                 return Err(Diagnostic::invalid("expected a name", variable.span));
             }
             variable.is_final |= is_final;
@@ -896,16 +911,26 @@ impl Parser<'_> {
     }
 
     pub(crate) fn param(&mut self) -> Result<Param> {
-        if self.is_symbol(Symbol::At) {
-            return self.unsupported("annotations");
+        while self.is_symbol(Symbol::At) {
+            // This only helps tools to check the closure.
+            let is_hint = matches!(self.name_ahead(1), Some("DelegatesTo"));
+            if !is_hint {
+                return self.unsupported("annotations");
+            }
+            self.advance();
+            self.type_ref()?;
+            if self.is_symbol(Symbol::ParenOpen)
+                && let Some(end) = self.closing(0)
+            {
+                for _ in 0..=end {
+                    self.advance();
+                }
+            }
         }
         let mut is_final = false;
         while self.is_keyword(Keyword::Final) || self.is_keyword(Keyword::Def) {
             is_final |= self.is_keyword(Keyword::Final);
             self.advance();
-        }
-        if self.is_symbol(Symbol::Ellipsis) {
-            return self.unsupported("variable numbers of arguments");
         }
         let untyped = self.name_ahead(0).is_some()
             && !self.is_symbol_ahead(1, Symbol::Dot)
@@ -913,14 +938,22 @@ impl Parser<'_> {
             && !self.is_symbol_ahead(1, Symbol::BracketOpen)
             && !self.is_symbol_ahead(1, Symbol::Ellipsis)
             && self.name_ahead(1).is_none();
-        let ty = if untyped {
+        let start = self.span();
+        let ty = if untyped || self.is_symbol(Symbol::Ellipsis) {
             None
         } else {
             Some(self.type_ref()?)
         };
-        if self.is_symbol(Symbol::Ellipsis) {
-            return self.unsupported("variable numbers of arguments");
-        }
+        let is_rest = self.eat(Symbol::Ellipsis);
+        let ty = match (ty, is_rest) {
+            (ty, false) => ty,
+            (ty, true) => {
+                let element = ty.map_or("Object".into(), |ty: TypeRef| ty.name);
+                let name = format!("{element}[]");
+                let span = self.span_since(start);
+                Some(TypeRef { name, span })
+            }
+        };
         let (name, span) = self.expect_name()?;
         self.use_name(&name);
         let default = if self.eat(Symbol::Assign) {
@@ -928,6 +961,10 @@ impl Parser<'_> {
         } else {
             None
         };
+        if is_rest && !self.is_symbol(Symbol::ParenClose) && !self.is_symbol(Symbol::Arrow) {
+            let message = "only the last parameter can take any number of arguments";
+            return Err(Diagnostic::invalid(message, span));
+        }
         Ok(Param {
             ty,
             is_final,

@@ -93,6 +93,7 @@ fn write_simple(heap: &Heap, value: Value, out: &mut TextBuilder) -> bool {
                 out.push_text(&Text::from_units(regex.pattern().iter().copied()));
             }
             Object::File(path) => out.push_str(path),
+            Object::BitSet(bits) => out.push_str(&bits.to_string()),
             Object::Time(time) if time.class() != Class::DateTimeFormatter => {
                 out.push_str(&time.to_string());
             }
@@ -134,7 +135,7 @@ fn write(host: &mut dyn Host, value: Value, out: &mut TextBuilder, style: Style)
                 out.push_text(text);
             }
         }
-        Object::List(_) | Object::Set(_) | Object::View(_) => {
+        Object::List(_) | Object::SubList(_) | Object::Set(_) | Object::View(_) => {
             write_items(host, value, out, style)?;
         }
         Object::Array(array) if style == Style::Java => {
@@ -167,6 +168,7 @@ fn write(host: &mut dyn Host, value: Value, out: &mut TextBuilder, style: Style)
         }
         Object::Closure(closure) => {
             let name = match &closure.kind {
+                &ClosureKind::Proxy(_, inner) => return write(host, inner, out, style),
                 ClosureKind::Code { index, .. } => host.closure_class(*index),
                 ClosureKind::Curried { .. } => {
                     "org.codehaus.groovy.runtime.CurriedClosure".to_owned()
@@ -199,6 +201,7 @@ fn write(host: &mut dyn Host, value: Value, out: &mut TextBuilder, style: Style)
         | Object::BigDecimal(_)
         | Object::Buffer(_)
         | Object::Pattern(_)
+        | Object::BitSet(_)
         | Object::File(_) => unreachable!("these are simple"),
     }
     Ok(())
@@ -228,7 +231,10 @@ fn write_quoted(text: &Text, quote: u8, out: &mut TextBuilder) {
 
 /// Calls a closure that was embedded into a string.
 fn lazy_value(host: &mut dyn Host, value: Value) -> Result<Value> {
-    let Some(closure) = value.as_closure(host.heap()) else {
+    let Some(closure) = value
+        .as_closure(host.heap())
+        .filter(|closure| !matches!(closure.kind, ClosureKind::Proxy(..)))
+    else {
         return Ok(value);
     };
     match closure.max_params {

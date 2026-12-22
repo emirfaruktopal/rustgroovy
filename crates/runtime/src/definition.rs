@@ -2,7 +2,7 @@
 //! Java and Groovy libraries, and the classes of scripts.
 
 use std::hash::{Hash, Hasher};
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Mutex, OnceLock, PoisonError};
 
 use crate::Class;
 
@@ -35,6 +35,11 @@ pub struct Definition {
     /// For a library, the parameter types of the constructors, or of the
     /// methods that an interface demands, with their names.
     pub members: Vec<(&'static str, Vec<&'static str>)>,
+    /// For an array, the class of its items.
+    pub element: Option<Class>,
+    /// If a closure can stand for objects of the class because it only has one
+    /// abstract method, how many parameters that has.
+    pub functional: OnceLock<usize>,
 }
 
 impl PartialEq for Definition {
@@ -97,6 +102,11 @@ fn read(line: &'static str, known: &[Class]) -> Option<Definition> {
         let params = params.split(',').filter(|param| !param.is_empty());
         Some((name, params.collect()))
     });
+    let members: Vec<(&str, Vec<&str>)> = members.collect();
+    let functional = match &members[..] {
+        [(_, params)] if !is_class => OnceLock::from(params.len()),
+        _ => OnceLock::new(),
+    };
     Some(Definition {
         name: name.to_owned(),
         simple_name: name[name.rfind('.')? + 1..].to_owned(),
@@ -104,7 +114,9 @@ fn read(line: &'static str, known: &[Class]) -> Option<Definition> {
         superclass: is_class.then(|| classes.first().copied().unwrap_or(Class::Object)),
         interfaces,
         index: None,
-        members: members.collect(),
+        members,
+        element: None,
+        functional,
     })
 }
 
@@ -117,6 +129,39 @@ const IMPORTED: &[&str] = &[
     "groovy.lang",
     "groovy.util",
 ];
+
+/// The arrays of other classes than `Object` and `String`.
+static ARRAYS: Mutex<Vec<Class>> = Mutex::new(Vec::new());
+
+/// The class of arrays of a class, or `None` if that is not supported.
+pub(crate) fn array_of(element: Class) -> Option<Class> {
+    let name = match element {
+        Class::PrimitiveInt => "[I".into(),
+        Class::PrimitiveLong => "[J".into(),
+        Class::PrimitiveDouble => "[D".into(),
+        _ if element.is_primitive() || element.element().is_some() => return None,
+        _ => format!("[L{};", element.name()),
+    };
+    let mut arrays = ARRAYS.lock().unwrap_or_else(PoisonError::into_inner);
+    let known = arrays.iter().find(|array| array.element() == Some(element));
+    Some(known.copied().unwrap_or_else(|| {
+        let array = Definition {
+            name,
+            simple_name: format!("{}[]", element.simple_name()),
+            kind: ClassKind::Class,
+            // Not true for numbers, which `is_assignable` knows.
+            superclass: Some(Class::ObjectArray),
+            interfaces: Vec::new(),
+            index: None,
+            members: Vec::new(),
+            element: Some(element),
+            functional: OnceLock::new(),
+        };
+        let array = array.define();
+        arrays.push(array);
+        array
+    }))
+}
 
 /// Finds a class of a library by the name a script can use without an import.
 pub(crate) fn find(name: &str) -> Option<Class> {

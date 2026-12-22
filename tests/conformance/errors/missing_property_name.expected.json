@@ -1,0 +1,9 @@
+{
+  "script_hash": "d97e99b02de96b03",
+  "stdout": "y\nz\nw\nundefined\nhalf\nnull\nnull\n",
+  "ending": {
+    "status": "exception",
+    "class": "groovy.lang.MissingPropertyException",
+    "message": "No such property: y for class: Point\nPossible solutions: x"
+  }
+}

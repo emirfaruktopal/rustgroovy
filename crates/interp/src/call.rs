@@ -5,10 +5,11 @@
 
 use rustgroovy_runtime::{
     Choice, Class, ClosureKind, Fault, Heap, Host, Json, Object, Result, Signature, Value, cast,
-    cast_argument, choose, has_method, map_get, map_put, missing_call, missing_function,
+    cast_argument, choose, collects, has_method, map_get, map_put, missing_call, missing_function,
     missing_method, script_accepts_call, to_text,
 };
 use rustgroovy_sema::hir::{self, Expr, ExprKind};
+use rustgroovy_sema::is_closure_method;
 use rustgroovy_stdlib::{call_method, sprintf};
 
 use crate::object::hook_variant;
@@ -68,6 +69,23 @@ impl<'a> Interpreter<'a> {
         }
     }
 
+    /// `"$name"(args)`
+    pub(crate) fn call_computed_name(
+        &mut self,
+        name: &str,
+        arg_exprs: &[Expr],
+        start: usize,
+    ) -> Result<Value> {
+        if self.closure != Value::Null && is_closure_method(name) {
+            return self.call_value(self.closure, name, start);
+        }
+        let functions = match self.class {
+            Some(_) => Vec::new(),
+            None => self.functions_named(name),
+        };
+        self.call_name(name, &functions, arg_exprs, start)
+    }
+
     /// Calls a method of the script, or a closure in one of its variables.
     /// Returns `None` if there is neither.
     fn call_script(
@@ -92,9 +110,28 @@ impl<'a> Interpreter<'a> {
         if let Some(result) = self.print_call(name, start)? {
             return Ok(Some(result));
         }
+        if !functions.is_empty()
+            && let [list] = self.stack[start..]
+            && list.is(&self.state.heap, Class::List)
+            && !script_accepts_call(&self.state.heap, name, &[list])
+        {
+            // The items of a single list can be the arguments.
+            let items = rustgroovy_runtime::items_of(self, list)?;
+            let found = self.with_args(&items, |this, start| {
+                let Some((function, used)) = this.choose_function(functions, &[], start)? else {
+                    return Ok(None);
+                };
+                this.check_unpacked(function, used, start)?;
+                this.run(function, used, start, Value::Null, Value::Script)
+                    .map(Some)
+            })?;
+            if found.is_some() {
+                return Ok(found);
+            }
+        }
         let global = self.state.names.iter().position(|global| global == name);
         if let Some(value) = global.and_then(|index| self.state.globals[index])
-            && value.as_closure(&self.state.heap).is_some()
+            && value.is(&self.state.heap, Class::Closure)
             && !script_accepts_call(&self.state.heap, name, &self.stack[start..])
         {
             return self.call_closure(value, start, "doCall").map(Some);
@@ -210,7 +247,7 @@ impl<'a> Interpreter<'a> {
         for (index, arg) in self.stack[start..].iter().enumerate() {
             let class = arg.class(&self.state.heap);
             let Some(cast) = arg_exprs.get(index).and_then(cast_class) else {
-                classes.push(class);
+                classes.push(self.argument(*arg));
                 continue;
             };
             // Groovy looks for a method for the class of the cast.
@@ -227,7 +264,11 @@ impl<'a> Interpreter<'a> {
             if decides {
                 return self.refuse("a cast that chooses between several methods");
             }
-            classes.push(class.or(Some(cast).filter(|cast| !cast.is_abstract())));
+            classes.push(
+                class
+                    .or(Some(cast).filter(|cast| !cast.is_abstract()))
+                    .into(),
+            );
         }
         match choose(&params, &classes) {
             Choice::Method(index) => Ok(Some(overloads[index])),
@@ -249,6 +290,11 @@ impl<'a> Interpreter<'a> {
         closure: Value,
         this: Value,
     ) -> Result<Value> {
+        if let Some(&last) = used.last()
+            && function.params[last].class.element().is_some()
+        {
+            self.collect_rest(function, used, start)?;
+        }
         let args = self.stack.len() - start;
         let slots = function.body.slots;
         let returned = self.in_frame(slots, closure, this, function.class, |this| {
@@ -287,6 +333,34 @@ impl<'a> Interpreter<'a> {
             }
             (hir::Returns::Value(class), None) => default_value(class),
         })
+    }
+
+    /// Replaces the arguments for a parameter such as `Object... rest` by an
+    /// array unless there is one already.
+    fn collect_rest(
+        &mut self,
+        function: &'a hir::Function,
+        used: &[usize],
+        start: usize,
+    ) -> Result<()> {
+        let last = used.last().map(|&param| function.params[param].class);
+        if last.and_then(Class::element).is_none() {
+            return Ok(());
+        }
+        let params = param_classes(&(function, used));
+        let args = self.stack[start..].iter();
+        let args: Vec<_> = args.map(|arg| self.argument(*arg)).collect();
+        if !collects(&params, &args) {
+            return Ok(());
+        }
+        let from = start + params.len() - 1;
+        let list = self.args(from);
+        let list = self.state.heap.list(list);
+        self.stack.push(list);
+        let array = cast(self, list, params[params.len() - 1])?;
+        self.stack.truncate(from);
+        self.stack.push(array);
+        Ok(())
     }
 
     /// Runs code with its own local variables and goes back to the code that
@@ -388,6 +462,13 @@ impl<'a> Interpreter<'a> {
                 map_put(self, results, key, result)?;
                 Ok(result)
             }
+            ClosureKind::Proxy(class, closure) => {
+                let demands = self.demands(class);
+                let [demand] = &demands[..] else {
+                    return self.refuse("calling an object made from a closure here");
+                };
+                self.call_demand(demand, closure, &args)
+            }
             ClosureKind::Trampoline(closure) => {
                 let mut result = self.call(closure, &args)?;
                 while let Some(next) = result.as_closure(&self.state.heap)
@@ -453,12 +534,7 @@ impl<'a> Interpreter<'a> {
             let start = self.stack.len();
             self.stack.extend(items);
             if let Some(used) = self.choose_params(function, start)? {
-                let mut given = used.iter().zip(&self.stack[start..]);
-                if !given.all(|(param, arg)| {
-                    fits_in_java(&self.state.heap, *arg, function.params[*param].class)
-                }) {
-                    return Err(Fault::illegal_argument("argument type mismatch"));
-                }
+                self.check_unpacked(function, used, start)?;
                 return self.run(function, used, start, closure, Value::Null);
             }
             self.stack.truncate(start);
@@ -469,6 +545,31 @@ impl<'a> Interpreter<'a> {
         let own: Vec<_> = signatures(function).collect();
         let args = self.args(start);
         Err(missing_call(self, closure, &own, name, &args))
+    }
+
+    /// Fails unless Java itself accepts the items of a list as the arguments.
+    /// Groovy does not convert or collect them.
+    pub(crate) fn check_unpacked(
+        &self,
+        function: &hir::Function,
+        used: &[usize],
+        start: usize,
+    ) -> Result<()> {
+        let args = &self.stack[start..];
+        if args.len() != used.len() {
+            return Err(Fault::illegal_argument(format!(
+                "wrong number of arguments: {} expected: {}",
+                args.len(),
+                used.len()
+            )));
+        }
+        let mut given = used.iter().zip(args);
+        if !given
+            .all(|(&param, &arg)| fits_in_java(&self.state.heap, arg, function.params[param].class))
+        {
+            return Err(Fault::illegal_argument("argument type mismatch"));
+        }
+        Ok(())
     }
 
     fn choose_params(
@@ -484,7 +585,7 @@ impl<'a> Interpreter<'a> {
         let params: Vec<_> = overloads.iter().map(param_classes).collect();
         let params: Vec<&[Class]> = params.iter().map(|params| &params[..]).collect();
         let args = self.stack[start..].iter();
-        let classes: Vec<_> = args.map(|arg| arg.class(&self.state.heap)).collect();
+        let classes: Vec<_> = args.map(|arg| self.argument(*arg)).collect();
         match choose(&params, &classes) {
             Choice::Method(index) => Ok(Some(overloads[index].1)),
             Choice::None => Ok(None),
@@ -505,6 +606,12 @@ impl<'a> Interpreter<'a> {
                 None => Err(self.missing_member(receiver, name, start)),
             };
         }
+        if let Some((class, closure)) = receiver.as_proxy(&self.state.heap) {
+            return match self.call_proxy(receiver, class, closure, name, start)? {
+                Some(value) => Ok(value),
+                None => self.call_any_proxy(receiver, name, start),
+            };
+        }
         match self.state.heap.object(receiver) {
             Some(Object::MetaClass { .. }) => return self.refuse("calling methods of a metaclass"),
             _ if receiver == Value::Script => {
@@ -516,6 +623,18 @@ impl<'a> Interpreter<'a> {
                     Some(value) => Ok(value),
                     None => Err(self.missing_name(Value::Null, name, start)),
                 };
+            }
+            Some(Object::Closure(closure))
+                if matches!(name, "curry" | "rcurry" | "ncurry")
+                    && let ClosureKind::Code { index, .. } = closure.kind
+                    && let Some(last) = self.program.closures[index].function.params.last()
+                    && last.class.element().is_some() =>
+            {
+                return self.refuse("currying a closure with a variable number of parameters");
+            }
+            Some(Object::Closure(_)) if name == "run" && start == self.stack.len() => {
+                self.call_closure(receiver, start, "doCall")?;
+                return Ok(Value::Null);
             }
             Some(Object::Closure(_)) if matches!(name, "call" | "doCall") => {
                 return self.call_closure(receiver, start, name);
@@ -567,7 +686,7 @@ impl<'a> Interpreter<'a> {
         }
         let key = self.state.heap.string(name);
         let value = map_get(self, map, key)?;
-        Ok(value.filter(|value| value.as_closure(&self.state.heap).is_some()))
+        Ok(value.filter(|value| value.is(&self.state.heap, Class::Closure)))
     }
 
     fn functions_named(&self, name: &str) -> Vec<usize> {
@@ -625,6 +744,9 @@ impl<'a> Interpreter<'a> {
                 )));
             }
             return Ok(None);
+        }
+        if let Some((class, closure)) = target.as_proxy(&self.state.heap) {
+            return self.call_proxy(target, class, closure, name, start);
         }
         if target.as_closure(&self.state.heap).is_some() {
             return self.call_in_closure(target, name, start);
@@ -717,7 +839,6 @@ fn cast_class(arg: &Expr) -> Option<Class> {
 }
 
 /// Whether Java itself accepts the argument for a parameter of this class.
-/// Groovy does not convert the items of a list that stands for the arguments.
 fn fits_in_java(heap: &Heap, arg: Value, class: Class) -> bool {
     use Class::{PrimitiveDouble, PrimitiveFloat, PrimitiveInt, PrimitiveLong, PrimitiveShort};
     let Some(own) = arg.class(heap) else {

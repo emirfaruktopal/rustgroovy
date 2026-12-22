@@ -16,13 +16,38 @@ pub enum Choice {
     Ambiguous,
 }
 
-/// Chooses the method for a call with arguments of these classes, where `None`
-/// stands for `null`. `methods` are the parameters of each method.
-pub fn choose(methods: &[&[Class]], args: &[Option<Class>]) -> Choice {
+/// What the choice of a method depends on in an argument.
+#[derive(Debug, Clone, Copy)]
+pub struct Argument {
+    /// The class, or `None` for `null`.
+    pub class: Option<Class>,
+    /// For a closure, the number of its parameters if there is only one.
+    pub params: Option<usize>,
+}
+
+impl From<Option<Class>> for Argument {
+    fn from(class: Option<Class>) -> Self {
+        Self {
+            class,
+            params: None,
+        }
+    }
+}
+
+/// Chooses the method for a call with these arguments. `methods` are the
+/// parameters of each method.
+pub fn choose(methods: &[&[Class]], args: &[Argument]) -> Choice {
     if args.is_empty() {
         return match methods {
             _ if let Some(index) = methods.iter().position(|params| params.is_empty()) => {
                 Choice::Method(index)
+            }
+            _ if methods.iter().any(|params| is_rest(params)) => {
+                let mut rest = (0..methods.len()).filter(|&index| is_rest(methods[index]));
+                match (rest.next(), rest.next()) {
+                    (Some(index), None) => Choice::Method(index),
+                    _ => Choice::Ambiguous,
+                }
             }
             // A single parameter receives null.
             [[param]] if !param.is_primitive() => Choice::Method(0),
@@ -31,15 +56,35 @@ pub fn choose(methods: &[&[Class]], args: &[Option<Class>]) -> Choice {
         };
     }
     let accepts = |params: &[Class]| {
-        params.len() == args.len() && params.iter().zip(args).all(|(p, a)| is_assignable(*p, *a))
+        if collects(params, args) {
+            let (last, fixed) = params.split_last().unwrap_or((&Class::Object, &[]));
+            let element = last.element().unwrap_or(Class::Object);
+            let (given, rest) = args.split_at(fixed.len());
+            return fixed
+                .iter()
+                .zip(given)
+                .all(|(p, a)| is_assignable(*p, a.class))
+                && rest.iter().all(|arg| is_assignable(element, arg.class));
+        }
+        params.len() == args.len()
+            && params
+                .iter()
+                .zip(args)
+                .all(|(p, a)| is_assignable(*p, a.class))
     };
+    if let [only] = methods {
+        return match accepts(only) {
+            true => Choice::Method(0),
+            false => Choice::None,
+        };
+    }
     let mut closest = Vec::new();
     let mut shortest = u64::MAX;
     for (index, params) in methods.iter().enumerate() {
         if !accepts(params) {
             continue;
         }
-        let distance = params.iter().zip(args).map(|(p, a)| distance(*p, *a)).sum();
+        let distance = total_distance(params, args);
         if distance < shortest {
             closest.clear();
             shortest = distance;
@@ -72,8 +117,38 @@ pub fn choose(methods: &[&[Class]], args: &[Option<Class>]) -> Choice {
     }
 }
 
+fn is_rest(params: &[Class]) -> bool {
+    matches!(params, [only] if only.element().is_some())
+}
+
+/// Whether an array for the last parameter collects the arguments from there
+/// on.
+pub fn collects(params: &[Class], args: &[Argument]) -> bool {
+    params.last().is_some_and(|last| {
+        last.element().is_some()
+            && args.len() + 1 >= params.len()
+            && (args.len() != params.len()
+                || !is_assignable(*last, args.last().and_then(|arg| arg.class)))
+    })
+}
+
+fn total_distance(params: &[Class], args: &[Argument]) -> u64 {
+    let fixed = params.iter().zip(args);
+    if !collects(params, args) {
+        return fixed.map(|(p, a)| distance(*p, *a)).sum();
+    }
+    let count = params.len() - 1;
+    let element = params[count].element().unwrap_or(Class::Object);
+    let rest = &args[count..];
+    let penalty = 1 + rest.len() as u64;
+    let fixed: u64 = fixed.take(count).map(|(p, a)| distance(*p, *a)).sum();
+    let rest: u64 = rest.iter().map(|arg| distance(element, *arg)).sum();
+    fixed + rest + (penalty << REST_SHIFT)
+}
+
 const PRIMITIVE_SHIFT: u32 = 21;
 const OBJECT_SHIFT: u32 = 23;
+const REST_SHIFT: u32 = 44;
 
 /// Makes the conversions that lose digits worse than any other.
 const LOSSY: u64 = 1 << 10;
@@ -117,17 +192,29 @@ const DISTANCES: [(Class, [u64; 20]); 10] = [
     (Class::BigDecimal, [18, 19, 14, 15, 12, 13, 16, 17, 10, 11,  8,  9,  7, 5 + LOSSY, 6 + LOSSY, 3, 4, 0, 1, 2]),
 ];
 
-fn distance(param: Class, arg: Option<Class>) -> u64 {
-    if arg == Some(param) {
+fn distance(param: Class, arg: Argument) -> u64 {
+    if arg.class == Some(param) {
         return 0;
     }
-    let Some(arg) = arg else {
+    let params = arg.params;
+    let Some(arg) = arg.class else {
         return match param {
             _ if param.is_interface() => 2,
             Class::Object => 1,
             _ => (2 * superclasses(param)) << OBJECT_SHIFT,
         };
     };
+    let is_closure = arg == Class::Closure && !arg.extends(param);
+    if let Some(expected) = param.functional().filter(|_| is_closure) {
+        // The closure should have as many parameters as the abstract method.
+        let steps = match params {
+            Some(count) if count == expected => 7,
+            None if expected <= 1 => 7,
+            None => 8,
+            Some(_) => 10,
+        };
+        return (CLASSES.len() as u64 + 1 + steps) << OBJECT_SHIFT;
+    }
     if param.is_interface() {
         return interface_distance(arg, param);
     }
@@ -138,7 +225,7 @@ fn distance(param: Class, arg: Option<Class>) -> u64 {
     }
     let steps = match (arg, param) {
         (Class::GStringImpl, Class::String) => 3 + 2,
-        (Class::ObjectArray | Class::StringArray, Class::Object) => 3 + 4,
+        (_, Class::Object) if arg.element().is_some() => 3 + 4,
         _ => 3 * (superclasses(arg) - superclasses(param)),
     };
     (CLASSES.len() as u64 + 1 + steps) << OBJECT_SHIFT
@@ -162,18 +249,20 @@ fn interface_distance(class: Class, interface: Class) -> u64 {
     use Class::{
         ArrayList, CharSequence, Collection, EmptyRange, EntrySet, GStringImpl, HashMap, HashSet,
         IntRange, Iterable, KeySet, LinkedHashMap, LinkedHashSet, List, Map, MapEntry, NumberRange,
-        ObjectRange, Range, Set, StringBuffer, StringBuilder, TreeMap, Values,
+        ObjectRange, Range, Set, StringBuffer, StringBuilder, SubList, TreeMap, Values,
     };
     if let Class::Defined(_) = class {
         return longest_way(class, interface).unwrap_or(1);
     }
     match (class, interface) {
-        (ArrayList | IntRange | NumberRange | ObjectRange | EmptyRange, _) => match interface {
-            Iterable => 5,
-            Collection => 4,
-            List => 2,
-            _ => 1,
-        },
+        (ArrayList | SubList | IntRange | NumberRange | ObjectRange | EmptyRange, _) => {
+            match interface {
+                Iterable => 5,
+                Collection => 4,
+                List => 2,
+                _ => 1,
+            }
+        }
         (LinkedHashSet, Iterable) => 5,
         (LinkedHashSet, Collection) => 4,
         (LinkedHashSet, Set) => 3,
@@ -188,6 +277,7 @@ fn interface_distance(class: Class, interface: Class) -> u64 {
         (MapEntry, _) | (GStringImpl, _) => 2,
         (StringBuffer | StringBuilder, CharSequence) => 2,
         (_, Range) => 1,
+        (Class::Closure, _) if interface.name() == "java.util.concurrent.Callable" => 2,
         _ => 1,
     }
 }
@@ -197,12 +287,14 @@ fn superclasses(class: Class) -> u64 {
     match class.boxed() {
         Class::Object => 0,
         // Between these and Object is `GroovyObjectSupport`.
-        Class::GStringImpl | Class::ArrayList | Class::LinkedHashMap => 3,
+        Class::GStringImpl | Class::ArrayList | Class::SubList | Class::LinkedHashMap => 3,
         Class::HashSet | Class::KeySet | Class::EntrySet => 3,
         Class::IntRange | Class::NumberRange | Class::ObjectRange | Class::EmptyRange => 3,
         Class::LinkedHashSet => 4,
         Class::GString | Class::HashMap | Class::TreeMap | Class::Values | Class::MapEntry => 2,
-        Class::StringBuffer | Class::StringBuilder | Class::Closure => 2,
+        Class::StringBuffer | Class::StringBuilder => 2,
+        // Every closure has a class of its own.
+        Class::Closure => 3,
         class if class.is_number() && class != Class::Number => 2,
         _ => 1,
     }
@@ -213,7 +305,8 @@ mod tests {
     use super::*;
 
     fn method(methods: &[&[Class]], args: &[Option<Class>]) -> usize {
-        match choose(methods, args) {
+        let args: Vec<_> = args.iter().map(|class| (*class).into()).collect();
+        match choose(methods, &args) {
             Choice::Method(index) => index,
             other => panic!("{other:?}"),
         }
@@ -244,7 +337,7 @@ mod tests {
     fn reports_ties() {
         use Class::{Integer, Object, PrimitiveInt};
         let methods: &[&[Class]] = &[&[Object, PrimitiveInt], &[PrimitiveInt, Object]];
-        let args = [Some(Integer), Some(Integer)];
+        let args = [Some(Integer).into(), Some(Integer).into()];
         assert_eq!(choose(methods, &args), Choice::Ambiguous);
     }
 

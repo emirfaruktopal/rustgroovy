@@ -36,6 +36,8 @@ pub enum Class {
     Entry,
     Range,
     ArrayList,
+    /// What `list.subList(from, to)` returns.
+    SubList,
     /// An item of `list.withIndex()`.
     Tuple2,
     /// The groups of a match.
@@ -48,6 +50,8 @@ pub enum Class {
     LinkedHashMap,
     HashMap,
     TreeMap,
+    /// What `asImmutable` makes of a map.
+    UnmodifiableMap,
     MapWithDefault,
     LinkedHashSet,
     HashSet,
@@ -67,6 +71,7 @@ pub enum Class {
     StringArray,
     StringBuffer,
     StringBuilder,
+    BitSet,
     Pattern,
     Matcher,
     File,
@@ -87,6 +92,9 @@ pub enum Class {
     DayOfWeek,
     Month,
     ChronoUnit,
+    RoundingMode,
+    Locale,
+    System,
     DateTimeFormatter,
     /// Every closure has a subclass of its own in Groovy.
     Closure,
@@ -147,6 +155,7 @@ impl Class {
         Self::StringArray,
         Self::StringBuffer,
         Self::StringBuilder,
+        Self::BitSet,
         Self::Pattern,
         Self::Matcher,
         Self::File,
@@ -164,6 +173,9 @@ impl Class {
         Self::DayOfWeek,
         Self::Month,
         Self::ChronoUnit,
+        Self::RoundingMode,
+        Self::Locale,
+        Self::System,
         Self::DateTimeFormatter,
         Self::Closure,
         Self::Script,
@@ -207,6 +219,7 @@ impl Class {
             Self::Entry => "java.util.Map$Entry",
             Self::Range => "groovy.lang.Range",
             Self::ArrayList => "java.util.ArrayList",
+            Self::SubList => "java.util.ArrayList$SubList",
             Self::Tuple2 => "groovy.lang.Tuple2",
             Self::GroupList => "org.codehaus.groovy.runtime.StringGroovyMethods$GroupList",
             Self::UnmodifiableList => "java.util.Collections$UnmodifiableRandomAccessList",
@@ -214,6 +227,7 @@ impl Class {
             Self::LinkedHashMap => "java.util.LinkedHashMap",
             Self::HashMap => "java.util.HashMap",
             Self::TreeMap => "java.util.TreeMap",
+            Self::UnmodifiableMap => "java.util.Collections$UnmodifiableMap",
             Self::MapWithDefault => "groovy.lang.MapWithDefault",
             Self::LinkedHashSet => "java.util.LinkedHashSet",
             Self::HashSet => "java.util.HashSet",
@@ -229,6 +243,7 @@ impl Class {
             Self::StringArray => "[Ljava.lang.String;",
             Self::StringBuffer => "java.lang.StringBuffer",
             Self::StringBuilder => "java.lang.StringBuilder",
+            Self::BitSet => "java.util.BitSet",
             Self::Pattern => "java.util.regex.Pattern",
             Self::Matcher => "java.util.regex.Matcher",
             Self::File => "java.io.File",
@@ -246,6 +261,9 @@ impl Class {
             Self::DayOfWeek => "java.time.DayOfWeek",
             Self::Month => "java.time.Month",
             Self::ChronoUnit => "java.time.temporal.ChronoUnit",
+            Self::RoundingMode => "java.math.RoundingMode",
+            Self::Locale => "java.util.Locale",
+            Self::System => "java.lang.System",
             Self::DateTimeFormatter => "java.time.format.DateTimeFormatter",
             Self::Closure => "groovy.lang.Closure",
             Self::Script => "groovy.lang.Script",
@@ -279,7 +297,8 @@ impl Class {
         let mut built_in = Self::ALL.iter().copied();
         let found = built_in.find(|class| match class {
             // These need an import.
-            Self::Pattern
+            Self::RoundingMode
+            | Self::Pattern
             | Self::Matcher
             | Self::JsonSlurper
             | Self::JsonOutput
@@ -340,7 +359,7 @@ impl Class {
     /// Whether this is an enum, or the class of a constant with a body.
     pub fn is_enum(self) -> bool {
         match self {
-            Self::DayOfWeek | Self::Month | Self::ChronoUnit => true,
+            Self::DayOfWeek | Self::Month | Self::ChronoUnit | Self::RoundingMode => true,
             Self::Defined(definition) => {
                 definition.kind == ClassKind::Enum
                     || definition.superclass.is_some_and(Self::is_enum)
@@ -360,6 +379,30 @@ impl Class {
             }) => superclass.map_or(Self::Object, Self::library_class),
             _ => self,
         }
+    }
+
+    /// The class of arrays of this class, or `None` if that is not supported.
+    pub fn array_of(self) -> Option<Self> {
+        match self {
+            Self::Object => Some(Self::ObjectArray),
+            Self::String => Some(Self::StringArray),
+            _ => definition::array_of(self),
+        }
+    }
+
+    /// For an array, the class of its items.
+    pub fn element(self) -> Option<Self> {
+        match self {
+            Self::ObjectArray => Some(Self::Object),
+            Self::StringArray => Some(Self::String),
+            Self::Defined(definition) => definition.element,
+            _ => None,
+        }
+    }
+
+    /// Whether this is an array of a primitive type.
+    pub fn is_primitive_array(self) -> bool {
+        self.element().is_some_and(Self::is_primitive)
     }
 
     /// Whether this is a primitive type.
@@ -432,7 +475,7 @@ impl Class {
             Self::GStringImpl => Self::GString,
             Self::LinkedHashMap => Self::HashMap,
             Self::LinkedHashSet => Self::HashSet,
-            Self::DayOfWeek | Self::Month | Self::ChronoUnit => {
+            Self::DayOfWeek | Self::Month | Self::ChronoUnit | Self::RoundingMode => {
                 static ENUM: LazyLock<Class> = LazyLock::new(|| {
                     definition::named("java.lang.Enum").expect("classes.txt has this class")
                 });
@@ -464,7 +507,8 @@ impl Class {
             | Self::Duration
             | Self::DayOfWeek
             | Self::Month
-            | Self::ChronoUnit => &[Self::Comparable],
+            | Self::ChronoUnit
+            | Self::RoundingMode => &[Self::Comparable],
             Self::String | Self::GString | Self::StringBuffer | Self::StringBuilder => {
                 &[Self::Comparable, Self::CharSequence]
             }
@@ -472,6 +516,7 @@ impl Class {
             Self::List | Self::Set | Self::Values => &[Self::Collection],
             Self::Range
             | Self::ArrayList
+            | Self::SubList
             | Self::Tuple2
             | Self::GroupList
             | Self::UnmodifiableList
@@ -480,11 +525,45 @@ impl Class {
                 &[Self::Range]
             }
             Self::HashSet | Self::KeySet | Self::EntrySet => &[Self::Set],
-            Self::HashMap | Self::TreeMap | Self::MapWithDefault | Self::LazyMap => &[Self::Map],
+            Self::HashMap
+            | Self::TreeMap
+            | Self::UnmodifiableMap
+            | Self::MapWithDefault
+            | Self::LazyMap => &[Self::Map],
             Self::MapEntry => &[Self::Entry],
             // Not an interface, but an array of strings is an array of objects.
             Self::StringArray => &[Self::ObjectArray],
+            Self::BitSet => {
+                static ABOVE: LazyLock<Vec<Class>> = LazyLock::new(|| {
+                    let names = ["java.lang.Cloneable", "java.io.Serializable"];
+                    names.into_iter().filter_map(Class::named).collect()
+                });
+                &ABOVE
+            }
+            Self::Closure => {
+                static ABOVE: LazyLock<Vec<Class>> = LazyLock::new(|| {
+                    let names = [
+                        "java.lang.Cloneable",
+                        "java.lang.Runnable",
+                        "java.util.concurrent.Callable",
+                        "java.io.Serializable",
+                        "groovy.lang.GroovyObject",
+                    ];
+                    names.into_iter().filter_map(Class::named).collect()
+                });
+                &ABOVE
+            }
             _ => &[],
+        }
+    }
+
+    /// If a closure can stand for objects of the class because it only has one
+    /// abstract method, how many parameters that has.
+    pub fn functional(self) -> Option<usize> {
+        match self {
+            Self::Comparable => Some(1),
+            Self::Iterable => Some(0),
+            _ => self.definition()?.functional.get().copied(),
         }
     }
 

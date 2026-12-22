@@ -74,8 +74,11 @@ fn call_on_throwable(
             }
             cause
         }
-        ("getErrorIndex" | "getParsedString", []) if is_parse_error(host, receiver) => {
-            return host.unsupported(&format!("the method DateTimeParseException.{name}()"));
+        ("getProperty", [])
+            if let Some(instance) = receiver.as_instance(host.heap())
+                && instance.class.name() == "groovy.lang.MissingPropertyException" =>
+        {
+            instance.fields.get(2).copied().unwrap_or(Value::Null)
         }
         ("initCause", [new]) if new.is(host.heap(), throwable()) || *new == Value::Null => {
             if cause != Value::Null {
@@ -171,12 +174,23 @@ pub(crate) fn call_iterator(
         ("hasNext", []) => Value::Boolean(cursor.has_next(host)?),
         ("next", []) => {
             let item = cursor.next(host)?;
+            let source = cursor.source();
             if let Some(Object::Iterator(old)) = host.heap_mut().object_mut(receiver) {
                 *old = cursor;
             }
             match item {
                 Some(item) => item,
-                None => return Err(Fault::bare("java.util.NoSuchElementException")),
+                None => {
+                    let class = "java.util.NoSuchElementException";
+                    return Err(match host.object(source) {
+                        Some(Object::Array(array)) if !array.class.is_primitive_array() => {
+                            let size = array.items.len();
+                            let message = format!("Index {size} out of bounds for length {size}");
+                            Fault::exception(class, message)
+                        }
+                        _ => Fault::bare(class),
+                    });
+                }
             }
         }
         ("iterator", []) => receiver,

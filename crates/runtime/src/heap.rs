@@ -1,3 +1,4 @@
+use std::ops::Range;
 use std::rc::Rc;
 
 use num_bigint::BigInt;
@@ -157,11 +158,17 @@ impl Heap {
         self.allocated += bytes;
     }
 
-    /// The items of an `ArrayList` or array.
+    /// The items of a list or array. A part of a list has none after the list
+    /// has changed, see [`is_outdated`](Self::is_outdated).
     pub fn items(&self, value: Value) -> Option<&[Value]> {
         match self.object(value)? {
             Object::List(list) => Some(&list.items),
             Object::Array(array) => Some(&array.items),
+            Object::SubList(_) if self.is_outdated(value) => Some(&[]),
+            Object::SubList(part) => {
+                let items = self.items(part.list)?;
+                Some(&items[part.from..part.from + part.len])
+            }
             _ => None,
         }
     }
@@ -171,6 +178,60 @@ impl Heap {
         match self.object_mut(value)? {
             Object::List(list) if list.class == Class::ArrayList => Some(list),
             _ => None,
+        }
+    }
+
+    /// How often items were added to a list, or to the one that it is a part
+    /// of, and removed from it.
+    pub fn list_changes(&self, value: Value) -> Option<u32> {
+        match self.object(value)? {
+            Object::List(list) => Some(list.changes),
+            Object::SubList(part) => self.list_changes(part.list),
+            _ => None,
+        }
+    }
+
+    /// Whether this is a part of a list that has changed in the meantime.
+    pub fn is_outdated(&self, value: Value) -> bool {
+        match self.object(value) {
+            Some(Object::SubList(part)) => self.list_changes(part.list) != Some(part.changes),
+            _ => false,
+        }
+    }
+
+    /// The `ArrayList` with the items of a list that can change, and the place
+    /// of the first one.
+    fn root(&self, value: Value) -> (Value, usize) {
+        match self.object(value) {
+            Some(Object::SubList(part)) => (part.list, part.from),
+            _ => (value, 0),
+        }
+    }
+
+    /// The items of an `ArrayList` or a part of one, to replace them by others.
+    pub fn items_mut(&mut self, value: Value) -> Option<&mut [Value]> {
+        let len = self.items(value)?.len();
+        let (root, from) = self.root(value);
+        let list = self.list_mut(root)?;
+        Some(&mut list.items[from..from + len])
+    }
+
+    /// Puts `new` in the place of some items of an `ArrayList` or a part of one.
+    pub fn splice(&mut self, value: Value, range: Range<usize>, new: Vec<Value>) {
+        let (removed, added) = (range.len(), new.len());
+        let (root, from) = self.root(value);
+        let Some(list) = self.list_mut(root) else {
+            return;
+        };
+        list.items.splice(range.start + from..range.end + from, new);
+        list.changes = list.changes.wrapping_add(1);
+        let changes = list.changes;
+        self.grew(added * size_of::<Value>());
+        let mut next = Some(value);
+        while let Some(Object::SubList(part)) = next.and_then(|part| self.object_mut(part)) {
+            part.len = part.len + added - removed;
+            part.changes = changes;
+            next = part.parent;
         }
     }
 

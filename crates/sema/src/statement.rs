@@ -2,7 +2,7 @@ use rustgroovy_ast as ast;
 use rustgroovy_diagnostics::{Diagnostic, Span};
 use rustgroovy_runtime::Class;
 
-use crate::assertion::Assertion;
+use crate::assertion::{Assertion, name_text, names};
 use crate::expression::unboxed;
 use crate::hir::{self, Stmt};
 use crate::{Resolver, Result};
@@ -203,16 +203,30 @@ impl Resolver<'_> {
                 let assertion =
                     is_power.then(|| Assertion::new(text, statement.span.start, self.current));
                 let outer = std::mem::replace(&mut self.assertion, assertion);
-                let condition = self.expression(condition);
+                let resolved = self.expression(condition);
                 let assertion = std::mem::replace(&mut self.assertion, outer);
+                let mut values = Vec::new();
+                let text = match assertion {
+                    Some(assertion) => assertion.finish(),
+                    None => {
+                        for name in names(condition) {
+                            let value = self.expression(name)?;
+                            if !matches!(value.kind, crate::hir::ExprKind::Class(_)) {
+                                values.push((name_text(name), value));
+                            }
+                        }
+                        self.source_text(condition)
+                            .ok_or("the message of a failed `assert` with this condition")
+                    }
+                };
                 Stmt::Assert {
-                    condition: condition?,
+                    condition: resolved?,
                     message: match message {
                         Some(message) => Some(self.expression(message)?),
                         None => None,
                     },
-                    text: assertion
-                        .map_or(Err("the message of a failed `assert`"), Assertion::finish),
+                    text,
+                    values,
                 }
             }
         };
@@ -327,7 +341,7 @@ impl Resolver<'_> {
 
     fn declaration(&mut self, declaration: &ast::Declaration, out: &mut Vec<Stmt>) -> Result<()> {
         let class = self.class(declaration.ty.as_ref())?;
-        if matches!(class, Class::Math) {
+        if matches!(class, Class::Math | Class::System) {
             let span = declaration.variables[0].span;
             return Err(Diagnostic::unsupported("variables of this type", span));
         }

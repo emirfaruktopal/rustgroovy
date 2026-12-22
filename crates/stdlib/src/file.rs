@@ -5,7 +5,7 @@ use std::io::{self, Read, Write};
 use std::path::Path;
 use std::rc::Rc;
 
-use rustgroovy_runtime::{Fault, Host, Object, Result, Text, Value, to_text};
+use rustgroovy_runtime::{Fault, Host, Object, Result, Text, Value, is_case, to_text};
 
 use crate::callback::{is_closure, max_params};
 
@@ -182,7 +182,7 @@ pub(crate) fn call(
         ("exists", []) => Value::Boolean(Path::new(&*path).exists()),
         ("isFile", []) => Value::Boolean(Path::new(&*path).is_file()),
         ("isDirectory", []) => Value::Boolean(Path::new(&*path).is_dir()),
-        ("length", []) => {
+        ("length" | "size", []) => {
             let size = fs::metadata(&*path).map_or(0, |data| data.len());
             Value::Long(i64::try_from(size).unwrap_or(i64::MAX))
         }
@@ -193,6 +193,24 @@ pub(crate) fn call(
             };
             Value::Boolean(removed.is_ok())
         }
+        // Unlike Groovy, this does not empty directories behind symbolic links.
+        ("deleteDir", []) => Value::Boolean(match Path::new(&*path) {
+            path if !path.exists() => true,
+            path => path.is_dir() && fs::remove_dir_all(path).is_ok(),
+        }),
+        ("renameTo", [to]) => {
+            let to = match host.object(*to) {
+                Some(Object::File(to)) => to.to_string(),
+                _ if to.is_text(host.heap()) => normalized(&to_text(host, *to)?.to_output()),
+                _ => return Ok(None),
+            };
+            Value::Boolean(fs::rename(&*path, to).is_ok())
+        }
+        ("createNewFile", []) => match fs::File::create_new(&*path) {
+            Ok(_) => Value::Boolean(true),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Value::Boolean(false),
+            Err(error) => return Err(io_error("java.io.IOException", "", &error)),
+        },
         ("mkdir", []) => Value::Boolean(fs::create_dir(&*path).is_ok()),
         ("mkdirs", []) => {
             let made = !Path::new(&*path).exists() && fs::create_dir_all(&*path).is_ok();
@@ -227,8 +245,8 @@ pub(crate) fn call(
                 receiver
             }
         }
-        ("withWriter", [closure]) if is_closure(host, *closure) => {
-            with_writer(host, &path, *closure)?
+        ("withWriter" | "withWriterAppend", [closure]) if is_closure(host, *closure) => {
+            with_writer(host, &path, *closure, name == "withWriterAppend")?
         }
         ("listFiles", []) => match children(&path) {
             Some(files) => {
@@ -237,21 +255,14 @@ pub(crate) fn call(
             }
             None => Value::Null,
         },
-        ("eachFile", [closure]) if is_closure(host, *closure) => {
-            let Some(files) = children(&path) else {
-                let absolute = absolute(&path)?;
-                if Path::new(&*path).exists() {
-                    return Err(Fault::illegal_argument(format!(
-                        "The provided File object is not a directory: {absolute}"
-                    )));
-                }
-                return Err(Fault::exception("java.io.FileNotFoundException", absolute));
-            };
-            for file in files {
-                let file = allocate(host, file);
-                host.keep(file);
-                host.call(*closure, &[file])?;
-            }
+        ("eachFile" | "eachDir" | "eachFileRecurse" | "eachDirRecurse", [closure])
+            if is_closure(host, *closure) =>
+        {
+            each_file(host, &path, name, None, *closure)?;
+            Value::Null
+        }
+        ("eachFileMatch" | "eachDirMatch", [filter, closure]) if is_closure(host, *closure) => {
+            each_file(host, &path, name, Some(*filter), *closure)?;
             Value::Null
         }
         ("compareTo", [other]) => match host.object(*other) {
@@ -272,6 +283,45 @@ fn children(path: &str) -> Option<Vec<String>> {
     Some(names.map(|name| resolved(path, &name)).collect())
 }
 
+/// Calls a closure with the files in a directory.
+fn each_file(
+    host: &mut dyn Host,
+    path: &str,
+    name: &str,
+    filter: Option<Value>,
+    closure: Value,
+) -> Result<()> {
+    let Some(files) = children(path) else {
+        let absolute = absolute(path)?;
+        if Path::new(path).exists() {
+            return Err(Fault::illegal_argument(format!(
+                "The provided File object is not a directory: {absolute}"
+            )));
+        }
+        return Err(Fault::exception("java.io.FileNotFoundException", absolute));
+    };
+    for path in files {
+        let is_dir = Path::new(&path).is_dir();
+        if name.starts_with("eachDir") && !is_dir {
+            continue;
+        }
+        if let Some(filter) = filter {
+            let name = host.string(path.rsplit('/').next().unwrap_or(&path));
+            host.keep(name);
+            if !is_case(host, filter, name)? {
+                continue;
+            }
+        }
+        let file = allocate(host, path.clone());
+        host.keep(file);
+        host.call(closure, &[file])?;
+        if is_dir && name.ends_with("Recurse") {
+            each_file(host, &path, name, None, closure)?;
+        }
+    }
+    Ok(())
+}
+
 fn each_line(host: &mut dyn Host, path: &str, first: i32, closure: Value) -> Result<Value> {
     let content = read(path)?;
     let with_number = max_params(host, closure) >= 2;
@@ -288,8 +338,8 @@ fn each_line(host: &mut dyn Host, path: &str, first: i32, closure: Value) -> Res
     Ok(result)
 }
 
-fn with_writer(host: &mut dyn Host, path: &Rc<str>, closure: Value) -> Result<Value> {
-    write(path, "", false)?;
+fn with_writer(host: &mut dyn Host, path: &Rc<str>, closure: Value, append: bool) -> Result<Value> {
+    write(path, "", append)?;
     let writer = host.heap_mut().allocate(Object::Writer(Some(path.clone())));
     host.keep(writer);
     let result = host.call(closure, &[writer]);
@@ -313,6 +363,9 @@ pub(crate) fn call_writer(
             None => return Ok(None),
         },
         ("leftShift" | "print", [value]) => to_text(host, *value)?.to_output(),
+        ("writeLine", [value]) if value.is_text(host.heap()) => {
+            to_text(host, *value)?.to_output() + "\n"
+        }
         ("println", [value]) => to_text(host, *value)?.to_output() + "\n",
         ("println" | "newLine", []) => "\n".to_owned(),
         ("flush", []) => String::new(),

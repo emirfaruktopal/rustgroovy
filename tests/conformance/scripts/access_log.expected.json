@@ -1,0 +1,7 @@
+{
+  "script_hash": "deffb65b4cff70af",
+  "stdout": "line 5 skipped: this line is damaged\n7 requests, 1 damaged\nTransferred: 1.0 MB\n\nRequests per host\n  10.0.0.1     ### 3\n  10.0.0.3     ## 2\n  10.0.0.2     # 1\n  192.168.7.9  # 1\n\nRequests per hour\n  08:00   3 /index.html, /style.css, /login\n  09:00   3 /admin, /report.pdf, /index.html\n  10:00   1 /report.pdf\n\nErrors\n  403 GET /admin at 09:01:10\n  500 GET /report.pdf at 09:20:31\n\nSuccess rate: 71.4%\nLargest answer: /report.pdf (1.0 MB)\nPeriod: PT1H44M58S\n",
+  "ending": {
+    "status": "completed"
+  }
+}

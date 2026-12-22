@@ -1,0 +1,7 @@
+{
+  "script_hash": "f8d6e3ca09fb84db",
+  "stdout": "[c, a, b]\n3\n[a, b, c]\ntrue\n[a, b]\nc\n[z, b, c]\n[z, c]\n[zz, bb, cc]\n[z, b, c, d]\n[1, [z, b, c]]\nz\nz b\n0..<3\ntrue\nIndex 7 out of bounds for length 3\nIndex 7 out of bounds for length 3\ntrue\n[1, z, b, c]\n",
+  "ending": {
+    "status": "completed"
+  }
+}

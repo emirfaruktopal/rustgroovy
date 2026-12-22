@@ -177,13 +177,9 @@ impl<'c> Writer<'c> {
             if variable.value.is_some() {
                 return unsupported("initial values in @Immutable classes", span);
             }
-            let known = ty.as_ref().is_some_and(|ty| {
-                let name = ty.name.strip_prefix("java.lang.");
-                let name = name.or_else(|| ty.name.strip_prefix("java.math."));
-                let name = name.or_else(|| ty.name.strip_prefix("java.time."));
-                let name = name.unwrap_or(&ty.name);
-                immutable.contains(&name)
-            });
+            let known = ty
+                .as_ref()
+                .is_some_and(|ty| immutable.contains(&simple_name(ty)));
             if !known {
                 let feature = "properties of this type in @Immutable classes";
                 return unsupported(feature, ty.as_ref().map_or(span, |ty| ty.span));
@@ -199,12 +195,21 @@ impl<'c> Writer<'c> {
                 modifiers.is_final = true;
             }
         }
-        let params = properties
-            .iter()
-            .map(|property| self.param(property.ty.cloned(), property.name, None));
-        class
-            .members
-            .push(self.constructor(params.collect(), self.set_all(&properties)));
+        // The constructor for a map of names would have the same parameter.
+        let is_only_map =
+            matches!(&properties[..], [only] if only.ty.map(simple_name) == Some("Map"));
+        if !is_only_map {
+            let params = properties
+                .iter()
+                .map(|property| self.param(property.ty.cloned(), property.name, None));
+            let body = properties.iter().map(|property| {
+                let value = self.immutable_copy(property, self.name(property.name));
+                self.set(property.name, value)
+            });
+            class
+                .members
+                .push(self.constructor(params.collect(), body.collect()));
+        }
         let mut body = vec![self.when(
             self.binary(BinaryOp::Equal, self.name("args"), self.null()),
             self.statement(self.assign(self.name("args"), self.expr(ExprKind::Map(Vec::new())))),
@@ -212,7 +217,7 @@ impl<'c> Writer<'c> {
         for property in &properties {
             let value = self.expr(ExprKind::Ternary(
                 Box::new(self.has_argument(property.name)),
-                Box::new(self.get_argument(property.name)),
+                Box::new(self.immutable_copy(property, self.get_argument(property.name))),
                 Box::new(self.zero(property.ty)),
             ));
             body.push(self.set(property.name, value));
@@ -230,6 +235,14 @@ impl<'c> Writer<'c> {
         }
         class.members.extend(self.object_methods(&properties));
         Ok(class)
+    }
+
+    /// `value`, which is copied if the property is a list or map.
+    fn immutable_copy(&self, property: &Property, value: Expr) -> Expr {
+        match property.ty.map(simple_name) {
+            Some("List" | "Map") => self.expr(ExprKind::ImmutableCopy(Box::new(value))),
+            _ => value,
+        }
     }
 
     fn properties(&self) -> Vec<Property<'c>> {
@@ -650,7 +663,18 @@ const IMMUTABLE: &[&str] = &[
     "Period",
     "DayOfWeek",
     "Month",
+    "List",
+    "Map",
 ];
+
+/// The name of a type without the packages of the types in [`IMMUTABLE`].
+fn simple_name(ty: &TypeRef) -> &str {
+    let packages = ["java.lang.", "java.math.", "java.time.", "java.util."];
+    let mut rest = packages
+        .iter()
+        .filter_map(|package| ty.name.strip_prefix(package));
+    rest.next().unwrap_or(&ty.name)
+}
 
 fn unsupported<T>(feature: &str, span: Span) -> Result<T> {
     Err(Diagnostic::unsupported(feature, span))

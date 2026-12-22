@@ -4,8 +4,9 @@ use num_bigint::BigInt;
 
 use crate::methods::type_list;
 use crate::{
-    Array, BigDecimal, Class, Fault, Heap, Host, Object, Result, Text, Value, class_name,
-    double_to_string, float_to_string, items_of, new_set, to_int, to_java_text, to_long, to_text,
+    Array, BigDecimal, Class, Closure, ClosureKind, Fault, Heap, Host, Object, Result, Text, Value,
+    class_name, double_to_string, float_to_string, items_of, new_set, to_int, to_java_text,
+    to_long, to_text,
 };
 
 /// Converts a value that is assigned to a variable, passed to a parameter or
@@ -33,7 +34,13 @@ pub fn cast(host: &mut dyn Host, value: Value, class: Class) -> Result<Value> {
         Class::Boolean => host.unsupported("converting this value to Boolean"),
         Class::Character | Class::PrimitiveChar => to_character(host, value),
         Class::Class => host.unsupported("finding classes by name"),
-        Class::ObjectArray | Class::StringArray => to_array(host, value, class),
+        _ if class.element().is_some() => {
+            if !from.extends(Class::Collection) && from.element().is_none() {
+                return host.unsupported("converting this value to an array");
+            }
+            to_array(host, value, class)
+        }
+        _ if from == Class::Closure && class.functional().is_some() => proxy(host, value, class),
         _ if class.extends(Class::Iterable) && !class.extends(Class::Range) => {
             to_collection(host, value, from, class)
         }
@@ -50,12 +57,27 @@ pub fn cast(host: &mut dyn Host, value: Value, class: Class) -> Result<Value> {
         }
         _ if class.index().is_some()
             && !class.is_enum()
+            && !class.is_interface()
             && (from.extends(Class::Collection) || from.extends(Class::Map)) =>
         {
             construct_from(host, value, from, class)
         }
         _ => Err(cast_error(host, value, class)),
     }
+}
+
+/// Makes an object of an interface whose abstract methods call a closure.
+fn proxy(host: &mut dyn Host, value: Value, class: Class) -> Result<Value> {
+    if !class.is_interface() || matches!(class, Class::Comparable | Class::Iterable) {
+        return host.unsupported(&format!("a closure as an object of {}", class.name()));
+    }
+    let closure = value.as_closure(host.heap()).expect("a closure").clone();
+    let proxy = Closure {
+        kind: ClosureKind::Proxy(class, value),
+        max_params: class.functional().unwrap_or(0),
+        ..closure
+    };
+    Ok(host.heap_mut().allocate(Object::Closure(Box::new(proxy))))
 }
 
 /// Creates an object of a script class with the items of a list as the
@@ -95,9 +117,9 @@ fn to_array(host: &mut dyn Host, value: Value, class: Class) -> Result<Value> {
         }
         false => items_of(host, value)?,
     };
-    if class == Class::StringArray {
+    if let Some(element) = class.element().filter(|element| *element != Class::Object) {
         for item in &mut items {
-            *item = cast(host, *item, Class::String)?;
+            *item = cast(host, *item, element)?;
             host.keep(*item);
         }
     }
@@ -107,7 +129,7 @@ fn to_array(host: &mut dyn Host, value: Value, class: Class) -> Result<Value> {
 
 /// Converts a value to a class that implements `Iterable`.
 fn to_collection(host: &mut dyn Host, value: Value, from: Class, class: Class) -> Result<Value> {
-    let is_array = matches!(from, Class::ObjectArray | Class::StringArray);
+    let is_array = from.element().is_some();
     if !is_array && !from.extends(Class::Collection) {
         return Err(cast_error(host, value, class));
     }
@@ -223,6 +245,7 @@ pub fn is_true(host: &mut dyn Host, value: Value) -> Result<bool> {
             Object::BigInteger(n) => *n != BigInt::ZERO,
             Object::BigDecimal(n) => n.signum() != 0,
             Object::List(list) => !list.items.is_empty(),
+            Object::SubList(_) => !items_of(host, value)?.is_empty(),
             Object::Array(array) => !array.items.is_empty(),
             Object::Range(range) => !range.is_empty(),
             Object::View(view) => !host.table(view.map).is_empty(),
@@ -241,6 +264,7 @@ pub fn is_true(host: &mut dyn Host, value: Value) -> Result<bool> {
             | Object::File(_)
             | Object::Writer(_)
             | Object::Json(_)
+            | Object::BitSet(_)
             | Object::Time(_)
             | Object::Closure(_)
             | Object::Variable(_)
@@ -380,7 +404,7 @@ pub fn convert_as(host: &mut dyn Host, value: Value, class: Class) -> Result<Val
             _ => parse_number(host.heap_mut(), &text, boxed),
         };
     }
-    let is_array = matches!(from, Class::ObjectArray | Class::StringArray);
+    let is_array = from.element().is_some();
     match boxed {
         Class::Double if matches!(value, Value::Float(_)) => Ok(widen_float(value)),
         Class::Double => match crate::to_double(host.heap(), value) {
@@ -403,7 +427,8 @@ pub fn convert_as(host: &mut dyn Host, value: Value, class: Class) -> Result<Val
         }
         Class::Set | Class::LinkedHashSet | Class::HashSet if is_collection || is_array => {
             let items = items_of(host, value)?;
-            let hashed = boxed == Class::HashSet || (is_array && boxed == Class::Set);
+            let of_objects = is_array && !from.is_primitive_array();
+            let hashed = boxed == Class::HashSet || (of_objects && boxed == Class::Set);
             let class = if hashed {
                 Class::HashSet
             } else {
@@ -414,7 +439,13 @@ pub fn convert_as(host: &mut dyn Host, value: Value, class: Class) -> Result<Val
         _ if boxed.is_enum() && from.extends(Class::Map) => {
             host.unsupported("converting a map to an enum")
         }
-        // Groovy would make a proxy, or a lambda from a closure.
+        _ if from == Class::Closure
+            && boxed.is_interface()
+            && (boxed.definition().is_some() || boxed.functional().is_some()) =>
+        {
+            proxy(host, value, boxed)
+        }
+        // Groovy would make a proxy.
         _ if boxed.is_interface() => host.unsupported("objects that act as an interface"),
         _ => cast(host, value, boxed),
     }

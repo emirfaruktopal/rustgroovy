@@ -1,0 +1,7 @@
+{
+  "script_hash": "ae4fb501e68bab5b",
+  "stdout": "3\n7\n3\ntrue\nfalse\nrunning\nrunning\nnull\ntrue\n7\nAda\nHello, Ada\ngot null\ngot 2\n-1\n[a, bb, ccc]\nccc\ntrue\n4\n[1]\n27\nclosure\nsupplier\nclicked\n12\nCannot cast object 'closure_interfaces' with class 'closure_interfaces' to class 'Several'\n",
+  "ending": {
+    "status": "completed"
+  }
+}

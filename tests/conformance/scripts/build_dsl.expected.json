@@ -1,0 +1,7 @@
+{
+  "script_hash": "269c1734421ddc00",
+  "stdout": "compile: Compiles all sources\n> clean, compile, test, jar\ncleaned\ncompiled [Main.class, Util.class, Test.class]\njob 'test': 1 tests of 1.2\napp-1.2.jar with 3 files\nfinished\n> clean, compile, test\ncleaned\ncompiled [Main.class, Util.class, Test.class]\njob 'test': 1 tests of 1.2\nfinished\nIllegalStateException: Cycle: a -> b -> a\nNoSuchElementException: No job 'deploy'\nIllegalArgumentException: Job 'jar' exists already\nunknown setting speed\n",
+  "ending": {
+    "status": "completed"
+  }
+}

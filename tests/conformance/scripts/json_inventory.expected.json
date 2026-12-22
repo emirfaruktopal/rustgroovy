@@ -1,0 +1,7 @@
+{
+  "script_hash": "dea722051c9a80c9",
+  "stdout": "{\n    \"warehouse\": \"Central\",\n    \"orders\": [\n        {\n            \"sku\": \"B-310\",\n            \"amount\": 10,\n            \"cost\": 240,\n            \"supplier\": \"unknown\",\n            \"urgent\": true\n        },\n        {\n            \"sku\": \"A-100\",\n            \"amount\": 250,\n            \"cost\": 37.50,\n            \"supplier\": \"unknown\",\n            \"urgent\": false\n        },\n        {\n            \"sku\": \"A-200\",\n            \"amount\": 6,\n            \"cost\": 539.4,\n            \"supplier\": \"Toolix\",\n            \"urgent\": false\n        }\n    ]\n}\n[metal:[Bolt], small:[Bolt, Brush], tool:[Drill]]\n{\"metal\":[\"Bolt\"],\"small\":[\"Bolt\",\"Brush\"],\"tool\":[\"Drill\"]}\nValue of Central: 509.10\nitems[0].stock = 250\nitems[3].supplier is null\nlimits.A-100 = 500\nInvalid: expecting a ',' or a ']',  but got \n",
+  "ending": {
+    "status": "completed"
+  }
+}

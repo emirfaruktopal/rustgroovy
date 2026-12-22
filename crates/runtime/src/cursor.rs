@@ -44,25 +44,29 @@ enum Part {
 }
 
 /// The fault for changing a collection while something goes through it.
-fn changed() -> Box<Fault> {
+pub fn changed() -> Box<Fault> {
     Box::new(Fault::Exception {
         class: "java.util.ConcurrentModificationException",
         message: None,
     })
 }
 
-/// Whether a map or set of this class has the order of a hash table of Java.
-pub(crate) fn has_java_order(class: Class) -> bool {
-    matches!(class, Class::HashMap | Class::HashSet)
+/// The order of the entries of a map or set of this class if it is not the one
+/// in which they were added.
+fn own_order(table: &Table, class: Class) -> Option<Vec<u64>> {
+    match class {
+        Class::HashMap | Class::HashSet => Some(table.java_ids()),
+        _ => table.sorted_ids().map(<[u64]>::to_vec),
+    }
 }
 
 /// The entries of a map or set in the order in which Java goes through them.
 pub fn ordered_ids(host: &dyn Host, value: Value) -> Vec<u64> {
     let table = host.table(value);
-    match value.class(host.heap()) {
-        Some(class) if has_java_order(class) => table.java_ids(),
-        _ => table.ids().collect(),
-    }
+    let order = value
+        .class(host.heap())
+        .and_then(|class| own_order(table, class));
+    order.unwrap_or_else(|| table.ids().collect())
 }
 
 impl Cursor {
@@ -77,8 +81,7 @@ impl Cursor {
         }
         let table = |map: Value, part: Part, class: Class| {
             let table: &Table = host.table(map);
-            let mut order = has_java_order(class).then(|| {
-                let mut ids = table.java_ids();
+            let mut order = own_order(table, class).map(|mut ids| {
                 ids.reverse();
                 ids
             });
@@ -99,6 +102,15 @@ impl Cursor {
                 at: 0,
                 changes: list.changes,
             },
+            Some(Object::SubList(part)) => {
+                if host.heap().is_outdated(source) {
+                    return Err(changed());
+                }
+                State::List {
+                    at: 0,
+                    changes: part.changes,
+                }
+            }
             Some(Object::Array(_) | Object::Range(_)) => State::Fixed(0),
             Some(Object::String(text)) => State::Text(text.clone(), 0),
             Some(Object::Map(map)) => table(source, Part::Entry, map.class),
@@ -174,6 +186,7 @@ impl Cursor {
         Ok(match &self.state {
             State::List { at, .. } => match host.object(self.source) {
                 Some(Object::List(list)) => *at != list.items.len(),
+                Some(Object::SubList(part)) => *at != part.len,
                 _ => false,
             },
             State::Fixed(at) => match host.object(self.source) {
@@ -197,17 +210,22 @@ impl Cursor {
         let source = self.source;
         Ok(match &mut self.state {
             State::List { at, changes } => {
-                let Some(Object::List(list)) = host.object(source) else {
-                    unreachable!("a list stays a list")
+                let heap = host.heap();
+                let (len, now) = match heap.object(source) {
+                    Some(Object::List(list)) => (list.items.len(), Some(list.changes)),
+                    Some(Object::SubList(part)) => (part.len, heap.list_changes(source)),
+                    _ => unreachable!("a list stays a list"),
                 };
-                if *at == list.items.len() {
+                if *at == len {
                     return Ok(None);
                 }
-                if *changes != list.changes {
+                if Some(*changes) != now {
                     return Err(changed());
                 }
                 *at += 1;
-                list.items.get(*at - 1).copied()
+                heap.items(source)
+                    .and_then(|items| items.get(*at - 1))
+                    .copied()
             }
             State::Fixed(at) => {
                 *at += 1;
@@ -282,8 +300,8 @@ impl Cursor {
     pub fn accept_changes(&mut self, host: &dyn Host) {
         match &mut self.state {
             State::List { at, changes } => {
-                if let Some(Object::List(list)) = host.object(self.source) {
-                    *changes = list.changes;
+                if let Some(now) = host.heap().list_changes(self.source) {
+                    *changes = now;
                     *at -= 1;
                 }
             }
@@ -296,6 +314,9 @@ impl Cursor {
 /// The items of a value, see [`Cursor::new`]. Nothing keeps entries and
 /// characters.
 pub fn items_of(host: &mut dyn Host, value: Value) -> Result<Vec<Value>> {
+    if host.heap().is_outdated(value) {
+        return Err(changed());
+    }
     if let Some(items) = host.heap().items(value) {
         return Ok(items.to_vec());
     }

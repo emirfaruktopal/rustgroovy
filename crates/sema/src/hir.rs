@@ -64,8 +64,6 @@ pub struct ClassCode {
     pub static_initializer: Body,
     /// The static fields with the constants of an enum.
     pub constants: usize,
-    /// The class of arrays of this class.
-    pub array: Class,
 }
 
 /// A field of a class.
@@ -262,8 +260,11 @@ pub enum Stmt {
         /// The message.
         message: Option<Expr>,
         /// The first line of the message if the condition fails, or the
-        /// feature that this message needs.
+        /// condition as Groovy writes it if there is a message. For others,
+        /// the feature that is missing.
         text: std::result::Result<String, &'static str>,
+        /// The names whose values follow after a message.
+        values: Vec<(String, Expr)>,
     },
 }
 
@@ -351,8 +352,36 @@ impl Variable {
 pub enum Place {
     /// `object.name`
     Property(Expr, String),
+    /// `object."$name"`
+    Computed(Expr, Expr),
     /// `object[index]`
     Index(Expr, Expr),
+}
+
+/// A use of a member whose name is only known when the script runs.
+#[derive(Debug, Clone)]
+pub struct Computed {
+    /// The object, or `None` for a call without one.
+    pub object: Option<Expr>,
+    /// The name.
+    pub name: Expr,
+    /// The arguments of a call.
+    pub args: Option<Vec<Expr>>,
+    /// Which operator was used.
+    pub access: Access,
+}
+
+/// A call of the only abstract method of an interface.
+#[derive(Debug, Clone)]
+pub struct FunctionalCall {
+    /// The object.
+    pub object: Expr,
+    /// The method's name.
+    pub name: String,
+    /// The parameters of the method, which the arguments are converted to.
+    pub params: Vec<Class>,
+    /// The arguments.
+    pub args: Vec<Expr>,
 }
 
 /// The kinds of expressions.
@@ -419,6 +448,8 @@ pub enum ExprKind {
     Range(Box<Range>),
     /// A closure, as an index into [`Program::closures`].
     Closure(usize),
+    /// The immutable copy of a list or map that an `@Immutable` class keeps.
+    ImmutableCopy(Box<Expr>),
     /// `this`
     This,
     /// The closest object around `this`, itself included, that has this class.
@@ -530,6 +561,22 @@ pub enum ExprKind {
         args: Vec<Expr>,
         /// Which operator is used.
         access: Access,
+    },
+    /// `object(args)` or `object.call(args)` for an object whose type only has
+    /// one abstract method, which is called.
+    CallFunctional(Box<FunctionalCall>),
+    /// `object."$name"` or `object."$name"(args)`
+    Computed(Box<Computed>),
+    /// `object."$name" = value`
+    SetComputed {
+        /// The object.
+        object: Box<Expr>,
+        /// The property's name.
+        name: Box<Expr>,
+        /// The new value.
+        value: Box<Expr>,
+        /// Whether `null` as the object is ignored.
+        safe: bool,
     },
     /// An operator that calls a method.
     Operate(Operator, Box<Expr>, Box<Expr>),

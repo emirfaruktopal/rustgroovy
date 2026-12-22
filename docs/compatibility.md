@@ -75,6 +75,11 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
 - Text always follows the `en_US` locale, whatever the system's is. For example
   `String.format('%.2f', 3.14159)` gives `3.14`, while Apache Groovy on a Turkish
   system gives `3,14`.
+- `File.deleteDir()` removes a symbolic link inside the directory but not what it
+  points to. Apache Groovy also empties a directory behind a link.
+- Properties whose name starts with a capital letter by mistake, as in
+  `file.Directory`, throw `MissingPropertyException`. Apache Groovy finds the
+  getter.
 
 ### Refused on purpose
 
@@ -108,6 +113,26 @@ until they behave the same:
 - the cause, `errorIndex` and `parsedString` of a `DateTimeParseException`
 - a value that has to be converted for a setter that a category or `metaClass`
   adds
+- computed names in `obj.&"$name"`, `obj.@"$name"` and `super."$name"`, null as a
+  name, compound assignment with `?.`, and the values that a failed `assert`
+  shows if its condition has a computed name
+- properties of `@Immutable` classes of other collection types than `List` and
+  `Map`, and other maps than those written as `[a: 1]`
+- locales other than `ENGLISH`, `US` and `ROOT`, and `ofPattern` with `ROOT`,
+  because Java then writes other names of days and months
+- `new BigDecimal(text)` for text that is not a number, and dividing a
+  `BigDecimal` by zero with a rounding mode, because Java has many different
+  messages for them
+- system properties that Java sets, except `java.io.tmpdir`, `user.dir`,
+  `os.name` (not on Windows), `file.separator`, `path.separator` and
+  `line.separator`
+- `subList` of other lists than an `ArrayList`, a sub list or an immutable list,
+  and `subList(range)`
+- in `BitSet`: shifts, `valueOf`, `stream`, `toLongArray`, `toByteArray`, null
+  or missing arguments, and bit sets in `toJson`
+- the class of an iterator, as in `list.iterator().class`
+- array types such as `String[]` and `int[]`, except for the last parameter of a
+  method (`String... names`)
 
 ### The REPL
 

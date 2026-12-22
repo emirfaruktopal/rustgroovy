@@ -672,7 +672,7 @@ fn write_object(host: &mut dyn Host, value: Value, out: &mut Vec<u16>) -> Result
             write(host, entry_value, out)?;
             push(out, "}");
         }
-        Some(Object::Closure(_)) => {
+        Some(Object::Closure(_)) if class == Class::Closure => {
             let content = delegate_content(host, value, None)?;
             write_map(host, content, out)?;
         }
@@ -685,6 +685,7 @@ fn write_object(host: &mut dyn Host, value: Value, out: &mut Vec<u16>) -> Result
         }
         Some(
             Object::List(_)
+            | Object::SubList(_)
             | Object::Set(_)
             | Object::Array(_)
             | Object::Range(_)

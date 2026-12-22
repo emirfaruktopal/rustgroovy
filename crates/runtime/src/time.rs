@@ -1,9 +1,11 @@
-//! The values of `java.time`: how they look, compare and hash.
+//! The values of `java.time` and the constants of other libraries: how they
+//! look, compare and hash.
 
 use std::fmt::{self, Display, Formatter};
 use std::rc::Rc;
 
 use crate::Class;
+use crate::decimal::ROUNDING_MODES;
 
 /// Nanoseconds in a second.
 pub const SECOND: i64 = 1_000_000_000;
@@ -55,7 +57,11 @@ pub const UNITS: [(&str, &str); 16] = [
     ("FOREVER", "Forever"),
 ];
 
-/// A value of `java.time`.
+/// The constants of `java.util.Locale` that exist here and their text. All of
+/// them format numbers and change letters in the same way.
+pub const LOCALES: [(&str, &str); 3] = [("ENGLISH", "en"), ("US", "en_US"), ("ROOT", "")];
+
+/// A value of `java.time`, or a constant of another library class.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Time {
     /// A `LocalDate`.
@@ -81,6 +87,10 @@ pub enum Time {
     Month(u8),
     /// A `ChronoUnit`, by its place in [`UNITS`].
     Unit(u8),
+    /// A `RoundingMode`, by its place in [`ROUNDING_MODES`].
+    Rounding(u8),
+    /// A `Locale`, by its place in [`LOCALES`].
+    Locale(u8),
     /// A `DateTimeFormatter`, by its pattern or the name of its constant.
     /// No valid pattern is such a name.
     Formatter(Rc<str>),
@@ -197,6 +207,8 @@ impl Display for Time {
             Self::DayOfWeek(day) => out.write_str(DAYS[usize::from(day)]),
             Self::Month(month) => out.write_str(MONTHS[usize::from(month)]),
             Self::Unit(unit) => out.write_str(UNITS[usize::from(unit)].1),
+            Self::Rounding(mode) => out.write_str(ROUNDING_MODES[usize::from(mode)]),
+            Self::Locale(locale) => out.write_str(LOCALES[usize::from(locale)].1),
             Self::Formatter(ref pattern) => out.write_str(pattern),
         }
     }
@@ -214,6 +226,8 @@ impl Time {
             Self::DayOfWeek(_) => Class::DayOfWeek,
             Self::Month(_) => Class::Month,
             Self::Unit(_) => Class::ChronoUnit,
+            Self::Rounding(_) => Class::RoundingMode,
+            Self::Locale(_) => Class::Locale,
             Self::Formatter(_) => Class::DateTimeFormatter,
         }
     }
@@ -237,7 +251,8 @@ impl Time {
             }
             (Self::DayOfWeek(a), Self::DayOfWeek(b))
             | (Self::Month(a), Self::Month(b))
-            | (Self::Unit(a), Self::Unit(b)) => place(*a, *b),
+            | (Self::Unit(a), Self::Unit(b))
+            | (Self::Rounding(a), Self::Rounding(b)) => place(*a, *b),
             _ => return None,
         })
     }
@@ -262,7 +277,12 @@ impl Time {
             } => years
                 .wrapping_add(months.rotate_left(8))
                 .wrapping_add(days.rotate_left(16)),
-            Self::DayOfWeek(_) | Self::Month(_) | Self::Unit(_) | Self::Formatter(_) => {
+            Self::Locale(locale) => [3241, 3_118_343, 0][usize::from(locale)],
+            Self::DayOfWeek(_)
+            | Self::Month(_)
+            | Self::Unit(_)
+            | Self::Rounding(_)
+            | Self::Formatter(_) => {
                 return None;
             }
         })

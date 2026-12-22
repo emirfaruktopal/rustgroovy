@@ -10,8 +10,10 @@ results as [Apache Groovy](https://groovy-lang.org/) 6.0.1.
 > failed `assert` shows the values of its condition like Groovy's power
 > assertions. Small DSLs work with `methodMissing` and the other hooks of
 > objects, `metaClass`, categories with `use`, `@Canonical` and `@Immutable`.
-> Assertions with their own message, other annotations, methods with a variable
-> number of arguments and most of the Java library do not work yet and are
+> Of the libraries, `File`, `groovy.json`, most of `java.time` without time
+> zones, `printf` and `String.format`, and `RoundingMode` are there, with
+> `import` where Groovy needs it. Array types, static imports, other
+> annotations, threads and most of the Java library do not work yet and are
 > refused with a "not supported yet" message. The [roadmap](docs/roadmap.md)
 > shows what comes next.
 
@@ -49,6 +51,10 @@ rustgroovy repl                      # type code and see its value
 | 1 | The script threw an exception, is not valid Groovy, or could not be read |
 | 2 | Wrong command line usage |
 | 3 | The script needs something not supported yet |
+
+[tests/conformance/scripts](tests/conformance/scripts) has longer examples: a
+log analysis, reports from CSV and JSON, sorting files into directories, a
+build DSL and more.
 
 ## Testing
 

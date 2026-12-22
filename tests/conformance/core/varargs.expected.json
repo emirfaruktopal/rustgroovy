@@ -1,0 +1,7 @@
+{
+  "script_hash": "cf2450369a041c9b",
+  "stdout": "0 \n1 a\n2 a|b1\n2 x|y\nt []\nt [1, [2], null]\n0\n6\none 1\nmany 2\nmany 0\n[a, b]\n[1, 2.5, null]\nx\n2\np+q\nNo signature of method: total for class: varargs is applicable for argument types: (String) values: [1]\n",
+  "ending": {
+    "status": "completed"
+  }
+}

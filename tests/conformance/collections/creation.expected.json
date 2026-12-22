@@ -1,0 +1,7 @@
+{
+  "script_hash": "2a84f3283e474b62",
+  "stdout": "a1\ncba\nx1y\n[1, 2] [1, 2, 3] []\n[b:1, a:2]\n[3, 1]\n[zeta:1, mid:3, alpha:2]\n[zeta, alpha, mid]\n[a:4, b:5, c:3]\n[1:y, 2:x]\n[a:2, aa:3, b:1]\na b c k1 k2 k3 k4 k5 k6 k7 k8 k9\n[a:1, b:2]\nrefused [a:1]\nrefused [a:1]\nrefused [a:1]\nrefused [a:1]\nrefused [a:1]\nrefused [a:1]\nheLLo\n",
+  "ending": {
+    "status": "completed"
+  }
+}

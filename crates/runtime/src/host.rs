@@ -46,6 +46,9 @@ pub trait Host {
 
     /// The name of the class of a closure in the script.
     fn closure_class(&self, index: usize) -> String;
+
+    /// The classes of the parameters of closure number `index`.
+    fn closure_params(&self, index: usize) -> Vec<Class>;
 }
 
 impl dyn Host + '_ {
@@ -134,5 +137,8 @@ impl Host for Plain {
     }
     fn closure_class(&self, index: usize) -> String {
         format!("Script1$_run_closure{}", index + 1)
+    }
+    fn closure_params(&self, _: usize) -> Vec<Class> {
+        Vec::new()
     }
 }

@@ -122,8 +122,11 @@ impl Interpreter<'_> {
                 return Err(Box::new(Fault::Thrown(value, expr.span)));
             }
             Stmt::Assert {
-                condition, text, ..
-            } => self.assert(condition, text)?,
+                condition,
+                message,
+                text,
+                values,
+            } => self.assert(condition, message.as_ref(), text, values)?,
         }
         Ok(Flow::Next)
     }
@@ -205,8 +208,15 @@ impl Interpreter<'_> {
             return Err(Box::new(Diagnostic::unsupported(feature, expr.span)).into());
         }
         for (index, (variable, declare)) in variables.iter().enumerate() {
+            let is_past = matches!(
+                self.heap().object(value),
+                Some(Object::Array(array)) if index >= array.items.len()
+            );
             let index = Value::Integer(index as i32);
-            let item = self.get_index(value, index).map_err(at(expr.span))?;
+            let item = match is_past {
+                true => Value::Null,
+                false => self.get_index(value, index).map_err(at(expr.span))?,
+            };
             if *declare {
                 self.declare_variable(*variable, Some(item))
             } else {
@@ -278,16 +288,30 @@ impl Interpreter<'_> {
         let Some(class) = Class::named(class) else {
             return Err(Fault::unsupported(format!("catching {class}")));
         };
+        let property = match &message {
+            Some(message) if class.name() == "groovy.lang.MissingPropertyException" => {
+                self.name_in_message(message)
+            }
+            _ => None,
+        };
         let message = match message {
             Some(message) => self.state.heap.string(message),
             None => Value::Null,
         };
         let object = Object::Instance(Box::new(Instance {
             class,
-            fields: vec![message, Value::Null],
+            fields: [message, Value::Null].into_iter().chain(property).collect(),
             captured: Default::default(),
         }));
         Ok(self.state.heap.allocate(object))
+    }
+
+    /// The name that a `MissingPropertyException` keeps after its message and
+    /// cause. Groovy keeps none if its message starts in another way.
+    pub(crate) fn name_in_message(&mut self, message: &str) -> Option<Value> {
+        let rest = message.strip_prefix("No such property: ")?;
+        let (name, _) = rest.split_once(" for class: ")?;
+        Some(self.state.heap.string(name))
     }
 
     /// `try (resource) { body }`

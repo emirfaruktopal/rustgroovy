@@ -11,6 +11,8 @@ mod statement;
 mod traits;
 mod transform;
 
+pub use expression::is_closure_method;
+
 use std::collections::{HashMap, HashSet};
 
 use rustgroovy_ast as ast;

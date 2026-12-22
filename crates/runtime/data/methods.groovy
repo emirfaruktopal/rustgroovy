@@ -10,11 +10,12 @@ def types = [Integer, Long, Short, Byte, Character, Boolean, Float, Double, BigI
              String, org.codehaus.groovy.runtime.GStringImpl, ArrayList, LinkedHashMap, HashMap, TreeMap,
              MapWithDefault, LinkedHashSet, HashSet, [a: 1].keySet().getClass(), [a: 1].values().getClass(),
              [a: 1].entrySet().getClass(), [a: 1].entrySet()[0].getClass(), IntRange, NumberRange, ObjectRange,
-             EmptyRange, Object[], String[], StringBuffer, StringBuilder, java.util.regex.Pattern,
+             EmptyRange, Object[], String[], int[], long[], double[], StringBuffer, StringBuilder, java.util.regex.Pattern,
              java.util.regex.Matcher, File, BufferedWriter, groovy.json.JsonSlurper, groovy.json.JsonBuilder,
              groovy.json.JsonDelegate, org.apache.groovy.json.internal.LazyMap,
              java.time.LocalDate, java.time.LocalTime, java.time.LocalDateTime, java.time.Duration, java.time.Period,
              java.time.DayOfWeek, java.time.Month, java.time.temporal.ChronoUnit,
+             java.math.RoundingMode, Locale, [].subList(0, 0).getClass(), BitSet,
              java.time.format.DateTimeFormatter, Closure]
 def closure = { -> }.getClass()
 def script = new GroovyShell().parse('1').class
@@ -32,7 +33,8 @@ def show = { type, name ->
     added.each { println it }
     // Methods that can be called although Groovy never suggests them.
     println '+'
-    def hidden = type.methods.findAll { it.default || type == Closure }.collect(signature)
+    def isPublic = java.lang.reflect.Modifier.isPublic(type.modifiers)
+    def hidden = type.methods.findAll { it.default || type == Closure || !isPublic }.collect(signature)
     (hidden - methods - added).unique().each { println it }
 }
 types.each { show(it, it.name) }
@@ -41,6 +43,12 @@ show(script, 'groovy.lang.Script')
 show(new GroovyShell().evaluate('class Sample {}; Sample'), 'java.lang.Object')
 show(new GroovyShell().evaluate('enum Sample { A }; Sample'), 'java.lang.Enum')
 show(Throwable, 'java.lang.Throwable')
+// The exceptions that have more than that.
+[GroovyRuntimeException, MissingFieldException, MissingMethodException, MissingPropertyException,
+ ReadOnlyPropertyException, ClassNotFoundException, ExceptionInInitializerError,
+ java.time.format.DateTimeParseException, IllegalFormatConversionException, MissingFormatArgumentException,
+ MissingResourceException, UnknownFormatConversionException,
+ java.util.regex.PatternSyntaxException].each { show(it, it.name) }
 show(Class, 'java.lang.Class')
 // What the interfaces add that a class of a script can implement.
 def shell = new GroovyShell()

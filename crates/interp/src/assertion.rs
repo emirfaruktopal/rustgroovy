@@ -2,12 +2,15 @@
 //! parts of its condition below them, as Groovy's `AssertionRenderer` does.
 
 use rustgroovy_diagnostics::Diagnostic;
-use rustgroovy_runtime::{Fault, Host, Text, Value, class_name, identity, inspect, to_text};
-use rustgroovy_sema::hir::Expr;
+use rustgroovy_runtime::{
+    Fault, Host, Object, Text, Value, class_name, identity, inspect, to_java_text, to_text,
+};
+use rustgroovy_sema::hir::{Expr, ExprKind};
 
 use crate::exec::is_unsupported;
 use crate::{Interpreter, Result, at};
 
+const POWER_ERROR: &str = "org.codehaus.groovy.runtime.powerassert.PowerAssertionError";
 const NEWLINE: u16 = b'\n' as u16;
 const RETURN: u16 = b'\r' as u16;
 
@@ -15,7 +18,9 @@ impl Interpreter<'_> {
     pub(crate) fn assert(
         &mut self,
         condition: &Expr,
+        message: Option<&Expr>,
         text: &std::result::Result<String, &'static str>,
+        values: &[(String, Expr)],
     ) -> Result<()> {
         let mark = self.records.len();
         let result = match (self.condition(condition), text) {
@@ -25,18 +30,47 @@ impl Interpreter<'_> {
                 Err(Box::new(Diagnostic::unsupported(*feature, condition.span)).into())
             }
             (Ok(false), Ok(text)) => {
-                let fault = match self.power_message(text, mark) {
-                    Ok(message) => Fault::exception(
-                        "org.codehaus.groovy.runtime.powerassert.PowerAssertionError",
-                        message,
-                    ),
-                    Err(fault) => fault,
+                let fault = match message {
+                    Some(message) if !matches!(message.kind, ExprKind::Null) => {
+                        self.failed_with_message(message, text, values)
+                    }
+                    _ => self
+                        .power_message(text, mark)
+                        .map(|message| Fault::exception(POWER_ERROR, message)),
                 };
-                Err(at(condition.span)(fault))
+                Err(at(condition.span)(fault.unwrap_or_else(|fault| fault)))
             }
         };
         self.records.truncate(mark);
         result
+    }
+
+    /// The fault of a failed `assert condition : message`.
+    fn failed_with_message(
+        &mut self,
+        message: &Expr,
+        condition: &str,
+        values: &[(String, Expr)],
+    ) -> Result<Box<Fault>> {
+        let mut text = condition.to_owned();
+        for (index, (name, value)) in values.iter().enumerate() {
+            let value = self.eval(value)?;
+            let value = to_text(self, value)?.to_output();
+            let before = if index == 0 { ". Values: " } else { ", " };
+            text += &format!("{before}{name} = {value}");
+        }
+        let message = self.eval(message)?;
+        let is_empty = match self.heap().object(message) {
+            Some(Object::String(text)) => text.is_empty(),
+            _ => message == Value::Null,
+        };
+        if is_empty {
+            return Ok(Fault::exception(POWER_ERROR, text));
+        }
+        self.kept.push(message);
+        let message = to_java_text(self, message)?.to_output();
+        let text = format!("{message}. Expression: {text}");
+        Ok(Fault::exception("java.lang.AssertionError", text))
     }
 
     fn power_message(&mut self, text: &str, mark: usize) -> Result<String> {

@@ -1,0 +1,9 @@
+{
+  "script_hash": "d3141fdfea6ad8f9",
+  "stdout": "only 3 apples. Expression: (stock.apples > 5)\n",
+  "ending": {
+    "status": "exception",
+    "class": "java.lang.AssertionError",
+    "message": "no pears in [apples:3]. Expression: stock.pears"
+  }
+}

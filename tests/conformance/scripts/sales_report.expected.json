@@ -1,0 +1,7 @@
+{
+  "script_hash": "338d896d2f633978",
+  "stdout": "No quantity: [date:2024-03-09, region:East, product:Chair, quantity:, price:45.00]\n\nPer region\n-----------------\nEast       139.93\nNorth      766.50\nSouth      568.00\n\nPer month\n-------------------\n2024-01      811.50\n2024-02      437.93\n2024-03      225.00\n\nPer product\n-----------------------\nChair            630.00\nDesk, small      479.50\nLamp \"Sun\"       364.93\n\nTotal: 1474.43\nAverage sale: 245.74\nBest sale: [date:2024-01-17, product:Chair, total:450.00]\nEast: 2024-02=7\nNorth: 2024-01=3 2024-02=4 2024-03=12\nSouth: 2024-01=10 2024-02=1\n",
+  "ending": {
+    "status": "completed"
+  }
+}

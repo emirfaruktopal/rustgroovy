@@ -3,7 +3,7 @@ use std::rc::Rc;
 use num_bigint::BigInt;
 use rustgroovy_regex::Regex;
 
-use crate::{BigDecimal, Class, Cursor, Handle, Heap, Table, Text, TextBuilder, Time};
+use crate::{BigDecimal, BitSet, Class, Cursor, Handle, Heap, Table, Text, TextBuilder, Time};
 
 /// A Groovy value. Everything that Java keeps in an object with an identity or
 /// of variable size is on the [`Heap`].
@@ -38,6 +38,10 @@ pub enum Object {
     BigDecimal(BigDecimal),
     /// An `ArrayList`.
     List(List),
+    /// What `list.subList(from, to)` returns.
+    SubList(SubList),
+    /// A `BitSet`.
+    BitSet(BitSet),
     /// A map.
     Map(Map),
     /// What `map.withDefault { ... }` returns.
@@ -120,6 +124,22 @@ pub struct List {
     /// The items.
     pub items: Vec<Value>,
     /// Counts how often items were added or removed.
+    pub changes: u32,
+}
+
+/// A part of an `ArrayList`, which shares its items.
+#[derive(Debug, Clone, Copy)]
+pub struct SubList {
+    /// The `ArrayList` with the items.
+    pub list: Value,
+    /// The part that this is a part of.
+    pub parent: Option<Value>,
+    /// The place of the first item in the `ArrayList`.
+    pub from: usize,
+    /// The number of items.
+    pub len: usize,
+    /// The changes of the `ArrayList` that this part knows about. After any
+    /// other change, Java refuses to use it.
     pub changes: u32,
 }
 
@@ -232,7 +252,7 @@ impl Range {
 /// An array of objects.
 #[derive(Debug, Clone)]
 pub struct Array {
-    /// `ObjectArray` or `StringArray`.
+    /// One of the classes that have an `element`.
     pub class: Class,
     /// The items.
     pub items: Vec<Value>,
@@ -306,6 +326,8 @@ pub enum ClosureKind {
     Memoized(Value, Value),
     /// Calls another closure until the result is not such a closure.
     Trampoline(Value),
+    /// An object of an interface whose abstract methods call another closure.
+    Proxy(Class, Value),
 }
 
 impl Object {
@@ -321,10 +343,15 @@ impl Object {
             | Self::File(_)
             | Self::Writer(_)
             | Self::Json(Json::Slurper)
+            | Self::BitSet(_)
             | Self::Time(_) => {}
             Self::Json(Json::Builder(content) | Json::Delegate(content)) => out.push(*content),
             Self::GString(string) => out.extend(&string.values),
             Self::List(list) => out.extend(&list.items),
+            Self::SubList(part) => {
+                out.push(part.list);
+                out.extend(part.parent);
+            }
             Self::Array(array) => out.extend(&array.items),
             Self::Map(map) => out.extend(map.table.values()),
             Self::Set(set) => out.extend(set.table.values()),
@@ -352,7 +379,9 @@ impl Object {
                     ClosureKind::Composed(a, b) | ClosureKind::Memoized(a, b) => {
                         out.extend([*a, *b]);
                     }
-                    ClosureKind::Method(value, _) | ClosureKind::Trampoline(value) => {
+                    ClosureKind::Method(value, _)
+                    | ClosureKind::Trampoline(value)
+                    | ClosureKind::Proxy(_, value) => {
                         out.push(*value);
                     }
                 }
@@ -373,12 +402,14 @@ impl Object {
             Self::Map(map) => map.table.size(),
             Self::Set(set) => set.table.size(),
             Self::Buffer(buffer) => buffer.text.len(),
+            Self::BitSet(bits) => bits.size() / 8,
             Self::File(path) => path.len(),
             Self::Writer(path) => path.as_ref().map_or(0, |path| path.len()),
             Self::Matcher(matcher) => size_of::<Matcher>() + matcher.text.len(),
             Self::Closure(_) => size_of::<Closure>(),
             Self::Instance(instance) => size_of::<Instance>() + size_of_val(&instance.fields[..]),
-            Self::MapWithDefault { .. }
+            Self::SubList(_)
+            | Self::MapWithDefault { .. }
             | Self::View(_)
             | Self::Entry(_)
             | Self::Pattern(_)
@@ -412,6 +443,7 @@ impl Value {
                 Object::BigInteger(_) => Class::BigInteger,
                 Object::BigDecimal(_) => Class::BigDecimal,
                 Object::List(list) => list.class,
+                Object::SubList(_) => Class::SubList,
                 Object::Map(map) => map.class,
                 Object::MapWithDefault { .. } => Class::MapWithDefault,
                 Object::Set(set) => set.class,
@@ -422,6 +454,7 @@ impl Value {
                 Object::Buffer(buffer) => buffer.class,
                 Object::Pattern(_) => Class::Pattern,
                 Object::Matcher(_) => Class::Matcher,
+                Object::BitSet(_) => Class::BitSet,
                 Object::File(_) => Class::File,
                 Object::Writer(_) => Class::BufferedWriter,
                 Object::Json(Json::Slurper) => Class::JsonSlurper,
@@ -431,7 +464,10 @@ impl Value {
                 // The interpreter refuses to call methods of a metaclass, so
                 // its own class does not show.
                 Object::MetaClass { .. } => Class::Object,
-                Object::Closure(_) => Class::Closure,
+                Object::Closure(closure) => match closure.kind {
+                    ClosureKind::Proxy(class, _) => class,
+                    _ => Class::Closure,
+                },
                 Object::Instance(instance) => instance.class,
                 Object::Iterator(_) => Class::iterator(),
                 Object::Variable(value) => return value.class(heap),
@@ -448,6 +484,14 @@ impl Value {
     pub fn as_string(self, heap: &Heap) -> Option<&Text> {
         match heap.object(self) {
             Some(Object::String(text)) => Some(text),
+            _ => None,
+        }
+    }
+
+    /// The interface and closure of an object that was made from a closure.
+    pub fn as_proxy(self, heap: &Heap) -> Option<(Class, Value)> {
+        match self.as_closure(heap)?.kind {
+            ClosureKind::Proxy(class, closure) => Some((class, closure)),
             _ => None,
         }
     }

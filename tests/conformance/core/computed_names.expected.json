@@ -1,0 +1,7 @@
+{
+  "script_hash": "c2b36f2d4534ee83",
+  "stdout": "10\n10\nAda\n31\nAda: 35\nAda: 35\n42\nGROOVY\nyvoorg\n6\n[port:80, host:localhost, hosts:2]\nlocalhost\nnull\n[1, 2]\n[1, 2]\n[30, 10, 20]\nhello Ada\nMissingPropertyException: No such property: colour for class: Account\nMissingMethodException: No signature of method: close for class: Account is applicable for argument types: (Integer) values: [1]\n[value, target, name, value, target]\nGrace: 7\n",
+  "ending": {
+    "status": "completed"
+  }
+}

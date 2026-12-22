@@ -14,6 +14,8 @@ pub struct Table {
     changes: u32,
     /// How many buckets a `HashMap` of Java would have, which decides its order.
     java_buckets: usize,
+    /// The ids of a sorted map in the order of its keys.
+    sorted: Option<Vec<u64>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -39,6 +41,29 @@ impl Table {
         Self {
             java_buckets: capacity.next_power_of_two(),
             ..Self::default()
+        }
+    }
+
+    /// An empty table for a sorted map. The caller sorts the keys.
+    pub fn sorted() -> Self {
+        Self {
+            sorted: Some(Vec::new()),
+            ..Self::default()
+        }
+    }
+
+    /// The ids of a sorted map in the order of its keys.
+    pub fn sorted_ids(&self) -> Option<&[u64]> {
+        self.sorted.as_deref()
+    }
+
+    /// Adds an entry to a sorted map as number `at`.
+    pub fn insert_sorted(&mut self, at: usize, hash: i32, key: Value, value: Value) {
+        self.insert(hash, key, value);
+        if let Some(sorted) = &mut self.sorted
+            && let Some(id) = sorted.pop()
+        {
+            sorted.insert(at, id);
         }
     }
 
@@ -126,6 +151,9 @@ impl Table {
             live: true,
         });
         self.buckets[bucket] = self.entries.len() as u32;
+        if let Some(sorted) = &mut self.sorted {
+            sorted.push(self.next_id);
+        }
         self.next_id += 1;
         self.live += 1;
         self.changes = self.changes.wrapping_add(1);
@@ -156,6 +184,9 @@ impl Table {
     pub fn remove(&mut self, id: u64) {
         if let Some(at) = self.place(id) {
             self.entries[at].live = false;
+            if let Some(sorted) = &mut self.sorted {
+                sorted.retain(|other| *other != id);
+            }
             self.live -= 1;
             self.changes = self.changes.wrapping_add(1);
         }
@@ -165,6 +196,9 @@ impl Table {
     pub fn clear(&mut self) {
         self.buckets.clear();
         self.entries.clear();
+        if let Some(sorted) = &mut self.sorted {
+            sorted.clear();
+        }
         self.live = 0;
         self.changes = self.changes.wrapping_add(1);
     }

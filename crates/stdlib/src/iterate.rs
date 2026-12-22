@@ -44,7 +44,11 @@ pub(crate) fn similar_map(host: &mut dyn Host, like: Value) -> Value {
         Some(Class::TreeMap) => Class::TreeMap,
         _ => Class::LinkedHashMap,
     };
-    let map = host.heap_mut().map(class, Table::default());
+    let table = match class {
+        Class::TreeMap => Table::sorted(),
+        _ => Table::default(),
+    };
+    let map = host.heap_mut().map(class, table);
     host.keep(map);
     map
 }
@@ -85,7 +89,10 @@ fn add_entry(host: &mut dyn Host, map: Value, entry: Value) -> Result<()> {
     }
     let (key, value) = match host.object(entry) {
         Some(Object::Entry(_)) => entry_parts(host, entry),
-        Some(Object::List(_) | Object::Array(_)) => {
+        Some(Object::Array(array)) if array.class.is_primitive_array() => {
+            return host.unsupported("an array of numbers as an entry");
+        }
+        Some(Object::List(_) | Object::SubList(_) | Object::Array(_)) => {
             let items = items_of(host, entry)?;
             let item = |at: usize| items.get(at).copied().unwrap_or(Value::Null);
             (item(0), item(1))
@@ -257,17 +264,18 @@ pub(crate) fn call(
         }
         ("plus", [other]) if !is_map && is_container(host, receiver) => {
             let mut items = kept_items(host, receiver)?;
-            let is_array = other.is(host.heap(), Class::ObjectArray);
-            if other.is(host.heap(), Class::Iterable) || is_array {
+            let element = receiver.class(host.heap()).and_then(Class::element);
+            // Only an array takes the items of another one.
+            let is_array = |class: Class| class.element().is_some() && !class.is_primitive_array();
+            let joins = element.is_some() && other.class(host.heap()).is_some_and(is_array);
+            if other.is(host.heap(), Class::Iterable) || joins {
                 items.extend(items_of(host, *other)?);
             } else {
                 items.push(*other);
             }
-            if let Some(Object::Array(array)) = host.object(receiver)
-                && array.class == Class::StringArray
-            {
+            if let Some(element) = element.filter(|element| *element != Class::Object) {
                 for item in &mut items {
-                    *item = cast(host, *item, Class::String)?;
+                    *item = cast(host, *item, element)?;
                     host.keep(*item);
                 }
             }
@@ -364,6 +372,7 @@ fn without_args(host: &mut dyn Host, receiver: Value, name: &str) -> Result<Opti
         }
         "sum" if !is_map => sum(host, receiver, None, None)?,
         "min" | "max" if !is_map => {
+            check_numbers(host, receiver, name)?;
             let mut best = Value::Null;
             for item in kept_items(host, receiver)? {
                 if item == Value::Null {
@@ -412,10 +421,19 @@ fn without_args(host: &mut dyn Host, receiver: Value, name: &str) -> Result<Opti
                 "last" => items.last(),
                 _ => items.first(),
             };
+            if let Some(Object::Array(array)) = host.object(receiver)
+                && item.is_none()
+            {
+                let of = match name {
+                    "last" if !array.class.is_primitive_array() => " element from",
+                    _ => " for",
+                };
+                let message = format!("Cannot access {name}(){of} an empty array");
+                return Err(no_element(message));
+            }
             let name = if name == "last" { "last" } else { "first" };
             let kind = match host.object(receiver) {
-                Some(Object::List(_)) => "List",
-                Some(Object::Array(_)) => "Array",
+                Some(Object::List(_) | Object::SubList(_)) => "List",
                 Some(Object::Range(_)) if item.is_none() => {
                     return host.unsupported("the first item of an empty range");
                 }
@@ -592,6 +610,7 @@ fn with_closure(
             counts
         }
         "min" | "max" => {
+            check_numbers(host, receiver, name)?;
             let compares = max_params(host, closure) != 1;
             let mut best: Option<(Value, Value)> = None;
             while let Some(item) = each.next(host)? {
@@ -708,6 +727,10 @@ fn with_closure_later(
         "sum" if !is_map => sum(host, receiver, None, Some(closure))?,
         "average" if !is_map => average(host, receiver, Some(closure))?,
         "sort" if !is_map => sort(host, receiver, true, Some(closure))?,
+        "sort" if is_map && closure.as_proxy(host.heap()).is_some() => {
+            // Groovy sorts the keys by the comparator then.
+            return host.unsupported("sorting a map by a comparator");
+        }
         "sort" | "toSorted" if is_map => {
             let items = kept_items(host, receiver)?;
             let items = sorted(host, &items, Some(closure))?;
@@ -779,11 +802,17 @@ fn inject(
     let split = each.entries && max_params(host, closure) == 3;
     let mut result = match start {
         Some(start) => start,
-        None => each.next(host)?.ok_or_else(|| {
-            no_element(
-                "Cannot call inject() on an empty iterable without passing an initial value.",
-            )
-        })?,
+        None => {
+            let kind = match host.object(receiver) {
+                Some(Object::Array(array)) if !array.class.is_primitive_array() => "array",
+                _ => "iterable",
+            };
+            each.next(host)?.ok_or_else(|| {
+                no_element(format!(
+                    "Cannot call inject() on an empty {kind} without passing an initial value."
+                ))
+            })?
+        }
     };
     let kept = host.kept();
     host.keep(result);
@@ -900,9 +929,25 @@ fn sum(
     let mut each = Each::new(host, receiver, closure.unwrap_or(Value::Null))?;
     let kept = host.kept();
     let mut total = start;
+    let element = receiver
+        .class(host.heap())
+        .filter(|class| class.is_primitive_array())
+        .and_then(Class::element);
+    if let Some(element) = element {
+        match closure {
+            Some(_) => check_numbers(host, receiver, "sum")?,
+            None => total = Some(cast(host, start.unwrap_or(Value::Integer(0)), element)?),
+        }
+    }
     while let Some(mut item) = each.next(host)? {
         if closure.is_some() {
             item = each.call(host, item)?;
+            if let Some(element) = element {
+                item = match (item, element) {
+                    (Value::Null, Class::PrimitiveDouble) => Value::Double(f64::NAN),
+                    _ => cast(host, item, element)?,
+                };
+            }
         }
         host.keep(item);
         let next = match total {
@@ -915,6 +960,21 @@ fn sum(
         total = Some(next);
     }
     Ok(total.unwrap_or(Value::Null))
+}
+
+/// Fails for an empty array of numbers like Groovy's methods for those.
+fn check_numbers(host: &mut dyn Host, receiver: Value, name: &str) -> Result<()> {
+    match host.object(receiver) {
+        Some(Object::Array(array))
+            if array.class.is_primitive_array() && array.items.is_empty() =>
+        {
+            Err(Fault::exception(
+                "java.lang.UnsupportedOperationException",
+                format!("Accessing {name}() is unsupported for an empty array"),
+            ))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// What Java says when a sum is null.
@@ -954,10 +1014,15 @@ fn join(host: &mut dyn Host, receiver: Value, separator: Value) -> Result<Value>
 
 /// Replaces the items of a list or array.
 fn replace_items(host: &mut dyn Host, receiver: Value, new: Vec<Value>) -> Result<()> {
+    crate::list::check_current(host, receiver)?;
     match host.heap_mut().object_mut(receiver) {
         Some(Object::List(list)) if list.class == Class::ArrayList => {
             list.items = new;
             list.changes = list.changes.wrapping_add(1);
+        }
+        Some(Object::SubList(part)) => {
+            let len = part.len;
+            host.heap_mut().splice(receiver, 0..len, new);
         }
         Some(Object::Array(array)) => array.items = new,
         Some(Object::Range(_) | Object::List(_)) => return Err(unsupported_operation()),
@@ -983,8 +1048,20 @@ fn sort(
         };
     }
     if mutate && (is_list || is_array) {
-        replace_items(host, receiver, items)?;
-        return Ok(receiver);
+        if let Some(Object::SubList(_)) = host.object(receiver) {
+            // Java replaces the items one by one, which does not count as a change.
+            crate::list::check_current(host, receiver)?;
+            let old = host.heap_mut().items_mut(receiver).unwrap_or_default();
+            old.copy_from_slice(&items);
+        } else {
+            replace_items(host, receiver, items)?;
+        }
+        // For a comparator, this is the method of `java.util.List`.
+        let by_comparator = closure.is_some_and(|closure| closure.as_proxy(host.heap()).is_some());
+        return Ok(match is_list && by_comparator {
+            true => Value::Null,
+            false => receiver,
+        });
     }
     if is_array {
         return similar_or_array(host, receiver, items);
@@ -1117,9 +1194,11 @@ fn combinations(host: &mut dyn Host, receiver: Value) -> Result<Vec<Vec<Value>>>
 
 fn minus(host: &mut dyn Host, receiver: Value, other: Value) -> Result<Value> {
     let items = kept_items(host, receiver)?;
-    let many = other.is(host.heap(), Class::Iterable) || other.is(host.heap(), Class::ObjectArray);
+    let from_array = receiver.is(host.heap(), Class::ObjectArray);
+    let many = other.is(host.heap(), Class::Iterable)
+        || (from_array && other.is(host.heap(), Class::ObjectArray));
     let removed = match (other, many) {
-        (Value::Null, _) if !receiver.is(host.heap(), Class::ObjectArray) => vec![Value::Null],
+        (Value::Null, _) if !from_array => vec![Value::Null],
         (_, true) => kept_items(host, other)?,
         _ => vec![other],
     };

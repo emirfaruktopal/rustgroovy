@@ -1,0 +1,7 @@
+{
+  "script_hash": "b812f3f300d26804",
+  "stdout": "true\n[directories/a, directories/a/b, directories/a/b/w.txt, directories/x.txt, directories/y.csv]\n[directories/a, directories/a/b]\ndirectories/x.txt\ndirectories/a\ntrue\nfalse\n1 and more\n11\nfalse\nfalse\nfalse\ntrue\nfalse\ntrue\n",
+  "ending": {
+    "status": "completed"
+  }
+}

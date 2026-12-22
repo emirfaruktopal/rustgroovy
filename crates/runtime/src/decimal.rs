@@ -16,6 +16,19 @@ pub enum DecimalError {
 
 use DecimalError::{Arithmetic, TooLarge};
 
+/// The constants of `java.math.RoundingMode`, whose places are the numbers of
+/// `BigDecimal.ROUND_UP` and so on.
+pub const ROUNDING_MODES: [&str; 8] = [
+    "UP",
+    "DOWN",
+    "CEILING",
+    "FLOOR",
+    "HALF_UP",
+    "HALF_DOWN",
+    "HALF_EVEN",
+    "UNNECESSARY",
+];
+
 /// The number `unscaled * 10^-scale`.
 ///
 /// Numbers of equal value can have different scales, such as `1.0` and `1.00`.
@@ -133,7 +146,7 @@ impl BigDecimal {
     }
 
     /// The exact quotient, or `None` if it has endless digits.
-    fn divide_exactly(&self, other: &Self) -> Result<Option<Self>, DecimalError> {
+    pub fn divide_exactly(&self, other: &Self) -> Result<Option<Self>, DecimalError> {
         let preferred = i64::from(self.scale) - i64::from(other.scale);
         if other.signum() == 0 {
             return Err(Arithmetic(if self.signum() == 0 {
@@ -192,7 +205,7 @@ impl BigDecimal {
                 shift -= 1;
                 continue;
             }
-            let quotient = divide_half_up(&numerator, &denominator);
+            let quotient = divide_rounded(&numerator, &denominator, "HALF_UP")?;
             let scale = i64::from(self.scale) - i64::from(other.scale) + shift;
             let quotient = Self::new(quotient, checked_scale(scale)?);
             if quotient.precision() > precision {
@@ -241,15 +254,37 @@ impl BigDecimal {
 
     /// Changes the scale, rounding half up.
     pub fn round_to_scale(&self, scale: i32) -> Result<Self, DecimalError> {
+        self.with_scale(scale, "HALF_UP")
+    }
+
+    /// Changes the scale. `mode` is one of [`ROUNDING_MODES`].
+    pub fn with_scale(&self, scale: i32, mode: &str) -> Result<Self, DecimalError> {
         if scale >= self.scale {
             return Ok(Self::new(self.unscaled_at(scale)?, scale));
         }
         let dropped = i64::from(self.scale) - i64::from(scale);
-        if dropped > self.precision() as i64 {
-            return Ok(Self::new(0, scale));
-        }
+        let unscaled = if dropped > self.precision() as i64 {
+            // Any part of a tenth rounds alike.
+            divide_rounded(&self.signum().into(), &10.into(), mode)?
+        } else {
+            divide_rounded(&self.unscaled, &ten_to(dropped)?, mode)?
+        };
+        Ok(Self::new(unscaled, scale))
+    }
+
+    /// The quotient with this scale. `mode` is one of [`ROUNDING_MODES`], and
+    /// `other` is not zero.
+    pub fn divide_to_scale(
+        &self,
+        other: &Self,
+        scale: i32,
+        mode: &str,
+    ) -> Result<Self, DecimalError> {
+        let shift = i64::from(scale) + i64::from(other.scale) - i64::from(self.scale);
+        let numerator = &self.unscaled * ten_to(shift.max(0))?;
+        let denominator = &other.unscaled * ten_to((-shift).max(0))?;
         Ok(Self::new(
-            divide_half_up(&self.unscaled, &ten_to(dropped)?),
+            divide_rounded(&numerator, &denominator, mode)?,
             scale,
         ))
     }
@@ -488,17 +523,34 @@ fn digit_count(value: &BigInt) -> usize {
     }
 }
 
-fn divide_half_up(numerator: &BigInt, denominator: &BigInt) -> BigInt {
+/// The quotient, rounded in the way that one of [`ROUNDING_MODES`] names.
+fn divide_rounded(
+    numerator: &BigInt,
+    denominator: &BigInt,
+    mode: &str,
+) -> Result<BigInt, DecimalError> {
     let quotient = numerator / denominator;
     let remainder = numerator % denominator;
-    if remainder.magnitude() * 2u32 < *denominator.magnitude() {
-        return quotient;
+    if remainder == BigInt::ZERO {
+        return Ok(quotient);
     }
-    if (numerator.sign() == Sign::Minus) == (denominator.sign() == Sign::Minus) {
-        quotient + 1
-    } else {
-        quotient - 1
-    }
+    let is_negative = (numerator.sign() == Sign::Minus) != (denominator.sign() == Sign::Minus);
+    let half = (remainder.magnitude() * 2u32).cmp(denominator.magnitude());
+    let away_from_zero = match mode {
+        "UP" => true,
+        "DOWN" => false,
+        "CEILING" => !is_negative,
+        "FLOOR" => is_negative,
+        "HALF_UP" => half.is_ge(),
+        "HALF_DOWN" => half.is_gt(),
+        "HALF_EVEN" => half.is_gt() || half.is_eq() && quotient.bit(0),
+        _ => return Err(Arithmetic("Rounding necessary")),
+    };
+    Ok(match (away_from_zero, is_negative) {
+        (false, _) => quotient,
+        (true, false) => quotient + 1,
+        (true, true) => quotient - 1,
+    })
 }
 
 fn gcd(mut a: BigInt, mut b: BigInt) -> BigInt {
@@ -622,6 +674,23 @@ mod tests {
         assert_eq!(round("15", -1), Ok("2E+1".into()));
         assert_eq!(round("0.4", -5), Ok("0E+5".into()));
         assert_eq!(round("9.99", 1), Ok("10.0".into()));
+    }
+
+    #[test]
+    fn rounds_in_every_mode() {
+        let round = |text: &str, scale| {
+            ROUNDING_MODES.map(|mode| match n(text).with_scale(scale, mode) {
+                Ok(rounded) => rounded.to_string(),
+                Err(_) => "-".into(),
+            })
+        };
+        assert_eq!(round("2.5", 0), ["3", "2", "3", "2", "3", "2", "2", "-"]);
+        assert_eq!(
+            round("-5.5", 0),
+            ["-6", "-5", "-5", "-6", "-6", "-5", "-6", "-"]
+        );
+        assert_eq!(round("0.001", 1)[..4], ["0.1", "0.0", "0.1", "0.0"]);
+        assert_eq!(round("3.0", 0), ["3"; 8]);
     }
 
     #[test]

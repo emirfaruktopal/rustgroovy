@@ -126,6 +126,9 @@ impl Interpreter<'_> {
         if receiver == Value::Script {
             return self.read_script_property(name);
         }
+        if let Some(parts) = receiver.as_proxy(&self.state.heap) {
+            return self.read_proxy(receiver, parts, name);
+        }
         if let Some(Closure { kind, .. }) = receiver.as_closure(&self.state.heap) {
             let is_method = matches!(kind, ClosureKind::Method(..));
             if let Some(value) = closure_property(self, receiver, name)? {
@@ -236,6 +239,9 @@ impl Interpreter<'_> {
             };
             self.state.globals[index] = Some(value);
             return Ok(());
+        }
+        if receiver.as_proxy(&self.state.heap).is_some() {
+            return self.refuse("setting a property of an object made from a closure");
         }
         if receiver.as_closure(&self.state.heap).is_some() {
             if set_closure_property(self, receiver, name, value)? {

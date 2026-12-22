@@ -1,12 +1,13 @@
 //! Methods of maps and their entries.
 
 use rustgroovy_runtime::{
-    Class, Fault, Host, Object, Result, Value, equal, find_key, is_true, items_of, java_equals,
-    map_get, map_put, map_remove, ordered_ids, to_text,
+    Class, Fault, Host, Object, Result, Table, Value, equal, find_key, is_true, items_of,
+    java_equals, map_get, map_put, map_remove, ordered_ids, to_text,
 };
 
 use crate::callback::{entry_parts, is_closure, kept_items, max_params};
-use crate::iterate::{copy_entry, new_map, similar_map};
+use crate::immutable_copy;
+use crate::iterate::{copy_entry, new_map, similar_map, unsupported_operation};
 use crate::sort::sorted;
 
 /// What `map.get(key)` returns. This can call the closure for missing values.
@@ -46,7 +47,7 @@ fn view(host: &mut dyn Host, map: Value, class: Class) -> Value {
 }
 
 /// Adds all entries of a map to another one.
-fn put_all(host: &mut dyn Host, map: Value, entries: Value) -> Result<()> {
+pub(crate) fn put_all(host: &mut dyn Host, map: Value, entries: Value) -> Result<()> {
     for entry in kept_items(host, entries)? {
         let (key, value) = entry_parts(host, entry);
         map_put(host, map, key, value)?;
@@ -79,7 +80,38 @@ pub(crate) fn call(
 ) -> Result<Option<Value>> {
     let or_null = |value: Option<Value>| value.unwrap_or(Value::Null);
     let is_map = |host: &dyn Host, value: &Value| value.is(host.heap(), Class::Map);
+    if receiver.class(host.heap()) == Some(Class::UnmodifiableMap)
+        && matches!(
+            name,
+            "put"
+                | "putAll"
+                | "putIfAbsent"
+                | "replace"
+                | "replaceAll"
+                | "remove"
+                | "removeAll"
+                | "retainAll"
+                | "clear"
+                | "leftShift"
+                | "compute"
+                | "computeIfAbsent"
+                | "computeIfPresent"
+                | "merge"
+        )
+    {
+        if matches!(name, "removeAll" | "retainAll") {
+            // These only fail if they remove something.
+            return host.unsupported("removing entries of an immutable map");
+        }
+        return Err(unsupported_operation());
+    }
     Ok(Some(match (name, args) {
+        ("asImmutable", []) if receiver.class(host.heap()) == Some(Class::UnmodifiableMap) => {
+            receiver
+        }
+        ("asImmutable", []) if receiver.class(host.heap()) == Some(Class::LinkedHashMap) => {
+            immutable_copy(host, receiver)?
+        }
         ("size", []) => Value::Integer(host.table(receiver).len() as i32),
         ("isEmpty", []) => Value::Boolean(host.table(receiver).is_empty()),
         ("get", [key]) => get(host, receiver, *key)?,
@@ -288,6 +320,13 @@ fn same(a: Value, b: Value) -> bool {
     }
 }
 
+/// `new TreeMap(map)`
+pub(crate) fn sorted_map(host: &mut dyn Host, map: Value) -> Result<Value> {
+    let entries = kept_items(host, map)?;
+    let keys: Vec<_> = entries.iter().map(|e| entry_parts(host, *e).0).collect();
+    tree_map(host, &keys, &entries)
+}
+
 /// A `TreeMap` with these entries.
 fn tree_map(host: &mut dyn Host, keys: &[Value], entries: &[Value]) -> Result<Value> {
     // A TreeMap compares the keys itself, which fails for different classes.
@@ -299,7 +338,7 @@ fn tree_map(host: &mut dyn Host, keys: &[Value], entries: &[Value]) -> Result<Va
         return host.unsupported("sorting a map with keys of different classes");
     }
     let sorted_keys = sorted(host, keys, None)?;
-    let like = host.heap_mut().map(Class::TreeMap, Default::default());
+    let like = host.heap_mut().map(Class::TreeMap, Table::sorted());
     host.keep(like);
     for key in sorted_keys {
         if let Some(at) = keys.iter().position(|other| same(*other, key)) {
@@ -359,22 +398,28 @@ pub(crate) fn call_entry(
         ("getKey", []) => key,
         ("getValue", []) => value,
         ("setValue", [new]) => {
-            set_entry_value(host, receiver, *new);
+            set_entry_value(host, receiver, *new)?;
             value
         }
         _ => return Ok(None),
     }))
 }
 
-pub(crate) fn set_entry_value(host: &mut dyn Host, entry: Value, new: Value) {
-    let Some(Object::Entry(entry)) = host.heap_mut().object_mut(entry) else {
-        return;
+pub(crate) fn set_entry_value(host: &mut dyn Host, entry: Value, new: Value) -> Result<()> {
+    let Some(Object::Entry(parts)) = host.object(entry) else {
+        return Ok(());
     };
-    entry.value = new;
-    let (map, id) = (entry.map, entry.id);
+    let (map, id) = (parts.map, parts.id);
+    if map.class(host.heap()) == Some(Class::UnmodifiableMap) {
+        return Err(unsupported_operation());
+    }
+    if let Some(Object::Entry(entry)) = host.heap_mut().object_mut(entry) {
+        entry.value = new;
+    }
     if let Some(table) = host.heap_mut().table_mut(map) {
         table.set_value(id, new);
     }
+    Ok(())
 }
 
 /// Reads a property of every item of a collection.
@@ -407,7 +452,9 @@ fn explain(host: &dyn Host, fault: Fault, class: &str, item: Value, name: &str) 
             message: Some(message),
         } if message.starts_with("No such property") => {
             let shown = rustgroovy_runtime::class_name(host, item);
-            let cause = format!("{missing}: No such property: {name} for class: {shown}");
+            let solutions = message.find('\n').map_or("", |at| &message[at..]);
+            let cause =
+                format!("{missing}: No such property: {name} for class: {shown}{solutions}");
             let message =
                 format!("Exception evaluating property '{name}' for {class}, Reason: {cause}");
             Fault::exception(missing, message)

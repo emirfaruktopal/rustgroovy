@@ -427,6 +427,18 @@ pub enum ExprKind {
         /// The arguments.
         args: Vec<Expr>,
     },
+    /// `target."$name"`, `target.(name)`, or a call of a method with such a
+    /// name.
+    Computed {
+        /// The object. Only calls can be without one.
+        target: Option<Box<Expr>>,
+        /// The name.
+        name: Box<Expr>,
+        /// The arguments of a call.
+        args: Option<Vec<Expr>>,
+        /// Which operator was used.
+        access: Access,
+    },
     /// `object.&name` or `object::name`
     MethodPointer(Box<Expr>, String),
     /// `[a, b]`
@@ -437,6 +449,8 @@ pub enum ExprKind {
     Spread(Box<Expr>),
     /// `{ ... }` or `x -> ...`
     Closure(Closure),
+    /// The immutable copy of a list or map that an `@Immutable` class keeps.
+    ImmutableCopy(Box<Expr>),
     /// `this`
     This,
     /// `super`, which is only allowed in front of a member.

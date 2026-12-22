@@ -5,10 +5,12 @@ use rustgroovy_diagnostics::{Diagnostic, Span};
 use rustgroovy_runtime::{
     Class, Closure, ClosureKind, Fault, Host, Object, Operator, Table, Value, binary, bit_not,
     cast, compare, convert_as, entry_value, equal, is_in, is_true, items_of, map_put,
-    method_params, negate, new_range, plus_sign, step, to_double,
+    method_params, negate, new_range, plus_sign, step, to_double, to_text,
 };
-use rustgroovy_sema::hir::{Comparison, Expr, ExprKind, Place, Range};
-use rustgroovy_stdlib::{call_method, get_at, matches, method_closure, new_matcher, put_at};
+use rustgroovy_sema::hir::{self, Comparison, Expr, ExprKind, Place, Range};
+use rustgroovy_stdlib::{
+    call_method, get_at, immutable_copy, matches, method_closure, new_matcher, put_at,
+};
 
 use crate::{Interpreter, Result, at};
 
@@ -153,6 +155,28 @@ impl Interpreter<'_> {
                 self.stack.truncate(top);
                 result
             }
+            ExprKind::CallFunctional(call) => self.call_functional(call, span)?,
+            ExprKind::Computed(member) => self.computed(member, span)?,
+            ExprKind::SetComputed {
+                object,
+                name,
+                value,
+                safe,
+            } => {
+                let top = self.stack.len();
+                let value = self.eval(value)?;
+                self.stack.push(value);
+                let object = self.eval(object)?;
+                self.stack.push(object);
+                let name = self.member_name(name)?;
+                if !*safe || object != Value::Null {
+                    self.check_receiver(object).map_err(at(span))?;
+                    self.write_property(object, &name, value)
+                        .map_err(at(span))?;
+                }
+                self.stack.truncate(top);
+                value
+            }
             ExprKind::Property {
                 object,
                 name,
@@ -180,11 +204,11 @@ impl Interpreter<'_> {
                 safe,
             } => {
                 let top = self.stack.len();
-                let object = self.eval(object)?;
-                self.stack.push(object);
                 let value = self.eval(value)?;
+                self.stack.push(value);
+                let object = self.eval(object)?;
                 if !*safe || object != Value::Null {
-                    self.stack.push(value);
+                    self.stack.push(object);
                     self.write_property(object, name, value).map_err(at(span))?;
                 }
                 self.stack.truncate(top);
@@ -294,10 +318,10 @@ impl Interpreter<'_> {
                 value,
             } => {
                 let top = self.stack.len();
-                let object = self.eval(object)?;
-                self.stack.push(object);
                 let value = self.eval(value)?;
                 self.stack.push(value);
+                let object = self.eval(object)?;
+                self.stack.push(object);
                 self.set_attribute(object, name, value).map_err(at(span))?;
                 self.stack.truncate(top);
                 value
@@ -381,6 +405,10 @@ impl Interpreter<'_> {
                 let value = self.eval(value)?;
                 cast(self, value, *class).map_err(at(span))?
             }
+            ExprKind::ImmutableCopy(value) => {
+                let value = self.eval(value)?;
+                immutable_copy(self, value).map_err(at(span))?
+            }
             ExprKind::As(class, value) => {
                 let value = self.eval(value)?;
                 convert_as(self, value, *class).map_err(at(span))?
@@ -427,7 +455,7 @@ impl Interpreter<'_> {
     }
 
     /// Evaluates expressions and puts the values on the stack.
-    fn push_all(&mut self, exprs: &[Expr]) -> Result<()> {
+    pub(crate) fn push_all(&mut self, exprs: &[Expr]) -> Result<()> {
         for expr in exprs {
             if let ExprKind::Spread(list) = &expr.kind {
                 let list = self.eval(list)?;
@@ -532,21 +560,79 @@ impl Interpreter<'_> {
         if self.own_class(value).is_some() {
             return self.invoke(value, method, &[]);
         }
-        if value.class(heap) == Some(Class::ArrayList) {
+        if matches!(value.class(heap), Some(Class::ArrayList | Class::BitSet)) {
             return self.with_args(&[value], |this, _| call_method(this, value, method, &[]));
         }
         apply(self, value)
+    }
+
+    /// `object."$name"` or `object."$name"(args)`
+    #[inline(never)]
+    fn computed(&mut self, member: &hir::Computed, span: Span) -> Result<Value> {
+        let top = self.stack.len();
+        let object = match &member.object {
+            Some(object) => self.eval(object)?,
+            None => Value::Null,
+        };
+        self.stack.push(object);
+        let name = self.member_name(&member.name)?;
+        self.push_all(member.args.as_deref().unwrap_or_default())?;
+        let is_skipped = member.access != Access::Plain && object == Value::Null;
+        let result = match (&member.args, member.access) {
+            _ if is_skipped => Ok(Value::Null),
+            (Some(args), _) if member.object.is_none() => {
+                self.call_computed_name(&name, args, top + 1)
+            }
+            (Some(_), Access::Spread) => {
+                let args = self.args(top + 1);
+                self.spread(object, |this, item| this.invoke(item, &name, &args))
+            }
+            (Some(_), _) => self.call_value(object, &name, top + 1),
+            (None, Access::Spread) => {
+                self.spread(object, |this, item| this.read_property(item, &name))
+            }
+            (None, _) => self
+                .check_receiver(object)
+                .and_then(|()| self.read_property(object, &name)),
+        };
+        self.stack.truncate(top);
+        result.map_err(at(span))
+    }
+
+    fn member_name(&mut self, name: &Expr) -> Result<String> {
+        let value = self.eval(name)?;
+        if value == Value::Null {
+            let feature = "null as the name of a member";
+            return Err(at(name.span)(Fault::unsupported(feature)));
+        }
+        let text = to_text(self, value).map_err(at(name.span))?;
+        Ok(text.to_output())
+    }
+
+    fn check_receiver(&self, object: Value) -> rustgroovy_runtime::Result<()> {
+        if object == Value::Null {
+            let message = "Cannot invoke \"Object.getClass()\" because \"receiver\" is null";
+            return Err(Fault::null_pointer(message.to_owned()));
+        }
+        Ok(())
     }
 
     /// Evaluates the parts of a property or item and puts them on the stack
     /// together with its value. Returns the object and the value.
     fn open_place(&mut self, place: &Place, span: Span) -> Result<(Value, Value)> {
         let object = match place {
-            Place::Property(object, _) | Place::Index(object, _) => self.eval(object)?,
+            Place::Property(object, _) | Place::Computed(object, _) | Place::Index(object, _) => {
+                self.eval(object)?
+            }
         };
         self.stack.push(object);
         let old = match place {
             Place::Property(_, name) => self.read_property(object, name),
+            Place::Computed(_, name) => {
+                let name = self.member_name(name)?;
+                self.check_receiver(object)
+                    .and_then(|()| self.read_property(object, &name))
+            }
             Place::Index(_, index) => {
                 let index = self.eval(index)?;
                 self.stack.push(index);
@@ -571,6 +657,11 @@ impl Interpreter<'_> {
         self.stack.push(new);
         match place {
             Place::Property(_, name) => self.write_property(object, name, new),
+            // Groovy evaluates the name again.
+            Place::Computed(_, name) => {
+                let name = self.member_name(name)?;
+                self.write_property(object, &name, new)
+            }
             Place::Index(..) => {
                 let index = self.stack[top + 1];
                 self.put_index(object, index, new)

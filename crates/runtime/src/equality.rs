@@ -6,7 +6,7 @@ use crate::format::identity;
 use crate::operators::equal_simple;
 use crate::{
     Class, Fault, Heap, Host, Object, Result, Table, Text, Time, Value, compare, entry_value,
-    is_true, items_of, to_text,
+    is_true, items_of, ordered_ids, to_text,
 };
 
 /// `a == b`
@@ -124,6 +124,7 @@ pub fn java_equals(host: &mut dyn Host, a: Value, b: Value) -> Result<bool> {
             let equal = host.invoke(a, "equals", &[b])?;
             is_true(host, equal)?
         }
+        _ if let (Some((_, a)), Some((_, b))) = (a.as_proxy(heap), b.as_proxy(heap)) => a == b,
         (Value::Object(x), Value::Object(y)) => match (heap.get(x), heap.get(y)) {
             (Object::String(a), Object::String(b)) => a == b,
             (Object::GString(_), Object::GString(_)) => to_text(host, a)? == to_text(host, b)?,
@@ -135,9 +136,11 @@ pub fn java_equals(host: &mut dyn Host, a: Value, b: Value) -> Result<bool> {
                 return host.unsupported("comparing objects of DateTimeFormatter");
             }
             (Object::Time(a), Object::Time(b)) => a == b,
-            (Object::List(_) | Object::Range(_), Object::List(_) | Object::Range(_)) => {
-                equal_items(host, a, b, java_equals)?
-            }
+            (Object::BitSet(a), Object::BitSet(b)) => a == b,
+            (
+                Object::List(_) | Object::SubList(_) | Object::Range(_),
+                Object::List(_) | Object::SubList(_) | Object::Range(_),
+            ) => equal_items(host, a, b, java_equals)?,
             (Object::Entry(_), Object::Entry(_)) => {
                 let (a_key, a_value) = entry_parts(heap, a);
                 let (b_key, b_value) = entry_parts(heap, b);
@@ -184,6 +187,7 @@ pub fn java_hash(host: &mut dyn Host, value: Value) -> Result<i32> {
         Value::Object(handle) => match host.heap().get(handle) {
             Object::String(text) => text.java_hash(),
             Object::File(path) => Text::from(&**path).java_hash() ^ 1_234_321,
+            Object::BitSet(bits) => bits.java_hash(),
             Object::Time(time) => match time.java_hash() {
                 Some(hash) => hash,
                 // Equal constants need the same hash code.
@@ -210,7 +214,7 @@ pub fn java_hash(host: &mut dyn Host, value: Value) -> Result<i32> {
                 let sum = low.wrapping_add(high);
                 (sum.wrapping_add(1).wrapping_mul(sum) / 2).wrapping_add(high)
             }
-            Object::List(_) | Object::Range(_) => {
+            Object::List(_) | Object::SubList(_) | Object::Range(_) => {
                 host.check_stack()?;
                 let mut hash = 1_i32;
                 for item in items_of(host, value)? {
@@ -288,7 +292,10 @@ pub fn map_put(host: &mut dyn Host, map: Value, key: Value, value: Value) -> Res
         _ => map.class(heap),
     };
     if class == Some(Class::TreeMap) {
-        return host.unsupported("changing a sorted map");
+        return put_sorted(host, map, key, value);
+    }
+    if class == Some(Class::UnmodifiableMap) {
+        return Err(Fault::bare("java.lang.UnsupportedOperationException"));
     }
     // Java casts the key to `String` and fails with a long message.
     if class == Some(Class::LazyMap) && !key.is(host.heap(), Class::String) {
@@ -302,6 +309,37 @@ pub fn map_put(host: &mut dyn Host, map: Value, key: Value, value: Value) -> Res
     }
     host.table_mut(map).insert(hash, key, value);
     // Roughly what an entry and its share of the index need.
+    host.heap_mut().grew(48);
+    Ok(None)
+}
+
+/// Sets the value of a key in a sorted map.
+fn put_sorted(host: &mut dyn Host, map: Value, key: Value, value: Value) -> Result<Option<Value>> {
+    let ids = ordered_ids(host, map);
+    let class = key.class(host.heap());
+    let first = ids.first().and_then(|id| host.table(map).key(*id));
+    // Java casts the keys to the class of the others.
+    if class.is_none_or(|class| !class.extends(Class::Comparable))
+        || first.is_some_and(|first| first.class(host.heap()) != class)
+    {
+        return host.unsupported("keys of different classes in a sorted map");
+    }
+    let (mut low, mut high) = (0, ids.len());
+    while low < high {
+        let middle = (low + high) / 2;
+        let other = host.table(map).key(ids[middle]).unwrap_or(Value::Null);
+        match compare(host, key, other)? {
+            0 => {
+                let old = host.table(map).value(ids[middle]);
+                host.table_mut(map).set_value(ids[middle], value);
+                return Ok(old);
+            }
+            n if n < 0 => high = middle,
+            _ => low = middle + 1,
+        }
+    }
+    let hash = java_hash(host, key)?;
+    host.table_mut(map).insert_sorted(low, hash, key, value);
     host.heap_mut().grew(48);
     Ok(None)
 }
@@ -393,7 +431,7 @@ pub fn is_case(host: &mut dyn Host, case: Value, value: Value) -> Result<bool> {
             let found = host.invoke(case, "isCase", &[value])?;
             return is_true(host, found);
         }
-        Some(Object::Closure(_)) => {
+        Some(Object::Closure(_)) if case.as_proxy(heap).is_none() => {
             let result = host.call(case, &[value])?;
             return is_true(host, result);
         }

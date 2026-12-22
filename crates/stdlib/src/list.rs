@@ -2,22 +2,74 @@
 //! going through the items.
 
 use rustgroovy_runtime::{
-    Class, Fault, Host, List, Object, Result, Value, contains, items_of, java_equals, map_get,
-    map_put, map_remove, ordered_ids, to_text,
+    Class, Fault, Host, List, Object, Result, SubList, Value, changed, contains, equal, items_of,
+    java_equals, map_get, map_put, map_remove, ordered_ids, to_text,
 };
 
 use crate::callback::{is_closure, kept_items};
+use crate::immutable_copy;
+use crate::index::check_part;
 use crate::iterate::{no_element, similar, unsupported_operation};
 
 /// Fails for lists that cannot change.
 pub(crate) fn check_mutable(host: &dyn Host, list: Value) -> Result<()> {
     match list.class(host.heap()) {
-        Some(Class::ArrayList) => Ok(()),
+        Some(Class::ArrayList | Class::SubList) => Ok(()),
         Some(Class::EmptyRange | Class::GroupList | Class::ArraysList) => {
             host.unsupported("changing this list")
         }
         _ => Err(unsupported_operation()),
     }
+}
+
+/// Fails for a part of a list that has changed in the meantime.
+pub(crate) fn check_current(host: &dyn Host, list: Value) -> Result<()> {
+    match host.heap().is_outdated(list) {
+        true => Err(changed()),
+        false => Ok(()),
+    }
+}
+
+/// The number of items of a list, also if it is outdated.
+fn list_len(host: &dyn Host, list: Value) -> usize {
+    match host.object(list) {
+        Some(Object::SubList(part)) => part.len,
+        _ => host.heap().items(list).map_or(0, <[Value]>::len),
+    }
+}
+
+/// `list.subList(from, to)`
+fn sub_list(host: &mut dyn Host, list: Value, from: i32, to: i32) -> Result<Option<Value>> {
+    let object = match host.object(list) {
+        Some(Object::List(whole)) if whole.class == Class::ArrayList => {
+            let (from, to) = check_part(from.into(), to.into(), whole.items.len())?;
+            Object::SubList(SubList {
+                list,
+                parent: None,
+                from,
+                len: to - from,
+                changes: whole.changes,
+            })
+        }
+        Some(Object::SubList(part)) => {
+            let (from, to) = check_part(from.into(), to.into(), part.len)?;
+            Object::SubList(SubList {
+                parent: Some(list),
+                from: part.from + from,
+                len: to - from,
+                ..*part
+            })
+        }
+        Some(Object::List(whole)) if whole.class == Class::UnmodifiableList => {
+            let (from, to) = check_part(from.into(), to.into(), whole.items.len())?;
+            Object::List(List {
+                items: whole.items[from..to].to_vec(),
+                ..*whole
+            })
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(host.heap_mut().allocate(object)))
 }
 
 /// Calls a method of a collection, or returns `None` if it is not implemented.
@@ -28,9 +80,12 @@ pub(crate) fn call(
     args: &[Value],
 ) -> Result<Option<Value>> {
     match host.object(receiver) {
-        Some(Object::List(_)) => {
+        Some(Object::List(_) | Object::SubList(_)) => {
             if let Some(result) = change_list(host, receiver, name, args)? {
                 return Ok(Some(result));
+            }
+            if let ("subList", [Value::Integer(from), Value::Integer(to)]) = (name, args) {
+                return sub_list(host, receiver, *from, *to);
             }
         }
         Some(Object::Range(_)) => {
@@ -44,12 +99,15 @@ pub(crate) fn call(
     }
     Ok(Some(match (name, args) {
         ("get", [Value::Integer(n)]) => {
-            let items = match host.object(receiver) {
-                Some(Object::List(list)) => &list.items,
-                _ => return Ok(None),
-            };
-            let item = usize::try_from(*n).ok().and_then(|at| items.get(at));
-            *item.ok_or_else(|| outside(*n, items.len()))?
+            if !matches!(
+                host.object(receiver),
+                Some(Object::List(_) | Object::SubList(_))
+            ) {
+                return Ok(None);
+            }
+            let at = check_index(*n, list_len(host, receiver))?;
+            check_current(host, receiver)?;
+            items_of(host, receiver)?[at]
         }
         ("reverse", []) => {
             let mut items = items_of(host, receiver)?;
@@ -71,20 +129,35 @@ pub(crate) fn call(
             let text = to_text(host, receiver)?;
             host.string(text)
         }
-        ("asImmutable", []) if receiver.class(host.heap()) == Some(Class::ArrayList) => {
-            let items = items_of(host, receiver)?;
-            host.heap_mut().allocate(Object::List(List {
-                class: Class::UnmodifiableList,
-                items,
-                changes: 0,
-            }))
+        ("asImmutable", [])
+            if matches!(
+                receiver.class(host.heap()),
+                Some(Class::ArrayList | Class::SubList)
+            ) =>
+        {
+            immutable_copy(host, receiver)?
         }
         _ => return call_collection(host, receiver, name, args),
     }))
 }
 
-fn outside(index: i32, size: usize) -> Box<Fault> {
-    Fault::out_of_bounds(format!("Index {index} out of bounds for length {size}"))
+fn check_index(index: i32, size: usize) -> Result<usize> {
+    match usize::try_from(index) {
+        Ok(at) if at < size => Ok(at),
+        _ => Err(Fault::out_of_bounds(format!(
+            "Index {index} out of bounds for length {size}"
+        ))),
+    }
+}
+
+/// The place where an item is added.
+fn check_place(index: i32, size: usize) -> Result<usize> {
+    match usize::try_from(index) {
+        Ok(at) if at <= size => Ok(at),
+        _ => Err(Fault::out_of_bounds(format!(
+            "Index: {index}, Size: {size}"
+        ))),
+    }
 }
 
 /// Methods of all collections and arrays.
@@ -94,9 +167,18 @@ fn call_collection(
     name: &str,
     args: &[Value],
 ) -> Result<Option<Value>> {
+    let element = receiver.class(host.heap()).and_then(Class::element);
     Ok(Some(match (name, args) {
         ("size", []) => Value::Integer(size(host, receiver)? as i32),
         ("isEmpty", []) => Value::Boolean(size(host, receiver)? == 0),
+        ("contains", [item]) if element.is_some() => {
+            for other in items_of(host, receiver)? {
+                if equal(host, other, *item)? {
+                    return Ok(Some(Value::Boolean(true)));
+                }
+            }
+            Value::Boolean(false)
+        }
         ("contains", [item]) => Value::Boolean(contains(host, receiver, *item)?),
         ("containsAll", [others]) if others.is(host.heap(), Class::Iterable) => {
             for item in kept_items(host, *others)? {
@@ -133,6 +215,10 @@ fn call_collection(
 fn size(host: &mut dyn Host, value: Value) -> Result<usize> {
     Ok(match host.object(value) {
         Some(Object::List(list)) => list.items.len(),
+        Some(Object::SubList(part)) => {
+            check_current(host, value)?;
+            part.len
+        }
         Some(Object::Array(array)) => array.items.len(),
         Some(Object::Range(range)) => range.len(),
         Some(Object::Set(set)) => set.table.len(),
@@ -171,7 +257,8 @@ fn change_list(
     if !changes || !accepts(host, name, args) {
         return Ok(None);
     }
-    if receiver.class(host.heap()) != Some(Class::ArrayList)
+    let class = receiver.class(host.heap());
+    if !matches!(class, Some(Class::ArrayList | Class::SubList))
         && matches!(
             name,
             "addAll" | "remove" | "removeElement" | "removeAll" | "retainAll" | "removeIf"
@@ -181,106 +268,103 @@ fn change_list(
         return host.unsupported("changing this list");
     }
     check_mutable(host, receiver)?;
-    if let ("removeAll" | "retainAll" | "removeIf", [arg]) = (name, args) {
-        return filter_list(host, receiver, name, *arg).map(Some);
-    }
-    if let ("addAll", [.., added]) = (name, args) {
-        let added = items_of(host, *added)?;
-        let count = added.len();
-        let size = size(host, receiver)?;
-        let at = match args {
-            [Value::Integer(at), _] => match usize::try_from(*at) {
-                Ok(at) if at <= size => at,
-                _ => return Err(Fault::out_of_bounds(format!("Index: {at}, Size: {size}"))),
-            },
-            _ => size,
-        };
-        if let Some(list) = host.heap_mut().list_mut(receiver) {
-            list.items.splice(at..at, added);
-            list.changes = list.changes.wrapping_add(1);
-        }
-        host.heap_mut().grew(count * size_of::<Value>());
-        return Ok(Some(Value::Boolean(count > 0)));
-    }
-    if let ("remove" | "removeElement", [item]) = (name, args)
-        && (name == "removeElement" || !matches!(item, Value::Integer(_)))
-    {
-        let Some(Value::Integer(at @ 0..)) = call_collection(host, receiver, "indexOf", &[*item])?
-        else {
-            return Ok(Some(Value::Boolean(false)));
-        };
-        if let Some(list) = host.heap_mut().list_mut(receiver) {
-            list.items.remove(at as usize);
-            list.changes = list.changes.wrapping_add(1);
-        }
-        return Ok(Some(Value::Boolean(true)));
-    }
-    if let ("add" | "leftShift" | "addLast", [item]) = (name, args) {
-        host.heap_mut().push(receiver, *item);
-        return Ok(Some(match name {
-            "add" => Value::Boolean(true),
-            "leftShift" => receiver,
-            _ => Value::Null,
-        }));
-    }
-    let Some(list) = host.heap_mut().list_mut(receiver) else {
-        return Ok(None);
-    };
-    let size = list.items.len();
-    let at = |index: &i32| match usize::try_from(*index) {
-        Ok(at) if at < size => Ok(at),
-        _ => Err(outside(*index, size)),
-    };
-    let result = match (name, args) {
-        ("set", [Value::Integer(index), item]) => {
-            let at = at(index)?;
-            return Ok(Some(std::mem::replace(&mut list.items[at], *item)));
-        }
-        ("swap", [Value::Integer(a), Value::Integer(b)]) => {
-            let (a, b) = (at(a)?, at(b)?);
-            list.items.swap(a, b);
-            return Ok(Some(receiver));
-        }
-        ("reverse", [_]) => {
-            list.items.reverse();
-            return Ok(Some(receiver));
+    let size = list_len(host, receiver);
+    match (name, args) {
+        ("addAll", [.., added]) => {
+            let at = match args {
+                [Value::Integer(at), _] => check_place(*at, size)?,
+                _ => size,
+            };
+            let added = items_of(host, *added)?;
+            let is_empty = added.is_empty();
+            if is_empty && class == Some(Class::SubList) {
+                return Ok(Some(Value::Boolean(false)));
+            }
+            check_current(host, receiver)?;
+            host.heap_mut().splice(receiver, at..at, added);
+            return Ok(Some(Value::Boolean(!is_empty)));
         }
         ("add", [Value::Integer(index), item]) => {
-            match usize::try_from(*index) {
-                Ok(at) if at <= size => list.items.insert(at, *item),
-                _ => {
-                    let message = format!("Index: {index}, Size: {size}");
-                    return Err(Fault::out_of_bounds(message));
-                }
-            }
-            Value::Null
+            let at = check_place(*index, size)?;
+            check_current(host, receiver)?;
+            host.heap_mut().splice(receiver, at..at, vec![*item]);
+            return Ok(Some(Value::Null));
         }
-        ("push", [item]) => {
-            list.items.insert(0, *item);
-            Value::Boolean(true)
-        }
-        ("addFirst", [item]) => {
-            list.items.insert(0, *item);
-            Value::Null
+        ("set", [Value::Integer(index), item]) => {
+            let at = check_index(*index, size)?;
+            check_current(host, receiver)?;
+            let items = host.heap_mut().items_mut(receiver).unwrap_or_default();
+            return Ok(Some(std::mem::replace(&mut items[at], *item)));
         }
         ("remove" | "removeAt", [Value::Integer(index)]) => {
-            let at = at(index)?;
-            list.items.remove(at)
+            let at = check_index(*index, size)?;
+            check_current(host, receiver)?;
+            return Ok(Some(remove_item(host, receiver, at)));
+        }
+        ("swap", [Value::Integer(a), Value::Integer(b)]) => {
+            let a = check_index(*a, size)?;
+            check_current(host, receiver)?;
+            let b = check_index(*b, size)?;
+            let items = host.heap_mut().items_mut(receiver).unwrap_or_default();
+            items.swap(a, b);
+            return Ok(Some(receiver));
+        }
+        _ => check_current(host, receiver)?,
+    }
+    Ok(Some(match (name, args) {
+        ("removeAll" | "retainAll" | "removeIf", [arg]) => filter_list(host, receiver, name, *arg)?,
+        ("remove" | "removeElement", [item]) => {
+            let found = call_collection(host, receiver, "indexOf", &[*item])?;
+            let Some(Value::Integer(at @ 0..)) = found else {
+                return Ok(Some(Value::Boolean(false)));
+            };
+            remove_item(host, receiver, at as usize);
+            Value::Boolean(true)
+        }
+        ("add" | "leftShift" | "addLast", [item]) => {
+            match class {
+                Some(Class::ArrayList) => host.heap_mut().push(receiver, *item),
+                _ => host.heap_mut().splice(receiver, size..size, vec![*item]),
+            }
+            match name {
+                "add" => Value::Boolean(true),
+                "leftShift" => receiver,
+                _ => Value::Null,
+            }
+        }
+        ("reverse", [_]) => {
+            let items = host.heap_mut().items_mut(receiver);
+            items.unwrap_or_default().reverse();
+            receiver
+        }
+        ("push" | "addFirst", [item]) => {
+            host.heap_mut().splice(receiver, 0..0, vec![*item]);
+            match name {
+                "push" => Value::Boolean(true),
+                _ => Value::Null,
+            }
         }
         ("pop", []) if size == 0 => return Err(no_element("Cannot pop() an empty List")),
         ("removeFirst" | "removeLast", []) if size == 0 => {
             return Err(Fault::bare("java.util.NoSuchElementException"));
         }
-        ("pop" | "removeFirst", []) => list.items.remove(0),
-        ("removeLast", []) => list.items.pop().unwrap_or(Value::Null),
+        ("pop" | "removeFirst", []) => remove_item(host, receiver, 0),
+        ("removeLast", []) => remove_item(host, receiver, size - 1),
         ("clear", []) => {
-            list.items.clear();
+            host.heap_mut().splice(receiver, 0..size, Vec::new());
             Value::Null
         }
         _ => return Ok(None),
-    };
-    list.changes = list.changes.wrapping_add(1);
-    Ok(Some(result))
+    }))
+}
+
+fn remove_item(host: &mut dyn Host, list: Value, at: usize) -> Value {
+    let item = host
+        .heap()
+        .items(list)
+        .map_or(Value::Null, |items| items[at]);
+    host.heap_mut().splice(list, at..at + 1, Vec::new());
+    item
 }
 
 /// Whether a method that changes a list has these parameters.
@@ -292,7 +376,9 @@ fn accepts(host: &dyn Host, name: &str, args: &[Value]) -> bool {
             !matches!(item, Value::Byte(_) | Value::Short(_) | Value::Character(_))
         }
         ("add" | "set", [Value::Integer(_), _]) => true,
-        ("addAll", [added] | [Value::Integer(_), added]) => is_collection(added),
+        ("addAll", [added] | [Value::Integer(_), added]) => {
+            is_collection(added) || added.is(host.heap(), Class::ObjectArray)
+        }
         ("removeAt", [Value::Integer(_)]) | ("reverse", [_]) => true,
         ("swap", [Value::Integer(_), Value::Integer(_)]) => true,
         ("removeAll" | "retainAll", [arg]) => is_collection(arg) || is_closure(host, *arg),
@@ -313,25 +399,24 @@ fn removes(host: &mut dyn Host, name: &str, filter: Value, item: Value) -> Resul
     Ok(found != (name == "retainAll"))
 }
 
-fn changed() -> Box<Fault> {
-    Fault::bare("java.util.ConcurrentModificationException")
-}
-
 fn filter_list(host: &mut dyn Host, receiver: Value, name: &str, filter: Value) -> Result<Value> {
     let one_by_one = name == "retainAll" && is_closure(host, filter);
-    let changes = |host: &dyn Host| match host.object(receiver) {
-        Some(Object::List(list)) => (list.changes, list.items.len()),
-        _ => (0, 0),
+    let changes = |host: &dyn Host| {
+        let changes = host.heap().list_changes(receiver);
+        (changes, list_len(host, receiver))
+    };
+    let (list, from) = match host.object(receiver) {
+        Some(Object::SubList(part)) => (part.list, part.from),
+        _ => (receiver, 0),
     };
     let mut expected = changes(host);
     let mut removed = Vec::new();
     let mut at = 0;
     let mut result = false;
     while at < expected.1 {
-        let item = host
-            .heap()
-            .items(receiver)
-            .map_or(Value::Null, |items| items[at]);
+        // The filter may have changed the list, which Java only notices later.
+        let items = host.heap().items(list).unwrap_or_default();
+        let item = items.get(from + at).copied().unwrap_or(Value::Null);
         host.keep(item);
         let remove = removes(host, name, filter, item)?;
         result |= remove;
@@ -344,10 +429,7 @@ fn filter_list(host: &mut dyn Host, receiver: Value, name: &str, filter: Value) 
             if changes(host) != expected {
                 return Err(changed());
             }
-            if let Some(list) = host.heap_mut().list_mut(receiver) {
-                list.items.remove(at);
-                list.changes = list.changes.wrapping_add(1);
-            }
+            remove_item(host, receiver, at);
             expected = changes(host);
         } else {
             at += 1;
@@ -365,10 +447,11 @@ fn filter_list(host: &mut dyn Host, receiver: Value, name: &str, filter: Value) 
         if changes(host) != expected {
             return Err(changed());
         }
-        if result && let Some(list) = host.heap_mut().list_mut(receiver) {
+        if result {
+            let mut items = items_of(host, receiver)?;
             let mut removed = removed.into_iter();
-            list.items.retain(|_| !removed.next().unwrap_or(false));
-            list.changes = list.changes.wrapping_add(1);
+            items.retain(|_| !removed.next().unwrap_or(false));
+            host.heap_mut().splice(receiver, 0..expected.1, items);
         }
     }
     Ok(Value::Boolean(result))
@@ -386,6 +469,15 @@ fn call_set(
         _ => None,
     };
     let table = view.map_or(receiver, |view| view.map);
+    if table.class(host.heap()) == Some(Class::UnmodifiableMap) {
+        match name {
+            "clear" | "add" | "addAll" | "remove" => return Err(unsupported_operation()),
+            "removeAll" | "retainAll" | "removeIf" => {
+                return host.unsupported("removing entries of an immutable map");
+            }
+            _ => {}
+        }
+    }
     Ok(Some(match (name, args) {
         ("clear", []) => {
             host.table_mut(table).clear();
@@ -403,7 +495,10 @@ fn call_set(
             }
         }
         ("add" | "addAll", [_]) if view.is_some() => return Err(unsupported_operation()),
-        ("addAll", [items]) if items.is(host.heap(), Class::Collection) => {
+        ("addAll", [items])
+            if items.is(host.heap(), Class::Collection)
+                || items.is(host.heap(), Class::ObjectArray) =>
+        {
             let before = host.table(receiver).len();
             for item in items_of(host, *items)? {
                 if map_get(host, receiver, item)?.is_none() {
@@ -608,7 +703,9 @@ fn call_array(
         return Ok(Some(host.heap_mut().allocate(Object::Array(array))));
     }
     match name {
-        "size" | "contains" => call_collection(host, receiver, name, args),
+        // Groovy has another kind of empty range here.
+        "getIndices" if size(host, receiver)? == 0 => Ok(None),
+        "size" | "contains" | "getIndices" => call_collection(host, receiver, name, args),
         _ => Ok(None),
     }
 }

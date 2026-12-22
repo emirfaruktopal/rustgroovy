@@ -8,6 +8,7 @@ mod exec;
 mod meta;
 mod names;
 mod object;
+mod proxy;
 
 use std::io::Write;
 
@@ -310,6 +311,11 @@ impl Host for Interpreter<'_> {
 
     fn closure_class(&self, index: usize) -> String {
         self.program.closures[index].class.clone()
+    }
+
+    fn closure_params(&self, index: usize) -> Vec<Class> {
+        let params = &self.program.closures[index].function.params;
+        params.iter().map(|param| param.class).collect()
     }
 }
 

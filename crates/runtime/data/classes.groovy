@@ -36,7 +36,7 @@ java.lang.AutoCloseable java.io.Closeable java.io.Serializable java.lang.Cloneab
 java.util.Comparator java.util.Iterator java.util.concurrent.Callable
 java.util.function.BiFunction java.util.function.Consumer java.util.function.Function
 java.util.function.Predicate java.util.function.Supplier java.util.function.UnaryOperator
-java.util.function.BinaryOperator
+java.util.function.BinaryOperator java.util.function.BiConsumer java.util.function.BiPredicate
 java.lang.Enum groovy.lang.GroovyObject
 '''.split()
 def types = { it*.name.join(',') }

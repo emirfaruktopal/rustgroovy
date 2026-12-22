@@ -1,0 +1,7 @@
+{
+  "script_hash": "00a18d4c35619db1",
+  "stdout": "[UP, DOWN, CEILING, FLOOR, HALF_UP, HALF_DOWN, HALF_EVEN, UNNECESSARY]\n2.5: [3, 2, 3, 2, 3, 2, 2, Rounding necessary]\n-2.5: [-3, -2, -2, -3, -3, -2, -2, Rounding necessary]\n1.1: [2, 1, 2, 1, 1, 1, 1, Rounding necessary]\n-1.6: [-2, -1, -1, -2, -2, -2, -2, Rounding necessary]\n5.5: [6, 5, 6, 5, 6, 5, 6, Rounding necessary]\n3.0: [3, 3, 3, 3, 3, 3, 3, 3]\n12.35\n12.34\n12.34\n12.34500\n2E+1\n3.3333\n3.34\n0.125\njava.lang.ArithmeticException: Rounding necessary\njava.lang.ArithmeticException: Non-terminating decimal expansion; no exact representable decimal result.\njava.lang.IllegalArgumentException: Invalid rounding mode\njava.lang.IllegalArgumentException: No enum constant java.math.RoundingMode.SIDEWAYS\n4\ntrue\n",
+  "ending": {
+    "status": "completed"
+  }
+}

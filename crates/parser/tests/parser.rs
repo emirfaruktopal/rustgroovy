@@ -68,6 +68,16 @@ fn expr(e: &Expr) -> String {
             format!("(at{safe} {} {})", expr(object), expr(index))
         }
         ExprKind::CallValue { callee, args } => format!("({})({})", expr(callee), list(args)),
+        ExprKind::Computed {
+            target, name, args, ..
+        } => format!(
+            "{}.({}){}",
+            target.as_deref().map(expr).unwrap_or_default(),
+            expr(name),
+            args.as_deref()
+                .map(|args| format!("({})", list(args)))
+                .unwrap_or_default()
+        ),
         ExprKind::MethodPointer(object, name) => format!("{}.&{name}", expr(object)),
         ExprKind::List(items) => format!("[{}]", list(items)),
         ExprKind::Map(entries) => {
@@ -119,6 +129,7 @@ fn expr(e: &Expr) -> String {
             format!("({not}instanceof {} {})", expr(value), ty.name)
         }
         ExprKind::Range { from, to, .. } => format!("(range {} {})", expr(from), expr(to)),
+        ExprKind::ImmutableCopy(value) => format!("(immutable {})", expr(value)),
         ExprKind::Super => "super".into(),
         ExprKind::OuterThis(ty) => format!("{}.this", ty.name),
         ExprKind::Attribute {

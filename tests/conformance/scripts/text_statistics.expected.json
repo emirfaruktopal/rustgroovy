@@ -1,0 +1,7 @@
+{
+  "script_hash": "54210a5ab3c621aa",
+  "stdout": "34 words, 24 different\n  the | *****\n  dog | ***\nquick | ***\n  fox | **\n lazy | **\n5=[being, brown, can't, foxes, jumps, knows, quick]\n6=[nobody, sleeps]\n7=[doesn't]\n8=[narrator]\n|The quick brown fox jumps over|\n|the lazy dog. The dog sleeps; |\n|the fox -- being quick --     |\n|doesn't. \"Why,\" asks the dog, |\n|\"are you so quick?\" Nobody    |\n|knows: 42 foxes, 7 dogs and 1 |\n|lazy narrator can't say.      |\n[a:9, e:12, i:4, o:16, u:5]\n50\nAverage length: 4.088\n[Anna, level, Never odd or even]\nKhoor, Zruog! Hello, World!\n[Robert:R163, Rupert:R163, Lee:L000]\n",
+  "ending": {
+    "status": "completed"
+  }
+}

@@ -5,7 +5,7 @@ use rustgroovy_ast::Visibility;
 use rustgroovy_runtime::{
     Array, Choice, Class, ClassKind, Fault, Instance, Object, Result, Value, capitalized, cast,
     cast_argument, choose, decapitalized, entry_value, has_method, items_of, library_overloads,
-    missing_in_class, missing_in_object, to_text,
+    missing_in_class, missing_in_object, to_text, type_list,
 };
 use rustgroovy_sema::hir::{self, Action, OUTER_FIELD};
 use rustgroovy_stdlib::{call_method, get_property};
@@ -156,16 +156,12 @@ impl<'a> Interpreter<'a> {
     }
 
     fn no_constructor(&self, class: Class, start: usize) -> Box<Fault> {
-        let heap = &self.state.heap;
-        let args = self.stack[start..].iter();
-        let classes = args.map(|arg| arg.class(heap).map_or("null", Class::simple_name));
-        let classes: Vec<_> = classes.collect();
         Fault::exception(
             "groovy.lang.GroovyRuntimeException",
             format!(
                 "Could not find matching constructor for: {}({})",
                 class.name(),
-                classes.join(", ")
+                type_list(self, &self.stack[start..])
             ),
         )
     }
@@ -178,7 +174,7 @@ impl<'a> Interpreter<'a> {
             Class::JsonSlurper | Class::JsonBuilder => {
                 rustgroovy_stdlib::new_json(self, class, &args)?
             }
-            _ => None,
+            _ => rustgroovy_stdlib::new_object(self, class, &args)?,
         };
         if let Some(object) = made {
             return Ok(object);
@@ -189,6 +185,7 @@ impl<'a> Interpreter<'a> {
         if !class.is_throwable() || class.is_abstract() || builds_message {
             return self.refuse(&format!("creating objects of {}", class.name()));
         }
+        let mut property = None;
         let (message, cause) = match self.stack[start..] {
             // What `@Canonical` and `@Immutable` throw for an unknown name.
             [name, Value::Class(of)]
@@ -201,13 +198,14 @@ impl<'a> Interpreter<'a> {
                     unreachable!("a missing property is an exception")
                 };
                 let message = message.unwrap_or_default();
+                property = self.name_in_message(&message);
                 (self.state.heap.string(message), Value::Null)
             }
             _ => self.throwable_args(class, start)?,
         };
         let object = Instance {
             class,
-            fields: vec![message, cause],
+            fields: [message, cause].into_iter().chain(property).collect(),
             captured: Default::default(),
         };
         Ok(self.state.heap.allocate(Object::Instance(Box::new(object))))
@@ -281,10 +279,9 @@ impl<'a> Interpreter<'a> {
             }
         }
         let params: Vec<&[Class]> = variants.iter().map(|(_, _, params)| &params[..]).collect();
-        let heap = &self.state.heap;
         let classes: Vec<_> = self.stack[start..]
             .iter()
-            .map(|arg| arg.class(heap))
+            .map(|arg| self.argument(*arg))
             .collect();
         match choose(&params, &classes) {
             Choice::Method(chosen) => {
@@ -412,18 +409,19 @@ impl<'a> Interpreter<'a> {
             return Ok(Some(value));
         }
         let candidates = self.methods(index, name, is_class);
-        if let Some(value) = self.call_candidates(receiver, &candidates, name, start)? {
+        if let Some(value) = self.call_candidates(receiver, &candidates, name, start, false)? {
             return Ok(Some(value));
         }
         let args = self.args(start);
-        if let [list] = args[..]
+        if !is_class
+            && let [list] = args[..]
             && list.is(&self.state.heap, Class::List)
             && !candidates.is_empty()
         {
             // The items of a single list can be the arguments.
             let items = items_of(self, list)?;
             let found = self.with_args(&items, |this, start| {
-                this.call_candidates(receiver, &candidates, name, start)
+                this.call_candidates(receiver, &candidates, name, start, true)
             })?;
             if found.is_some() {
                 return Ok(found);
@@ -437,7 +435,7 @@ impl<'a> Interpreter<'a> {
         }
         if self.has_member_property(index, name, is_class) {
             let value = self.read_property(receiver, name)?;
-            if value.as_closure(&self.state.heap).is_some() {
+            if value.is(&self.state.heap, Class::Closure) {
                 self.kept.push(value);
                 // If the closure does not take the arguments, the method is missing.
                 return match self.call_closure(value, start, "doCall") {
@@ -523,13 +521,15 @@ impl<'a> Interpreter<'a> {
     }
 
     /// Calls the best of these methods and those of Groovy for the arguments,
-    /// or returns `None` if none of them fits.
-    fn call_candidates(
+    /// or returns `None` if none of them fits. The arguments are `unpacked` if
+    /// they are the items of a list.
+    pub(crate) fn call_candidates(
         &mut self,
         receiver: Value,
         candidates: &[MethodRef],
         name: &str,
         start: usize,
+        unpacked: bool,
     ) -> Result<Option<Value>> {
         if candidates.is_empty() {
             return Ok(None);
@@ -556,6 +556,13 @@ impl<'a> Interpreter<'a> {
         let Some(&(class, method)) = candidates.get(number) else {
             return self.call_library(receiver, name, start).map(Some);
         };
+        if unpacked {
+            self.check_unpacked(
+                &program.classes[class].methods[method].function,
+                &used,
+                start,
+            )?;
+        }
         self.run_method(receiver, class, method, &used, start)
             .map(Some)
     }
@@ -612,10 +619,8 @@ impl<'a> Interpreter<'a> {
             ("values", []) => {
                 let items = (0..code.constants).map(|slot| self.static_value(index, slot));
                 let items = items.collect::<Result<Vec<_>>>()?;
-                let array = Array {
-                    class: code.array,
-                    items,
-                };
+                let class = code.class.array_of().unwrap_or(Class::ObjectArray);
+                let array = Array { class, items };
                 self.state.heap.allocate(Object::Array(array))
             }
             ("valueOf", &[text]) if text.is_text(&self.state.heap) => {
@@ -643,7 +648,7 @@ impl<'a> Interpreter<'a> {
         if let Some(above) = above.and_then(Class::index) {
             let only_static = matches!(receiver, Value::Class(_));
             let candidates = self.methods(above, name, only_static);
-            if let Some(value) = self.call_candidates(receiver, &candidates, name, start)? {
+            if let Some(value) = self.call_candidates(receiver, &candidates, name, start, false)? {
                 return Ok(value);
             }
         }
@@ -897,7 +902,7 @@ impl<'a> Interpreter<'a> {
         };
         let top = self.stack.len();
         self.stack.push(value);
-        let set = self.call_candidates(receiver, &setters, name, top)?;
+        let set = self.call_candidates(receiver, &setters, name, top, false)?;
         if set.is_none() && second.is_some() {
             return Err(self.missing_member(receiver, &setter, top));
         }

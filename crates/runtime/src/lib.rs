@@ -1,6 +1,7 @@
 //! Values, the heap, and the operations that follow the rules of Java and
 //! Groovy.
 
+mod bits;
 mod class;
 mod convert;
 mod cursor;
@@ -23,10 +24,11 @@ mod text;
 mod time;
 mod value;
 
+pub use bits::BitSet;
 pub use class::Class;
 pub use convert::{cast, cast_argument, convert_as, is_true, parse_number, to_number, widen_float};
-pub use cursor::{Cursor, items_of, ordered_ids};
-pub use decimal::{BigDecimal, DecimalError};
+pub use cursor::{Cursor, changed, items_of, ordered_ids};
+pub use decimal::{BigDecimal, DecimalError, ROUNDING_MODES};
 pub use definition::{ClassKind, Definition};
 pub use equality::{
     compile, contains, equal, find_key, is_case, is_in, java_equals, java_hash, map_get, map_put,
@@ -42,18 +44,18 @@ pub use methods::{
     Signature, capitalized, decapitalized, has_method, has_property, is_assignable,
     library_overloads, method_params, missing_call, missing_function, missing_in_class,
     missing_in_object, missing_method, missing_property, missing_variable, script_accepts_call,
-    script_has_method, script_has_property,
+    script_has_method, script_has_property, takes_interface, type_list,
 };
 pub use operators::{
     Operator, binary, bit_not, compare, compare_any, concatenate, integer_divide, java_power,
     negate, plus_sign, step, to_double, to_int, to_long,
 };
-pub use overload::{Choice, choose};
+pub use overload::{Argument, Choice, choose, collects};
 pub use range::{RangeItems, new_range};
 pub use table::Table;
 pub use text::{Text, TextBuilder};
-pub use time::{DAYS, Date, MONTHS, SECOND, Time, UNITS};
+pub use time::{DAYS, Date, LOCALES, MONTHS, SECOND, Time, UNITS};
 pub use value::{
     Array, Buffer, Closure, ClosureKind, Entry, GString, Instance, Json, List, Map, Matcher,
-    Object, Range, Set, Value, View,
+    Object, Range, Set, SubList, Value, View,
 };
