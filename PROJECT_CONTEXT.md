@@ -94,9 +94,8 @@ pushes happen only on their explicit request, and commits carry no
 
 ## Status
 
-Current stage: **phase 5 done, phase 6 not started**. Steps 1–5 of phase 5 are
-pushed (`4875d2d`, CI fix `7566a8c`); step 6 is committed locally, not
-pushed.
+Current stage: **phase 6, step 1 of 6 done** (committed locally, not
+pushed). Phase 5 is pushed (`d0b1434`).
 
 | Phase | Scope | State |
 |---|---|---|
@@ -106,7 +105,7 @@ pushed.
 | 3 | Classes, inheritance, dispatch, properties, enums, exceptions, power assertions | Done |
 | 4 | Object hooks, `metaClass`, categories, traits, `@Canonical`, `@Immutable`, sample DSLs | Done |
 | 5 | JSON, files, dates, formatting | Done |
-| 6 | Profiling; bytecode VM only if 1.5× faster | Not started |
+| 6 | Profiling; bytecode VM only if 1.5× faster | In progress |
 | 7 | Optional JVM bridge | Not started |
 
 Phase 5 steps, as approved by the maintainer on 2026-12-19:
@@ -117,8 +116,22 @@ Phase 5 steps, as approved by the maintainer on 2026-12-19:
 4. JSON: `JsonSlurper`, `JsonOutput`, `JsonBuilder`, with a hand-written
    parser — done (`240d923`)
 5. `java.time` without time-zone-dependent APIs — done (`4875d2d`)
-6. Real scripts as conformance cases; README and roadmap update — done, not
-   pushed; all ten scripts pass
+6. Real scripts as conformance cases; README and roadmap update — done
+   (`d0b1434`); all ten scripts pass
+
+Phase 6 steps, as approved by the maintainer on 2026-12-22. The maintainer
+approves each step before it starts:
+
+1. Remove the copying in `list.get(i)` and `StringBuilder` appends — done
+2. Benchmarks in the repository, and a check for operations whose time grows
+   faster than their data
+3. Link-time optimization: most benchmarks ran 8–25% faster in a trial, method
+   calls 25% slower; to be understood before it is turned on
+4. Faster interpreter: remember which function a call chooses and the results of
+   class checks, and allocate less per call
+5. Bytecode prototype for numbers, variables, loops and calls; dropped unless it
+   is 1.5× faster than the interpreter after step 4
+6. Decision in `docs/adr`, roadmap and this file
 
 Last verified on 2026-12-22 on Linux: fmt and clippy clean; `cargo test
 --workspace` 112 passed, 0 failed; `cargo conformance check` (also with
@@ -127,8 +140,8 @@ verify` 149 verified, 0 stale.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
 `errors/file_not_found` got the wording of Windows for a missing file. The CI
-run of the fix (`7566a8c`) passed on Linux and Windows, there also with
-`--always-collect`. macOS jobs have been cancelled since `36ac39f` because
+runs of the fix (`7566a8c`) and of phase 5 step 6 (`d0b1434`) passed on Linux
+and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
 GitHub had no runner, so those runs count as failed.
 
 ## Known limitations and issues
@@ -151,6 +164,11 @@ Verified on 2026-12-22:
 - **Speed against `7566a8c`** (medians of 7 runs): recursive fib varied between
   unchanged and 9% slower from build to build, loops and properties are
   unchanged, and `list.add` with `list.removeLast` is about 19% slower.
+- **Slow on large collections**, because they copy or go through all items for one
+  (measured with 4,000 and 16,000 items): `first()` and `last()` of ranges and
+  sets, `find`, `any` and `iterator().next()` of sets, and to a lesser degree
+  `take`, `first()`, `last()` and `contains` of lists and `charAt` of a
+  `StringBuilder`. The results are right.
 - **A closure of `subList(...).unique { }` that changes the list** is called more
   often than in Groovy before the same `ConcurrentModificationException`.
 - **Wrong error kind:** `[x] as Set contains x` is a syntax error here;
@@ -212,8 +230,8 @@ Apache-2.0 and a provisional name (0006). Decisions taken during development:
 ## Next steps
 
 - Check CI after every push.
-- Push step 6 when the maintainer asks for it.
-- Phase 6 (profiling) starts only after the maintainer approves a plan.
+- Push phase 6 step 1 when the maintainer asks for it; step 2 starts after their
+  approval.
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
@@ -221,8 +239,16 @@ Apache-2.0 and a provisional name (0006). Decisions taken during development:
 
 Newest first. Dates and hashes are from `git log`.
 
-- **2026-12-22** — `subList` and `BitSet`, which finishes phase 5. The maintainer had left them out of step 6 and then approved them,
-  because two of the ten scripts needed them; all ten equal Groovy now and
+- **2026-12-22** — Phase 6 step 1. `list.get(i)`,
+  `getFirst()`, `getLast()`, `subList(...)[i]`, and `append`, `<<`, `length()` and
+  `isEmpty()` of a `StringBuilder` no longer copy the whole list or text. The
+  copy in `get` came with `d0b1434`. 40,000 calls of `get` went from 0.628 to
+  0.011 s and 40,000 appends from 0.316 to 0.008 s; the other benchmarks are
+  unchanged. Changed `list.rs`, `index.rs` and `string.rs` of `crates/stdlib`.
+  264 probes of the changed methods behave as before and never differ from
+  Groovy 6.0.1 (24 unsupported). No test guards the speed yet; that is step 2.
+- **2026-12-22** — `subList` and `BitSet`, which finishes phase 5. The maintainer
+  had left them out of step 6 and then approved them, because two of the ten scripts needed them; all ten equal Groovy now and
   `pending.txt` is empty. New `crates/runtime/src/bits.rs` and
   `crates/stdlib/src/bits.rs`, `Object::SubList`, two sections in `methods.txt`,
   and the cases `collections/sub_list` and `collections/bit_set`. Also fixed:

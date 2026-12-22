@@ -631,14 +631,32 @@ pub(crate) fn call_on_buffer(
     name: &str,
     args: &[Value],
 ) -> Result<Option<Value>> {
+    // These do not copy the text, so that building a long one stays fast.
+    match (name, args) {
+        ("append" | "leftShift", [added]) => {
+            let added = to_java_text(host, *added)?;
+            host.heap_mut().grew(added.len());
+            if let Some(Object::Buffer(buffer)) = host.heap_mut().object_mut(receiver) {
+                buffer.text.push_text(&added);
+            }
+            return Ok(Some(receiver));
+        }
+        ("length" | "size" | "isEmpty", []) => {
+            if let Some(Object::Buffer(buffer)) = host.object(receiver) {
+                return Ok(Some(match name {
+                    "isEmpty" => Value::Boolean(buffer.text.is_empty()),
+                    _ => Value::Integer(buffer.text.len() as i32),
+                }));
+            }
+        }
+        _ => {}
+    }
     let text = to_text(host, receiver)?;
     let length = text.len();
     let place = |n: i32| usize::try_from(n).ok().filter(|at| *at <= length);
     let outside = |host: &dyn Host| host.unsupported("this index of a string buffer");
     let changed = match (name, args) {
         ("toString", []) => return Ok(Some(host.string(text))),
-        ("length" | "size", []) => return Ok(Some(Value::Integer(length as i32))),
-        ("isEmpty", []) => return Ok(Some(Value::Boolean(text.is_empty()))),
         ("getAt", [at]) => return index::of_text(host, &text, *at),
         ("indexOf" | "lastIndexOf" | "substring" | "charAt", _)
             if args.iter().all(|arg| {
@@ -648,14 +666,6 @@ pub(crate) fn call_on_buffer(
             let text = host.string(text);
             host.keep(text);
             return call(host, text, name, args);
-        }
-        ("append" | "leftShift", [added]) => {
-            let added = to_java_text(host, *added)?;
-            host.heap_mut().grew(added.len());
-            if let Some(Object::Buffer(buffer)) = host.heap_mut().object_mut(receiver) {
-                buffer.text.push_text(&added);
-            }
-            return Ok(Some(receiver));
         }
         ("reverse", []) => reversed(&text)?,
         ("insert", [Value::Integer(at), added]) => {

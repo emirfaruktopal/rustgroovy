@@ -8,7 +8,7 @@ use rustgroovy_runtime::{
 
 use crate::callback::{is_closure, kept_items};
 use crate::immutable_copy;
-use crate::index::check_part;
+use crate::index::{check_part, item};
 use crate::iterate::{no_element, similar, unsupported_operation};
 
 /// Fails for lists that cannot change.
@@ -105,9 +105,8 @@ pub(crate) fn call(
             ) {
                 return Ok(None);
             }
-            let at = check_index(*n, list_len(host, receiver))?;
-            check_current(host, receiver)?;
-            items_of(host, receiver)?[at]
+            check_index(*n, list_len(host, receiver))?;
+            item(host, receiver, *n)?
         }
         ("reverse", []) => {
             let mut items = items_of(host, receiver)?;
@@ -115,15 +114,15 @@ pub(crate) fn call(
             host.list(items)
         }
         ("getFirst" | "getLast", []) => {
-            let items = items_of(host, receiver)?;
-            let item = match name {
-                "getFirst" => items.first(),
-                _ => items.last(),
+            check_current(host, receiver)?;
+            let is_empty = match host.object(receiver) {
+                Some(Object::Range(range)) => range.is_empty(),
+                _ => list_len(host, receiver) == 0,
             };
-            match item {
-                Some(item) => *item,
-                None => return Err(Fault::bare("java.util.NoSuchElementException")),
+            if is_empty {
+                return Err(Fault::bare("java.util.NoSuchElementException"));
             }
+            item(host, receiver, if name == "getFirst" { 0 } else { -1 })?
         }
         ("toListString", []) => {
             let text = to_text(host, receiver)?;

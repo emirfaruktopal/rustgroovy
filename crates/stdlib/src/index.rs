@@ -5,7 +5,7 @@ use rustgroovy_runtime::{
 };
 
 use crate::callback::kept_items;
-use crate::list::range_property;
+use crate::list::{check_current, range_property};
 use crate::string;
 
 const OUTSIDE_ARRAY: &str = "java.lang.ArrayIndexOutOfBoundsException";
@@ -166,14 +166,15 @@ pub(crate) fn is_backwards(host: &mut dyn Host, receiver: Value) -> Result<bool>
 }
 
 /// `receiver[n]`
-fn item(host: &mut dyn Host, receiver: Value, n: i32) -> Result<Value> {
+pub(crate) fn item(host: &mut dyn Host, receiver: Value, n: i32) -> Result<Value> {
     match host.object(receiver) {
         Some(Object::List(list)) => {
             let at = place(n, list.items.len())?;
             Ok(list.items.get(at).copied().unwrap_or(Value::Null))
         }
         Some(Object::SubList(_)) => {
-            let items = items_of(host, receiver)?;
+            check_current(host, receiver)?;
+            let items = host.heap().items(receiver).unwrap_or_default();
             let at = place(n, items.len())?;
             Ok(items.get(at).copied().unwrap_or(Value::Null))
         }

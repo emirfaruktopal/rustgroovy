@@ -10,7 +10,7 @@ A phase is done when its exit criterion holds, not on a date.
 | 3 (done) | Classes, inheritance, multiple dispatch, properties, enums, exceptions, power assertions | Object model cases pass |
 | 4 (done) | `methodMissing`, `ExpandoMetaClass`, categories, traits, `@Canonical`, `@Immutable` | Sample DSLs run |
 | 5 (done) | JSON, files, dates, formatting | A set of real scripts runs (`tests/conformance/scripts`) |
-| 6 | Profiling, then bytecode and a VM if justified | A prototype is at least 1.5 times faster, otherwise it is dropped |
+| 6 (in progress) | Profiling, then bytecode and a VM if justified | A prototype is at least 1.5 times faster, otherwise it is dropped |
 | 7 | Optional JVM bridge | A real Java library can be called |
 
 ## Checkpoint after phase 2
