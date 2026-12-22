@@ -47,9 +47,9 @@ The reasons are in the [design decisions](adr).
 on a register machine (`machine.rs`). The registers are the local variables and
 the temporary values, and lie on the interpreter's stack. All statements have
 instructions, and of the expressions numbers, all variables, comparisons,
-conditions and calls. Other expressions, calls with `*list` arguments or
-computed names, and the condition of an `assert` are handed to the tree walker,
-one at a time.
+conditions, properties, `x[i]` and calls. Other expressions, calls with `*list`
+arguments or computed names, and the condition of an `assert` are handed to the
+tree walker, one at a time.
 
 `Try` registers where a fault goes on, and `EndTry` ends that; code without a
 fault pays for nothing else. Each `finally` block is compiled once. A register
@@ -72,8 +72,8 @@ reported as unsupported.
 Overloads are selected by the runtime types of the arguments. What a script adds
 through `metaClass` or a category is kept next to the classes, in `interp`, and
 looked up at each call. The methods of the script's classes are looked up once
-per class, name and calling class, and the place of a call remembers the last one
-as long as there are no additions.
+per class, name and calling class, and the place of a call or property remembers
+the last one as long as there are no additions.
 
 ## Closures
 

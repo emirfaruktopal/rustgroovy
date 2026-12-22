@@ -1,0 +1,7 @@
+{
+  "script_hash": "97de25e5fd064c7a",
+  "stdout": "set 2 7 8\nset 7 get 7 get set 8 get set 9 get set 8 8\n7 8\n7 8\nall x = 7\nall x \n7 8\nset 7 get 7 get set 8 get set 9 get set 8 8\n7 8\n7 8\nall x = 7\nall x \npoint [10, 10] [10, 10]\nget 11\nget [10, 10, 8]\nno unknown for no other1\nno unknown\ntext\nnull\n99\nNo such property: z for class: Point\nPossible solutions: x, y\nNo such property: z for class: Point\nPossible solutions: x, y\n[null, null, 5, 6]\nCannot get property 'x' on null object\n[1, 2, 3] 1 9 8 [y:0] [1, 4, 4] 2\n4\n105\n[5, 20, 30] [100]\n[a:1, b:2, cc:3, 2:two]\nnull null [1, 2, 4] [1, 2, 4, null, null, 6]\n6\nodor\n1\nendless\n[[1, 2], [5, 4]]\n[field, category, field, added]\nfield\n",
+  "ending": {
+    "status": "completed"
+  }
+}

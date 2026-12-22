@@ -413,6 +413,7 @@ pub(crate) fn set_entry_value(host: &mut dyn Host, entry: Value, new: Value) -> 
 
 /// Reads a property of every item of a collection.
 pub(crate) fn property_of_items(host: &mut dyn Host, receiver: Value, name: &str) -> Result<Value> {
+    host.check_stack()?;
     let result = host.new_list();
     for item in items_of(host, receiver)? {
         if item == Value::Null {

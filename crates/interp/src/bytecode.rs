@@ -9,7 +9,9 @@ use std::cell::Cell;
 use rustgroovy_ast::Access;
 use rustgroovy_diagnostics::Span;
 use rustgroovy_runtime::{Class, Operator, Value, script_has_method};
-use rustgroovy_sema::hir::{self, Case, Catch, Comparison, Expr, ExprKind, Items, Stmt, Variable};
+use rustgroovy_sema::hir::{
+    self, Case, Catch, Comparison, Expr, ExprKind, Items, Place, Stmt, Variable,
+};
 
 use crate::default_value;
 
@@ -143,6 +145,56 @@ pub(crate) enum Op {
         args: u16,
         start: Register,
     },
+    /// A variable that closures share, or a field of `this`.
+    ReadShared {
+        dst: Register,
+        slot: Register,
+    },
+    WriteShared {
+        slot: Register,
+        src: Register,
+        class: u32,
+    },
+    ReadField {
+        dst: Register,
+        slot: Register,
+    },
+    WriteField {
+        slot: Register,
+        src: Register,
+        class: u32,
+    },
+    This {
+        dst: Register,
+    },
+    /// `object.name`
+    Get {
+        property: u32,
+        dst: Register,
+        object: Register,
+    },
+    /// `object*.name`
+    GetEach {
+        property: u32,
+        dst: Register,
+        object: Register,
+    },
+    /// `object.name = value`
+    Set {
+        property: u32,
+        object: Register,
+        src: Register,
+    },
+    GetIndex {
+        dst: Register,
+        object: Register,
+        index: Register,
+    },
+    SetIndex {
+        object: Register,
+        index: Register,
+        src: Register,
+    },
     /// Writes null and jumps if the value is null.
     JumpNull {
         dst: Register,
@@ -236,11 +288,30 @@ pub(crate) struct Site<'a> {
 /// nothing was added through `metaClass`.
 #[derive(Clone, Copy)]
 pub(crate) struct Found<'a> {
-    /// The class of the object and that of the code that calls.
-    pub(crate) key: (usize, Option<usize>),
+    pub(crate) key: Key,
     /// `None` if the registers of the arguments cannot become its parameters,
     /// or if the choice depends on more than the name.
     pub(crate) method: Option<&'a hir::Function>,
+}
+
+/// A use of a property by its name.
+pub(crate) struct Property<'a> {
+    pub(crate) name: &'a str,
+    /// What the last use found, if the object was of a script class.
+    pub(crate) found: Cell<Option<(Key, Member<'a>)>>,
+}
+
+/// The class of an object and that of the code that uses it.
+pub(crate) type Key = (usize, Option<usize>);
+
+/// What a property means, under the same conditions as for [`Found`].
+#[derive(Clone, Copy)]
+pub(crate) enum Member<'a> {
+    /// The field with this number. New values have to fit the class.
+    Field(usize, Class),
+    Getter(&'a hir::Function),
+    /// Something that takes a search each time.
+    Other,
 }
 
 /// A `new Type(args)`.
@@ -272,6 +343,7 @@ pub(crate) struct Code<'a> {
     pub(crate) variables: Vec<Variable>,
     pub(crate) sites: Vec<Site<'a>>,
     pub(crate) news: Vec<New<'a>>,
+    pub(crate) properties: Vec<Property<'a>>,
     pub(crate) exprs: Vec<&'a Expr>,
     pub(crate) rounds: Vec<Round>,
     pub(crate) asserts: Vec<&'a Stmt>,
@@ -445,9 +517,10 @@ impl<'a> Compiler<'a, '_> {
         dst
     }
 
-    /// Like `value`, for an operand that must stay the same while `next` runs.
-    fn operand(&mut self, expr: &'a Expr, next: &Expr) -> Register {
-        if !changes_locals(next) {
+    /// Like `value`, for an operand that must stay the same although what comes
+    /// next could be `changing` local variables.
+    fn operand(&mut self, expr: &'a Expr, changing: bool) -> Register {
+        if !changing {
             return self.value(expr);
         }
         let dst = self.temporary();
@@ -467,7 +540,7 @@ impl<'a> Compiler<'a, '_> {
             }
             ExprKind::Read(variable) => self.read(*variable, dst, span),
             ExprKind::Operate(op, left, right) => {
-                let (op, left) = (*op, self.operand(left, right));
+                let (op, left) = (*op, self.operand(left, changes_locals(right)));
                 let op = if let ExprKind::Integer(right) = right.kind {
                     Op::OperateInteger {
                         op,
@@ -492,7 +565,7 @@ impl<'a> Compiler<'a, '_> {
                 ref right,
                 primitive,
             } => {
-                let left = self.operand(left, right);
+                let left = self.operand(left, changes_locals(right));
                 let right = self.value(right);
                 let op = Op::Compare {
                     op,
@@ -633,9 +706,7 @@ impl<'a> Compiler<'a, '_> {
                 self.value_in(object, start);
                 let end = self.label();
                 if *access != Access::Plain {
-                    let to = end as u32;
-                    let src = start;
-                    self.emit(Op::JumpNull { dst, src, to }, NOWHERE);
+                    self.jump_null(dst, start, end);
                 }
                 self.values(args);
                 let site = self.site(name, &[], args);
@@ -681,6 +752,125 @@ impl<'a> Compiler<'a, '_> {
                 self.emit(op, span);
                 self.load(Value::Null, dst);
             }
+            ExprKind::This => self.emit(Op::This { dst }, span),
+            ExprKind::Elvis(value, otherwise) => {
+                let end = self.label();
+                self.value_in(value, dst);
+                let op = Op::JumpIf {
+                    when: true,
+                    src: dst,
+                    to: end as u32,
+                };
+                self.emit(op, span);
+                self.value_in(otherwise, dst);
+                self.place(end);
+            }
+            ExprKind::Property {
+                object,
+                name,
+                access,
+            } => {
+                let object = self.value(object);
+                let end = self.label();
+                if *access != Access::Plain {
+                    self.jump_null(dst, object, end);
+                }
+                let property = self.property(name);
+                let op = match access {
+                    Access::Spread => Op::GetEach {
+                        property,
+                        dst,
+                        object,
+                    },
+                    _ => Op::Get {
+                        property,
+                        dst,
+                        object,
+                    },
+                };
+                self.emit(op, span);
+                self.place(end);
+            }
+            ExprKind::SetProperty {
+                object,
+                name,
+                value,
+                safe,
+            } => {
+                self.value_in(value, dst);
+                let object = self.value(object);
+                let end = self.label();
+                if *safe {
+                    self.jump_null(object, object, end);
+                }
+                let op = Op::Set {
+                    property: self.property(name),
+                    object,
+                    src: dst,
+                };
+                self.emit(op, span);
+                self.place(end);
+            }
+            ExprKind::Index {
+                object,
+                index,
+                safe,
+            } => {
+                let object = self.operand(object, changes_locals(index));
+                let end = self.label();
+                if *safe {
+                    self.jump_null(dst, object, end);
+                }
+                let index = self.value(index);
+                self.emit(Op::GetIndex { dst, object, index }, span);
+                self.place(end);
+            }
+            ExprKind::SetIndex {
+                object,
+                index,
+                value,
+                safe,
+            } => {
+                let (object, index) = self.item(object, index, changes_locals(value));
+                self.value_in(value, dst);
+                let end = self.label();
+                if *safe {
+                    self.jump_null(object, object, end);
+                }
+                let src = dst;
+                self.emit(Op::SetIndex { object, index, src }, span);
+                self.place(end);
+            }
+            ExprKind::UpdatePlace(place, op, value) if !is_computed(place) => {
+                let old = self.temporary();
+                let parts = self.open_place(place, changes_locals(value), old, span);
+                let right = self.value(value);
+                let op = Op::Operate {
+                    op: *op,
+                    dst,
+                    left: old,
+                    right,
+                };
+                self.emit(op, span);
+                self.write_place(place, parts, dst, span);
+            }
+            ExprKind::StepPlace {
+                place,
+                prefix,
+                increment,
+            } if !is_computed(place) => {
+                let slot = self.temporary();
+                let parts = self.open_place(place, false, slot, span);
+                let op = Op::Step {
+                    increment: *increment,
+                    prefix: *prefix,
+                    dst,
+                    slot,
+                    class: self.class(Class::Object),
+                };
+                self.emit(op, span);
+                self.write_place(place, parts, slot, span);
+            }
             _ => {
                 self.code.exprs.push(expr);
                 let expr = self.code.exprs.len() as u32 - 1;
@@ -725,14 +915,94 @@ impl<'a> Compiler<'a, '_> {
         self.code.variables.len() as u32 - 1
     }
 
+    fn property(&mut self, name: &'a str) -> u32 {
+        let found = Cell::new(None);
+        self.code.properties.push(Property { name, found });
+        self.code.properties.len() as u32 - 1
+    }
+
+    fn jump_null(&mut self, dst: Register, src: Register, end: Label) {
+        let to = end as u32;
+        self.emit(Op::JumpNull { dst, src, to }, NOWHERE);
+    }
+
+    /// Evaluates the parts of `object[index]` like `operand`.
+    fn item(&mut self, object: &'a Expr, index: &'a Expr, changing: bool) -> Parts {
+        let object = self.operand(object, changing || changes_locals(index));
+        (object, self.operand(index, changing))
+    }
+
+    /// Reads a place whose parts are evaluated like `operand`.
+    fn open_place(&mut self, place: &'a Place, changing: bool, dst: Register, span: Span) -> Parts {
+        match place {
+            Place::Property(object, name) => {
+                let object = self.operand(object, changing);
+                let property = self.property(name);
+                let op = Op::Get {
+                    property,
+                    dst,
+                    object,
+                };
+                self.emit(op, span);
+                (object, object)
+            }
+            Place::Index(object, index) => {
+                let (object, index) = self.item(object, index, changing);
+                self.emit(Op::GetIndex { dst, object, index }, span);
+                (object, index)
+            }
+            Place::Computed(..) => unreachable!("computed names stay pieces of the tree"),
+        }
+    }
+
+    fn write_place(&mut self, place: &'a Place, (object, index): Parts, src: Register, span: Span) {
+        let op = match place {
+            Place::Property(_, name) => Op::Set {
+                property: self.property(name),
+                object,
+                src,
+            },
+            _ => Op::SetIndex { object, index, src },
+        };
+        self.emit(op, span);
+    }
+
     fn read(&mut self, variable: Variable, dst: Register, span: Span) {
-        let variable = self.variable(variable);
-        self.emit(Op::Read { dst, variable }, span);
+        let op = match variable {
+            Variable::Shared(slot, _) => Op::ReadShared {
+                dst,
+                slot: slot as Register,
+            },
+            Variable::Field(slot, _) => Op::ReadField {
+                dst,
+                slot: slot as Register,
+            },
+            _ => Op::Read {
+                dst,
+                variable: self.variable(variable),
+            },
+        };
+        self.emit(op, span);
     }
 
     fn write(&mut self, variable: Variable, src: Register, span: Span) {
-        let variable = self.variable(variable);
-        self.emit(Op::Write { src, variable }, span);
+        let op = match variable {
+            Variable::Shared(slot, class) => Op::WriteShared {
+                slot: slot as Register,
+                src,
+                class: self.class(class),
+            },
+            Variable::Field(slot, class) => Op::WriteField {
+                slot: slot as Register,
+                src,
+                class: self.class(class),
+            },
+            _ => Op::Write {
+                src,
+                variable: self.variable(variable),
+            },
+        };
+        self.emit(op, span);
     }
 
     fn direct(&self, name: &str, functions: &[usize], args: usize) -> Option<&'a hir::Function> {
@@ -758,7 +1028,7 @@ impl<'a> Compiler<'a, '_> {
                 ref right,
                 primitive,
             } if op != Comparison::Order => {
-                let left = self.operand(left, right);
+                let left = self.operand(left, changes_locals(right));
                 let op = if let ExprKind::Integer(right) = right.kind {
                     Op::JumpCompareInteger {
                         op,
@@ -1172,11 +1442,18 @@ pub(crate) fn takes_registers(function: &hir::Function, args: usize, shared: usi
         && params.last().is_none_or(|param| param.class.element().is_none())
 }
 
+fn is_computed(place: &Place) -> bool {
+    matches!(place, Place::Computed(..))
+}
+
 fn is_plain(args: &[Expr]) -> bool {
     !args
         .iter()
         .any(|arg| matches!(arg.kind, ExprKind::Spread(_)))
 }
+
+/// The registers of the object and index of a place.
+type Parts = (Register, Register);
 
 /// Whether an expression could change a local variable that no closure shares.
 fn changes_locals(expr: &Expr) -> bool {
@@ -1189,12 +1466,15 @@ fn changes_locals(expr: &Expr) -> bool {
         | ExprKind::Double(_)
         | ExprKind::Constant(_)
         | ExprKind::Class(_)
+        | ExprKind::This
         | ExprKind::Read(_) => false,
         ExprKind::Operate(_, left, right)
+        | ExprKind::Elvis(left, right)
         | ExprKind::Compare { left, right, .. }
         | ExprKind::And(left, right)
         | ExprKind::Or(left, right) => changes_locals(left) || changes_locals(right),
-        ExprKind::Not(value) => changes_locals(value),
+        ExprKind::Not(value) | ExprKind::Property { object: value, .. } => changes_locals(value),
+        ExprKind::Index { object, index, .. } => changes_locals(object) || changes_locals(index),
         ExprKind::Call { args, .. } | ExprKind::CallSuper(_, args) => {
             args.iter().any(changes_locals)
         }

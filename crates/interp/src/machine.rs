@@ -7,7 +7,9 @@ use rustgroovy_runtime::{
 };
 use rustgroovy_sema::hir::{Action, Body, Catch, Comparison, Function, Returns, Variable};
 
-use crate::bytecode::{Code, Found, New, Op, Register, Site, compile, takes_registers};
+use crate::bytecode::{
+    Code, Found, Member, New, Op, Property, Register, Site, compile, takes_registers,
+};
 use crate::exec::is_unsupported;
 use crate::{FRAME, Interpreter, Result, at, default_value};
 
@@ -450,6 +452,108 @@ impl<'a> Interpreter<'a> {
                     check!(self.call_constructor(is_super, top));
                     clean!();
                 }
+                Op::ReadShared { dst, slot } => {
+                    let Some(Object::Variable(value)) = self.state.heap.object(register!(slot))
+                    else {
+                        unreachable!("shared variables are objects")
+                    };
+                    register!(dst) = *value;
+                }
+                Op::WriteShared { slot, src, class } => {
+                    let class = code.classes[class as usize];
+                    let value = check!(self.converted(register!(src), class));
+                    let variable = self.state.heap.object_mut(register!(slot));
+                    if let Some(Object::Variable(variable)) = variable {
+                        *variable = value;
+                    }
+                }
+                Op::ReadField { dst, slot } => {
+                    register!(dst) = self.field(self.this, slot.into());
+                }
+                Op::WriteField { slot, src, class } => {
+                    let class = code.classes[class as usize];
+                    let value = check!(self.converted(register!(src), class));
+                    self.set_field(self.this, slot.into(), value);
+                }
+                Op::This { dst } => register!(dst) = self.this,
+                Op::Get {
+                    property,
+                    dst,
+                    object,
+                } => {
+                    let property = &code.properties[property as usize];
+                    let receiver = register!(object);
+                    match self.member_at(property, receiver, Self::readable) {
+                        Member::Field(slot, _) => {
+                            register!(dst) = self.field(receiver, slot);
+                            continue;
+                        }
+                        Member::Getter(function) => {
+                            if let Ok(callee) = self.code_of(&function.body) {
+                                let scope = (Value::Null, receiver, function.class);
+                                enter!(function, callee, scope, dst, base + code.registers, 0);
+                            }
+                        }
+                        Member::Other => {}
+                    }
+                    let value = check!(self.read_property(receiver, property.name));
+                    clean!();
+                    register!(dst) = value;
+                }
+                Op::GetEach {
+                    property,
+                    dst,
+                    object,
+                } => {
+                    let name = code.properties[property as usize].name;
+                    let read = |this: &mut Self, item| this.read_property(item, name);
+                    let value = check!(self.spread(register!(object), read));
+                    clean!();
+                    register!(dst) = value;
+                }
+                Op::Set {
+                    property,
+                    object,
+                    src,
+                } => {
+                    let property = &code.properties[property as usize];
+                    let (receiver, value) = (register!(object), register!(src));
+                    if let Member::Field(slot, class) =
+                        self.member_at(property, receiver, Self::writable)
+                        && self.fits(value, class)
+                    {
+                        self.set_field(receiver, slot, value);
+                        continue;
+                    }
+                    check!(self.write_property(receiver, property.name, value));
+                    clean!();
+                }
+                Op::GetIndex { dst, object, index } => {
+                    let (receiver, index) = (register!(object), register!(index));
+                    if let Value::Integer(n @ 0..) = index
+                        && let Some(Object::List(list)) = self.state.heap.object(receiver)
+                    {
+                        let item = list.items.get(n as usize);
+                        register!(dst) = item.copied().unwrap_or(Value::Null);
+                        continue;
+                    }
+                    let value = check!(self.get_index(receiver, index));
+                    clean!();
+                    register!(dst) = value;
+                }
+                Op::SetIndex { object, index, src } => {
+                    let (receiver, value) = (register!(object), register!(src));
+                    let index = register!(index);
+                    if let Value::Integer(n @ 0..) = index
+                        && let Some(list) = self.state.heap.list_mut(receiver)
+                        && let Some(item) = list.items.get_mut(n as usize)
+                    {
+                        *item = value;
+                        continue;
+                    }
+                    check!(self.put_index(receiver, index, value));
+                    clean!();
+                }
                 Op::JumpNull { dst, src, to } => {
                     if register!(src) == Value::Null {
                         register!(dst) = Value::Null;
@@ -679,6 +783,32 @@ impl<'a> Interpreter<'a> {
             return None;
         }
         Some((function, self.code_of(&function.body).ok()?))
+    }
+
+    /// What a property of an object means, or `Other` if that can change.
+    #[inline(always)]
+    fn member_at(
+        &self,
+        property: &Property<'a>,
+        receiver: Value,
+        find: fn(&Self, usize, &str) -> Member<'a>,
+    ) -> Member<'a> {
+        let object = receiver.as_instance(&self.state.heap);
+        let Some(index) = object.and_then(|object| object.class.index()) else {
+            return Member::Other;
+        };
+        if !self.categories.is_empty() || !self.state.meta.is_empty() {
+            return Member::Other;
+        }
+        let key = (index, self.class);
+        if let Some((found, member)) = property.found.get()
+            && found == key
+        {
+            return member;
+        }
+        let member = find(self, index, property.name);
+        property.found.set(Some((key, member)));
+        member
     }
 
     #[inline(never)]

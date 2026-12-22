@@ -12,6 +12,7 @@ use rustgroovy_runtime::{
 use rustgroovy_sema::hir::{self, Action, OUTER_FIELD};
 use rustgroovy_stdlib::{call_method, get_property};
 
+use crate::bytecode::{Member, takes_registers};
 use crate::call::signatures;
 use crate::names::is_missing_property;
 use crate::{Interpreter, default_value};
@@ -817,6 +818,63 @@ impl<'a> Interpreter<'a> {
                 returns == hir::Returns::Value(Class::PrimitiveBoolean)
             })
         })
+    }
+
+    /// What reading a property of an object does, in the order of
+    /// `read_member`.
+    #[inline(never)]
+    pub(crate) fn readable(&self, index: usize, name: &str) -> Member<'a> {
+        let own = self.code(index).class;
+        if name == "metaClass" || self.declares(own, "getProperty") {
+            return Member::Other;
+        }
+        if let Some((class, number)) = self.getter(index, name, false) {
+            let class = self.code(class);
+            let method = &class.methods[number];
+            return match method.action {
+                _ if method.is_static => Member::Other,
+                Action::Get(slot) => Member::Field(slot, Class::Object),
+                Action::Run
+                    if class.captures.is_empty() && takes_registers(&method.function, 0, 0) =>
+                {
+                    Member::Getter(&method.function)
+                }
+                _ => Member::Other,
+            };
+        }
+        match self.visible_field(index, name, false) {
+            Some((_, slot, false)) => Member::Field(slot, Class::Object),
+            _ => Member::Other,
+        }
+    }
+
+    /// What writing a property of an object does, in the order of
+    /// `write_member`.
+    #[inline(never)]
+    pub(crate) fn writable(&self, index: usize, name: &str) -> Member<'a> {
+        let own = self.code(index);
+        if name == "metaClass" || self.declares(own.class, "setProperty") {
+            return Member::Other;
+        }
+        let setters = self.methods(index, &format!("set{}", capitalized(name)), false);
+        match setters.own[..] {
+            [] => match self.visible_field(index, name, false) {
+                Some((_, slot, false)) if !own.fields[slot].is_final => {
+                    Member::Field(slot, own.fields[slot].class)
+                }
+                _ => Member::Other,
+            },
+            [(class, number)] if !setters.in_library => {
+                let method = &self.code(class).methods[number];
+                match (method.action, &method.function.params[..]) {
+                    (Action::Set(slot), [param]) if !method.is_static => {
+                        Member::Field(slot, param.class)
+                    }
+                    _ => Member::Other,
+                }
+            }
+            _ => Member::Other,
+        }
     }
 
     fn has_member_property(&self, index: usize, name: &str, only_static: bool) -> bool {

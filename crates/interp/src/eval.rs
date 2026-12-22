@@ -695,7 +695,7 @@ impl Interpreter<'_> {
     }
 
     /// `object[index] = value`
-    fn put_index(
+    pub(crate) fn put_index(
         &mut self,
         object: Value,
         index: Value,
