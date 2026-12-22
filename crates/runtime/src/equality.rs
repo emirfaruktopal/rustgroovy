@@ -6,7 +6,7 @@ use crate::format::identity;
 use crate::operators::equal_simple;
 use crate::{
     Class, Fault, Heap, Host, Object, Result, Table, Text, Time, Value, compare, entry_value,
-    is_true, items_of, ordered_ids, to_text,
+    is_true, items_of, to_text,
 };
 
 /// `a == b`
@@ -315,7 +315,7 @@ pub fn map_put(host: &mut dyn Host, map: Value, key: Value, value: Value) -> Res
 
 /// Sets the value of a key in a sorted map.
 fn put_sorted(host: &mut dyn Host, map: Value, key: Value, value: Value) -> Result<Option<Value>> {
-    let ids = ordered_ids(host, map);
+    let ids = host.table(map).sorted_ids().cloned().unwrap_or_default();
     let class = key.class(host.heap());
     let first = ids.first().and_then(|id| host.table(map).key(*id));
     // Java casts the keys to the class of the others.
@@ -339,6 +339,8 @@ fn put_sorted(host: &mut dyn Host, map: Value, key: Value, value: Value) -> Resu
         }
     }
     let hash = java_hash(host, key)?;
+    // The table would copy the order while it is shared.
+    drop(ids);
     host.table_mut(map).insert_sorted(low, hash, key, value);
     host.heap_mut().grew(48);
     Ok(None)

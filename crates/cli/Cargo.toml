@@ -11,6 +11,10 @@ publish.workspace = true
 name = "rustgroovy"
 path = "src/main.rs"
 
+[[bench]]
+name = "speed"
+harness = false
+
 [dependencies]
 clap.workspace = true
 rustgroovy-diagnostics.workspace = true

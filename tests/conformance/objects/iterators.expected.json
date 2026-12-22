@@ -1,0 +1,7 @@
+{
+  "script_hash": "dd1b60f24766be5c",
+  "stdout": "first: 1 [hasNext, next]\nhead: 1 [hasNext, next]\ntake 0: [] []\ntake 1: [1] [hasNext, next]\ntake 3: [1, 4, 9] [hasNext, next, hasNext, next, hasNext, next]\nfind: 9 [hasNext, next, hasNext, next, hasNext, next]\nany: true [hasNext, next, hasNext, next]\nevery: false [hasNext, next, hasNext, next]\n[33, 1]\n[b:1, a:2]\n[a:2, b:1]\n",
+  "ending": {
+    "status": "completed"
+  }
+}

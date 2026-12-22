@@ -8,7 +8,7 @@ use rustgroovy_runtime::{
 use crate::callback::{entry_parts, is_closure, kept_items, max_params};
 use crate::immutable_copy;
 use crate::iterate::{copy_entry, new_map, similar_map, unsupported_operation};
-use crate::sort::sorted;
+use crate::sort::sorted_pairs;
 
 /// What `map.get(key)` returns. This can call the closure for missing values.
 pub(crate) fn get(host: &mut dyn Host, map: Value, key: Value) -> Result<Value> {
@@ -202,24 +202,15 @@ pub(crate) fn call(
             map
         }
         ("sort" | "toSorted", []) => {
-            let by_key = name == "sort";
-            let mut pairs = Vec::new();
+            if name == "sort" {
+                return sorted_map(host, receiver).map(Some);
+            }
             let entries = kept_items(host, receiver)?;
-            for entry in &entries {
-                let (key, value) = entry_parts(host, *entry);
-                pairs.push(if by_key { key } else { value });
-            }
-            if by_key {
-                return tree_map(host, &pairs, &entries).map(Some);
-            }
-            let sorted_values = sorted(host, &pairs, None)?;
+            let by_value = entries.iter().map(|e| (entry_parts(host, *e).1, *e));
+            let by_value = by_value.collect();
+            let entries = sorted_pairs(host, None, by_value)?;
             let map = new_map(host);
-            let mut rest: Vec<_> = entries.into_iter().zip(pairs).collect();
-            for value in sorted_values {
-                let Some(at) = rest.iter().position(|(_, other)| same(*other, value)) else {
-                    continue;
-                };
-                let (entry, _) = rest.remove(at);
+            for entry in entries {
                 copy_entry(host, map, entry)?;
             }
             map
@@ -311,39 +302,26 @@ pub(crate) fn call(
     }))
 }
 
-/// Whether two values are the same object or have the same bits.
-fn same(a: Value, b: Value) -> bool {
-    match (a, b) {
-        (Value::Double(a), Value::Double(b)) => a.to_bits() == b.to_bits(),
-        (Value::Float(a), Value::Float(b)) => a.to_bits() == b.to_bits(),
-        _ => a == b,
-    }
-}
-
 /// `new TreeMap(map)`
 pub(crate) fn sorted_map(host: &mut dyn Host, map: Value) -> Result<Value> {
     let entries = kept_items(host, map)?;
-    let keys: Vec<_> = entries.iter().map(|e| entry_parts(host, *e).0).collect();
-    tree_map(host, &keys, &entries)
-}
-
-/// A `TreeMap` with these entries.
-fn tree_map(host: &mut dyn Host, keys: &[Value], entries: &[Value]) -> Result<Value> {
+    let by_key = entries.iter().map(|e| (entry_parts(host, *e).0, *e));
+    let by_key: Vec<_> = by_key.collect();
     // A TreeMap compares the keys itself, which fails for different classes.
-    let class = keys.first().and_then(|key| key.class(host.heap()));
-    let comparable = keys.iter().all(|key| key.class(host.heap()) == class);
-    if !keys.is_empty()
+    let class = by_key.first().and_then(|(key, _)| key.class(host.heap()));
+    let comparable = by_key
+        .iter()
+        .all(|(key, _)| key.class(host.heap()) == class);
+    if !by_key.is_empty()
         && (!comparable || class.is_none_or(|class| !class.extends(Class::Comparable)))
     {
         return host.unsupported("sorting a map with keys of different classes");
     }
-    let sorted_keys = sorted(host, keys, None)?;
+    let entries = sorted_pairs(host, None, by_key)?;
     let like = host.heap_mut().map(Class::TreeMap, Table::sorted());
     host.keep(like);
-    for key in sorted_keys {
-        if let Some(at) = keys.iter().position(|other| same(*other, key)) {
-            copy_entry(host, like, entries[at])?;
-        }
+    for entry in entries {
+        copy_entry(host, like, entry)?;
     }
     Ok(like)
 }

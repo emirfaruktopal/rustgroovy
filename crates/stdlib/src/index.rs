@@ -128,9 +128,15 @@ pub(crate) fn get(host: &mut dyn Host, receiver: Value, index: Value) -> Result<
     if !is_list || !index.is(heap, Class::Collection) {
         return Ok(None);
     }
-    let items = items_of(host, receiver)?;
+    check_current(host, receiver)?;
+    let copied = match host.heap().items(receiver) {
+        Some(_) if as_range(host, index).is_some() => None,
+        _ => Some(items_of(host, receiver)?),
+    };
     let backwards = is_backwards(host, receiver)?;
     if let Some(range) = as_range(host, index) {
+        let items = copied.as_deref().or_else(|| host.heap().items(receiver));
+        let items = items.unwrap_or_default();
         let (_, to, _) = borders(host, &range, items.len())?;
         if to > items.len() as i64 && element.is_some_and(Class::is_primitive) {
             return Err(Fault::bare(OUTSIDE_ARRAY));
@@ -143,10 +149,11 @@ pub(crate) fn get(host: &mut dyn Host, receiver: Value, index: Value) -> Result<
         {
             return host.unsupported("an index outside of this range");
         }
-        let part = part(host, &items, &range, backwards)?;
+        let part = part(host, items, &range, backwards)?;
         return Ok(Some(host.list(part)));
     }
     let mut selected = Vec::new();
+    let items = copied.unwrap_or_default();
     select(host, &items, index, (backwards, element), &mut selected)?;
     Ok(Some(host.list(selected)))
 }

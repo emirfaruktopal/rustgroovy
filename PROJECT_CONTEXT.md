@@ -56,7 +56,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/` — the crates above; integration tests in `crates/*/tests`.
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 149 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 150 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -94,8 +94,8 @@ pushes happen only on their explicit request, and commits carry no
 
 ## Status
 
-Current stage: **phase 6, step 1 of 6 done** (committed locally, not
-pushed). Phase 5 is pushed (`d0b1434`).
+Current stage: **phase 6, step 2 of 6 done** (committed locally, not
+pushed). Step 1 is pushed (`b0673f6`).
 
 | Phase | Scope | State |
 |---|---|---|
@@ -123,8 +123,9 @@ Phase 6 steps, as approved by the maintainer on 2026-12-22. The maintainer
 approves each step before it starts:
 
 1. Remove the copying in `list.get(i)` and `StringBuilder` appends — done
+   (`b0673f6`)
 2. Benchmarks in the repository, and a check for operations whose time grows
-   faster than their data
+   faster than their data, and fixes for what it finds — done, not pushed
 3. Link-time optimization: most benchmarks ran 8–25% faster in a trial, method
    calls 25% slower; to be understood before it is turned on
 4. Faster interpreter: remember which function a call chooses and the results of
@@ -134,13 +135,13 @@ approves each step before it starts:
 6. Decision in `docs/adr`, roadmap and this file
 
 Last verified on 2026-12-22 on Linux: fmt and clippy clean; `cargo test
---workspace` 112 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`) 149 passed, 0 unsupported, 0 mismatched; `cargo conformance
-verify` 149 verified, 0 stale.
+--workspace` 113 passed, 0 failed; `cargo conformance check` (also with
+`--always-collect`) 150 passed, 0 unsupported, 0 mismatched; `cargo conformance
+verify` 150 verified, 0 stale.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
 `errors/file_not_found` got the wording of Windows for a missing file. The CI
-runs of the fix (`7566a8c`) and of phase 5 step 6 (`d0b1434`) passed on Linux
+runs since the fix (`7566a8c`, `d0b1434`, `b0673f6`) passed on Linux
 and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
 GitHub had no runner, so those runs count as failed.
 
@@ -164,11 +165,17 @@ Verified on 2026-12-22:
 - **Speed against `7566a8c`** (medians of 7 runs): recursive fib varied between
   unchanged and 9% slower from build to build, loops and properties are
   unchanged, and `list.add` with `list.removeLast` is about 19% slower.
-- **Slow on large collections**, because they copy or go through all items for one
-  (measured with 4,000 and 16,000 items): `first()` and `last()` of ranges and
-  sets, `find`, `any` and `iterator().next()` of sets, and to a lesser degree
-  `take`, `first()`, `last()` and `contains` of lists and `charAt` of a
-  `StringBuilder`. The results are right.
+- **Slow on large collections:** `substring` and `indexOf` of a `StringBuilder`
+  copy its text, `asImmutable()` copies the list, and `hashCode()` of a string is
+  computed every time. The results are right.
+- **Maps with keys that are neither equal nor different:** `map.sort()` and
+  `new TreeMap(map)` keep both of two keys whose `compareTo` gives 0 although
+  they are not equal, and put `0.0d` before `-0.0d`. Apache Groovy keeps one key,
+  and sorts `-0.0d` first. **This is a silently wrong result**, not yet fixed.
+- **Classes of views and iterators:** parts of the `keySet()` of a `TreeMap` are
+  a `LinkedHashSet` instead of a `TreeSet`, entries of a `HashMap` are of the
+  class of a `LinkedHashMap`, `any { }` of an iterator is reported as missing,
+  and `take` and `drop` of an iterator return a list. Not yet fixed.
 - **A closure of `subList(...).unique { }` that changes the list** is called more
   often than in Groovy before the same `ConcurrentModificationException`.
 - **Wrong error kind:** `[x] as Set contains x` is a syntax error here;
@@ -222,6 +229,12 @@ Apache-2.0 and a provisional name (0006). Decisions taken during development:
   `Heap::items_mut` and `Heap::splice`, which work for both.
 - **`BitSet` grows in the steps of Java**, because `size()` and `~` show its
   capacity. `and`, `or` and `xor` are Groovy's, which leave the receiver alone.
+- **Speed is guarded by comparing sizes, not by time limits.**
+  `crates/interp/tests/growth.rs` times an operation on a small and on a large
+  collection in the same process, so slow CI machines do not make it fail.
+- **Texts and the order of hash and sorted maps are shared** (`Rc`), so that
+  going through them starts without a copy. `Table` forgets the order of a
+  `HashMap` with every change.
 - `clippy.toml` ignores interior mutability of `Definition`, because classes are
   keys of maps and compare by identity.
 - Release builds have no LTO, so unrelated changes can move timings by about
@@ -230,8 +243,9 @@ Apache-2.0 and a provisional name (0006). Decisions taken during development:
 ## Next steps
 
 - Check CI after every push.
-- Push phase 6 step 1 when the maintainer asks for it; step 2 starts after their
-  approval.
+- Push phase 6 step 2 when the maintainer asks for it; step 3 starts
+  after their approval.
+- Fix the sorting of maps with such keys (known limitations).
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
@@ -239,14 +253,27 @@ Apache-2.0 and a provisional name (0006). Decisions taken during development:
 
 Newest first. Dates and hashes are from `git log`.
 
-- **2026-12-22** — Phase 6 step 1. `list.get(i)`,
+- **2026-12-22** — Phase 6 step 2. New: `cargo speed` with
+  eight scripts in `crates/cli/benches/speed`, and the test
+  `crates/interp/tests/growth.rs`. On the code of `b0673f6` the test finds 27 slow
+  operations: `first()`, `last()`, `take` and parts of lists, ranges, arrays, sets
+  and views; `find` and `any` of a `HashSet`; reading a single character of a
+  long string or `StringBuilder`. All are fixed. Adding to a `TreeMap`,
+  `map.sort()` and `map.toSorted()` also took quadratic time (sorting 40,000
+  entries: 886 → 32 ms). `first()`, `head()` and `take(n)` now ask an iterator of
+  the script only for the items they need, like Groovy; with an endless iterator
+  they never returned before (new case `objects/iterators`). 1,256 new probes
+  behave as before the change; 89 of them differ from Groovy 6.0.1 for older
+  reasons, now listed under known limitations. `cargo speed` shows no benchmark
+  slower than `b0673f6`.
+- **2026-12-22** — Phase 6 step 1 (`b0673f6`). `list.get(i)`,
   `getFirst()`, `getLast()`, `subList(...)[i]`, and `append`, `<<`, `length()` and
   `isEmpty()` of a `StringBuilder` no longer copy the whole list or text. The
   copy in `get` came with `d0b1434`. 40,000 calls of `get` went from 0.628 to
   0.011 s and 40,000 appends from 0.316 to 0.008 s; the other benchmarks are
   unchanged. Changed `list.rs`, `index.rs` and `string.rs` of `crates/stdlib`.
   264 probes of the changed methods behave as before and never differ from
-  Groovy 6.0.1 (24 unsupported). No test guards the speed yet; that is step 2.
+  Groovy 6.0.1 (24 unsupported).
 - **2026-12-22** — `subList` and `BitSet`, which finishes phase 5. The maintainer
   had left them out of step 6 and then approved them, because two of the ten scripts needed them; all ten equal Groovy now and
   `pending.txt` is empty. New `crates/runtime/src/bits.rs` and

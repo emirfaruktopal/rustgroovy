@@ -649,6 +649,15 @@ pub(crate) fn call_on_buffer(
                 }));
             }
         }
+        ("charAt", [Value::Integer(at)]) => {
+            if let Some(Object::Buffer(buffer)) = host.object(receiver)
+                && let Some(unit) = usize::try_from(*at)
+                    .ok()
+                    .and_then(|at| buffer.text.unit(at))
+            {
+                return Ok(Some(Value::Character(unit)));
+            }
+        }
         _ => {}
     }
     let text = to_text(host, receiver)?;

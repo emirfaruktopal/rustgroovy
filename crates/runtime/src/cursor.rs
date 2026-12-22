@@ -1,5 +1,7 @@
 //! Goes through the items of any value.
 
+use std::rc::Rc;
+
 use crate::{Class, Entry, Fault, Host, Object, Result, Table, Text, Value, is_true};
 
 /// Goes through the items of a value like an iterator of Java. The value must
@@ -30,8 +32,8 @@ enum State {
         /// The entry after the next one is only known afterwards, so that
         /// removing the last one ends the loop like in Java.
         next: Option<u64>,
-        /// The rest in the order of a `HashMap`, the next one last.
-        order: Option<Vec<u64>>,
+        /// The order of a `HashMap` or `TreeMap`, and the place after `next`.
+        order: Option<(Rc<Vec<u64>>, usize)>,
         changes: u32,
     },
 }
@@ -53,10 +55,10 @@ pub fn changed() -> Box<Fault> {
 
 /// The order of the entries of a map or set of this class if it is not the one
 /// in which they were added.
-fn own_order(table: &Table, class: Class) -> Option<Vec<u64>> {
+fn own_order(table: &Table, class: Class) -> Option<&Rc<Vec<u64>>> {
     match class {
         Class::HashMap | Class::HashSet => Some(table.java_ids()),
-        _ => table.sorted_ids().map(<[u64]>::to_vec),
+        _ => table.sorted_ids(),
     }
 }
 
@@ -66,7 +68,7 @@ pub fn ordered_ids(host: &dyn Host, value: Value) -> Vec<u64> {
     let order = value
         .class(host.heap())
         .and_then(|class| own_order(table, class));
-    order.unwrap_or_else(|| table.ids().collect())
+    order.map_or_else(|| table.ids().collect(), |ids| ids.to_vec())
 }
 
 impl Cursor {
@@ -81,12 +83,9 @@ impl Cursor {
         }
         let table = |map: Value, part: Part, class: Class| {
             let table: &Table = host.table(map);
-            let mut order = own_order(table, class).map(|mut ids| {
-                ids.reverse();
-                ids
-            });
-            let next = match &mut order {
-                Some(ids) => ids.pop(),
+            let order = own_order(table, class).map(|ids| (Rc::clone(ids), 1));
+            let next = match &order {
+                Some((ids, _)) => ids.first().copied(),
                 None => table.after(None),
             };
             State::Table {
@@ -276,7 +275,10 @@ impl Cursor {
                 let key = table.key(id).unwrap_or(Value::Null);
                 let value = table.value(id).unwrap_or(Value::Null);
                 *next = match order {
-                    Some(ids) => ids.pop(),
+                    Some((ids, at)) => {
+                        *at += 1;
+                        ids.get(*at - 1).copied()
+                    }
                     None => table.after(Some(id)),
                 };
                 Some(match part {

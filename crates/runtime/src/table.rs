@@ -1,3 +1,6 @@
+use std::cell::OnceCell;
+use std::rc::Rc;
+
 use crate::Value;
 
 /// The entries of a map or set in the order in which they were added.
@@ -14,8 +17,10 @@ pub struct Table {
     changes: u32,
     /// How many buckets a `HashMap` of Java would have, which decides its order.
     java_buckets: usize,
+    /// What `java_ids` returned since the last change.
+    java_order: OnceCell<Rc<Vec<u64>>>,
     /// The ids of a sorted map in the order of its keys.
-    sorted: Option<Vec<u64>>,
+    sorted: Option<Rc<Vec<u64>>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -47,23 +52,24 @@ impl Table {
     /// An empty table for a sorted map. The caller sorts the keys.
     pub fn sorted() -> Self {
         Self {
-            sorted: Some(Vec::new()),
+            sorted: Some(Rc::default()),
             ..Self::default()
         }
     }
 
     /// The ids of a sorted map in the order of its keys.
-    pub fn sorted_ids(&self) -> Option<&[u64]> {
-        self.sorted.as_deref()
+    pub fn sorted_ids(&self) -> Option<&Rc<Vec<u64>>> {
+        self.sorted.as_ref()
     }
 
     /// Adds an entry to a sorted map as number `at`.
     pub fn insert_sorted(&mut self, at: usize, hash: i32, key: Value, value: Value) {
         self.insert(hash, key, value);
-        if let Some(sorted) = &mut self.sorted
-            && let Some(id) = sorted.pop()
-        {
-            sorted.insert(at, id);
+        if let Some(sorted) = &mut self.sorted {
+            let sorted = Rc::make_mut(sorted);
+            if let Some(id) = sorted.pop() {
+                sorted.insert(at, id);
+            }
         }
     }
 
@@ -80,6 +86,11 @@ impl Table {
     /// Counts how often entries were added or removed.
     pub fn changes(&self) -> u32 {
         self.changes
+    }
+
+    fn changed(&mut self) {
+        self.changes = self.changes.wrapping_add(1);
+        self.java_order.take();
     }
 
     fn bucket(&self, hash: i32) -> usize {
@@ -152,11 +163,11 @@ impl Table {
         });
         self.buckets[bucket] = self.entries.len() as u32;
         if let Some(sorted) = &mut self.sorted {
-            sorted.push(self.next_id);
+            Rc::make_mut(sorted).push(self.next_id);
         }
         self.next_id += 1;
         self.live += 1;
-        self.changes = self.changes.wrapping_add(1);
+        self.changed();
         if self.java_buckets == 0 {
             self.java_buckets = 16;
         }
@@ -185,10 +196,10 @@ impl Table {
         if let Some(at) = self.place(id) {
             self.entries[at].live = false;
             if let Some(sorted) = &mut self.sorted {
-                sorted.retain(|other| *other != id);
+                Rc::make_mut(sorted).retain(|other| *other != id);
             }
             self.live -= 1;
-            self.changes = self.changes.wrapping_add(1);
+            self.changed();
         }
     }
 
@@ -197,10 +208,10 @@ impl Table {
         self.buckets.clear();
         self.entries.clear();
         if let Some(sorted) = &mut self.sorted {
-            sorted.clear();
+            Rc::make_mut(sorted).clear();
         }
         self.live = 0;
-        self.changes = self.changes.wrapping_add(1);
+        self.changed();
     }
 
     /// The first entry that was added after the one with this id.
@@ -221,7 +232,12 @@ impl Table {
 
     /// The ids of all entries, in the order in which a `HashMap` of Java has
     /// them.
-    pub fn java_ids(&self) -> Vec<u64> {
+    pub fn java_ids(&self) -> &Rc<Vec<u64>> {
+        self.java_order
+            .get_or_init(|| Rc::new(self.sort_like_java()))
+    }
+
+    fn sort_like_java(&self) -> Vec<u64> {
         let mask = self.java_buckets.max(1) as u32 - 1;
         let mut ids: Vec<(u32, u64)> = self
             .entries

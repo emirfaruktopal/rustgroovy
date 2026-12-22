@@ -23,6 +23,15 @@ cargo conformance check --always-collect
 - Code or tests adapted from Apache Groovy must keep their license header and
   be listed in `NOTICE`.
 
+## Speed
+
+`cargo speed` times the scripts in `crates/cli/benches/speed`. Give it the
+absolute path of another build to compare both. Compare on one machine only.
+
+`crates/interp/tests/growth.rs` runs with the other tests. It fails if an
+operation on one item takes longer in a large collection. Add operations there
+that take constant time in Java.
+
 ## Adding a conformance case
 
 This needs Apache Groovy 6.0.1 on a current JDK. Set `GROOVY` if it is not on

@@ -1,13 +1,14 @@
 //! Methods that go through the items of a value.
 
 use rustgroovy_runtime::{
-    Array, Class, Fault, Host, List, Object, Operator, Result, Table, TextBuilder, Value, binary,
-    cast, compare, compare_any, equal, is_case, is_true, items_of, java_hash, map_get, map_put,
-    new_set, to_text, write_to,
+    Array, Class, Cursor, Fault, Host, List, Object, Operator, Result, Table, TextBuilder, Value,
+    binary, cast, compare, compare_any, equal, is_case, is_true, items_of, java_hash, map_get,
+    map_put, new_set, to_text, write_to,
 };
 
 use crate::callback::{Each, entry_parts, is_closure, kept_items, max_params, order};
 use crate::index::is_backwards;
+use crate::list::check_current;
 use crate::sort::{sorted, unique};
 
 /// The fault for an item of an empty collection.
@@ -195,17 +196,37 @@ pub(crate) fn call(
         }
         ("take" | "drop" | "takeRight" | "dropRight", [Value::Integer(n)]) => {
             let n = usize::try_from(*n).unwrap_or(0);
-            let items = kept_items(host, receiver)?;
-            let n = n.min(items.len());
-            let part = match name {
-                "takeRight" if is_backwards(host, receiver)? => &items[..n],
-                "dropRight" if is_backwards(host, receiver)? => &items[n..],
-                "take" => &items[..n],
-                "drop" => &items[n..],
-                "takeRight" => &items[items.len() - n..],
-                _ => &items[..items.len() - n],
+            check_current(host, receiver)?;
+            let backwards =
+                matches!(name, "takeRight" | "dropRight") && is_backwards(host, receiver)?;
+            let cut = |items: &[Value]| {
+                let n = n.min(items.len());
+                match name {
+                    "takeRight" if backwards => &items[..n],
+                    "dropRight" if backwards => &items[n..],
+                    "take" => &items[..n],
+                    "drop" => &items[n..],
+                    "takeRight" => &items[items.len() - n..],
+                    _ => &items[..items.len() - n],
+                }
+                .to_vec()
             };
-            part_of(host, receiver, part)?
+            let part = match host.heap().items(receiver) {
+                Some(items) => cut(items),
+                None if name == "take" => {
+                    let mut cursor = Cursor::new(host, receiver)?;
+                    let mut items = Vec::new();
+                    while items.len() < n
+                        && let Some(item) = cursor.next(host)?
+                    {
+                        host.keep(item);
+                        items.push(item);
+                    }
+                    items
+                }
+                None => cut(&kept_items(host, receiver)?),
+            };
+            part_of(host, receiver, &part)?
         }
         ("withIndex" | "indexed", []) if !is_map => with_index(host, receiver, name, 0)?,
         ("withIndex" | "indexed", [Value::Integer(offset)]) if !is_map => {
@@ -416,10 +437,16 @@ fn without_args(host: &mut dyn Host, receiver: Value, name: &str) -> Result<Opti
             similar_or_array(host, receiver, items)?
         }
         "first" | "head" | "last" if !is_map => {
-            let items = items_of(host, receiver)?;
-            let item = match name {
-                "last" => items.last(),
-                _ => items.first(),
+            check_current(host, receiver)?;
+            let is_last = name == "last";
+            let item = match (host.object(receiver), host.heap().items(receiver)) {
+                (_, Some(items)) if is_last => items.last().copied(),
+                (_, Some(items)) => items.first().copied(),
+                (Some(Object::Range(range)), _) if is_last => {
+                    range.len().checked_sub(1).and_then(|at| range.get(at))
+                }
+                _ if is_last => items_of(host, receiver)?.last().copied(),
+                _ => Cursor::new(host, receiver)?.next(host)?,
             };
             if let Some(Object::Array(array)) = host.object(receiver)
                 && item.is_none()
@@ -440,7 +467,7 @@ fn without_args(host: &mut dyn Host, receiver: Value, name: &str) -> Result<Opti
                 _ => "Iterable",
             };
             let message = format!("Cannot access {name}() element from an empty {kind}");
-            *item.ok_or_else(|| no_element(message))?
+            item.ok_or_else(|| no_element(message))?
         }
         "tail" | "init" if !is_map => {
             let items = items_of(host, receiver)?;

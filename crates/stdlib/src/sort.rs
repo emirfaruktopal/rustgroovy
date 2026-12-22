@@ -31,14 +31,10 @@ pub(crate) fn sorted(
     items: &[Value],
     closure: Option<Value>,
 ) -> Result<Vec<Value>> {
-    if items.len() < SHORT {
-        let mut items = items.to_vec();
-        sort_short(host, closure, &mut items)?;
-        return Ok(items);
-    }
-    let Some(closure) = closure.filter(|closure| max_params(host, *closure) == 1) else {
+    let key = closure.filter(|closure| items.len() >= SHORT && max_params(host, *closure) == 1);
+    let Some(closure) = key else {
         let pairs = items.iter().map(|item| (*item, *item)).collect();
-        return merge_sort(host, closure, pairs);
+        return sorted_pairs(host, closure, pairs);
     };
     // shortcut: Groovy calls the closure again for every comparison, in the
     // order of TimSort. Only a closure with side effects shows the difference.
@@ -51,14 +47,31 @@ pub(crate) fn sorted(
     merge_sort(host, None, pairs)
 }
 
-fn sort_short(host: &mut dyn Host, closure: Option<Value>, items: &mut [Value]) -> Result<()> {
+/// Sorts pairs of a key and an item, which are kept, by the key.
+pub(crate) fn sorted_pairs(
+    host: &mut dyn Host,
+    closure: Option<Value>,
+    mut pairs: Vec<(Value, Value)>,
+) -> Result<Vec<Value>> {
+    if pairs.len() >= SHORT {
+        return merge_sort(host, closure, pairs);
+    }
+    sort_short(host, closure, &mut pairs)?;
+    Ok(pairs.into_iter().map(|(_, item)| item).collect())
+}
+
+fn sort_short(
+    host: &mut dyn Host,
+    closure: Option<Value>,
+    items: &mut [(Value, Value)],
+) -> Result<()> {
     if items.len() < 2 {
         return Ok(());
     }
-    let descending = compare_items(host, closure, items[1], items[0])? < 0;
+    let descending = compare_items(host, closure, items[1].0, items[0].0)? < 0;
     let mut sorted = 2;
     while sorted < items.len() {
-        let less = compare_items(host, closure, items[sorted], items[sorted - 1])? < 0;
+        let less = compare_items(host, closure, items[sorted].0, items[sorted - 1].0)? < 0;
         if less != descending {
             break;
         }
@@ -71,7 +84,7 @@ fn sort_short(host: &mut dyn Host, closure: Option<Value>, items: &mut [Value]) 
         let (mut low, mut high) = (0, at);
         while low < high {
             let middle = usize::midpoint(low, high);
-            if compare_items(host, closure, items[at], items[middle])? < 0 {
+            if compare_items(host, closure, items[at].0, items[middle].0)? < 0 {
                 high = middle;
             } else {
                 low = middle + 1;

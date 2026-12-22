@@ -2,6 +2,7 @@
 
 use std::cmp::Ordering;
 use std::fmt;
+use std::rc::Rc;
 
 /// An immutable string. Text that only needs Latin-1 is stored in one byte per
 /// unit.
@@ -10,10 +11,10 @@ pub struct Text(Units);
 
 #[derive(Clone, PartialEq, Eq)]
 enum Units {
-    Latin1(Box<[u8]>),
+    Latin1(Rc<[u8]>),
     /// Only used if at least one unit does not fit in a byte, so that equal
     /// strings have equal representations.
-    Wide(Box<[u16]>),
+    Wide(Rc<[u16]>),
 }
 
 impl Text {
@@ -186,6 +187,14 @@ impl TextBuilder {
     /// The number of units so far.
     pub fn len(&self) -> usize {
         self.wide.as_ref().map_or(self.latin1.len(), Vec::len)
+    }
+
+    /// The unit at `index`, if there is one.
+    pub fn unit(&self, index: usize) -> Option<u16> {
+        match &self.wide {
+            Some(wide) => wide.get(index).copied(),
+            None => self.latin1.get(index).map(|&unit| unit.into()),
+        }
     }
 
     /// Whether nothing was added yet.
