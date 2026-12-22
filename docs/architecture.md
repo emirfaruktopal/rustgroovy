@@ -47,17 +47,18 @@ The reasons are in the [design decisions](adr).
 on a register machine (`machine.rs`). The registers are the local variables and
 the temporary values, and lie on the interpreter's stack. All statements have
 instructions, and of the expressions numbers, all variables, comparisons,
-conditions and calls without a receiver. Other expressions, and the condition of
-an `assert`, are handed to the tree walker, one at a time.
+conditions and calls. Other expressions, calls with `*list` arguments or
+computed names, and the condition of an `assert` are handed to the tree walker,
+one at a time.
 
 `Try` registers where a fault goes on, and `EndTry` ends that; code without a
 fault pays for nothing else. Each `finally` block is compiled once. A register
 tells it where to go on afterwards, for example with a `return`, and the fault
 that it interrupts waits in `Interpreter::faults`.
 
-Calls between methods of the script do not use the stack of the thread. They
-count as `FRAME` bytes of it, so that `StackOverflowError` comes at a similar
-depth for all kinds of calls.
+Most calls of methods and closures of the script do not use the stack of the
+thread. They count as `FRAME` bytes of it, so that `StackOverflowError` comes at
+a similar depth for all kinds of calls.
 
 ## Method dispatch
 
@@ -71,7 +72,8 @@ reported as unsupported.
 Overloads are selected by the runtime types of the arguments. What a script adds
 through `metaClass` or a category is kept next to the classes, in `interp`, and
 looked up at each call. The methods of the script's classes are looked up once
-per class, name and calling class.
+per class, name and calling class, and the place of a call remembers the last one
+as long as there are no additions.
 
 ## Closures
 

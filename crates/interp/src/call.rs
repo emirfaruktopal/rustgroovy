@@ -425,6 +425,10 @@ impl<'a> Interpreter<'a> {
             return Err(missing_method(self, value, name, &args));
         };
         if let ClosureKind::Code { index, .. } = closure.kind {
+            let args = self.stack.len() - start;
+            if let Some((function, shared)) = self.closure_at(value, start, args) {
+                return self.run_closure(value, function, start, shared);
+            }
             let function = &self.program.closures[index].function;
             return self.call_code(value, function, start, name);
         }
@@ -507,6 +511,36 @@ impl<'a> Interpreter<'a> {
                 }
                 this.call_value(owner, &method, start)
             }),
+        }
+    }
+
+    /// Runs the code of a closure that takes its arguments as they are.
+    fn run_closure(
+        &mut self,
+        closure: Value,
+        function: &'a hir::Function,
+        start: usize,
+        shared: usize,
+    ) -> Result<Value> {
+        let code = self.code_of(&function.body)?;
+        self.check_stack()?;
+        let (base, scope) = (self.base, self.scope());
+        let top = self.stack.len();
+        // The variables that hold the closure can change while it runs.
+        self.stack.push(closure);
+        self.enter(code.registers);
+        self.stack.copy_within(start..top, self.base + shared);
+        let this = self.share(closure, self.base);
+        self.set_scope((closure, this, function.class));
+        self.safepoint();
+        let result = self.run_code(code);
+        self.base = base;
+        self.set_scope(scope);
+        self.stack.truncate(top);
+        match (function.returns, result?) {
+            // Closures are fast enough for this shortcut to show.
+            (hir::Returns::Value(Class::Object), Some((value, _))) => Ok(value),
+            (returns, returned) => self.returned(returns, returned),
         }
     }
 

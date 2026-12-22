@@ -125,7 +125,8 @@ impl Interpreter<'_> {
             }
             ExprKind::Elvis(value, otherwise) => {
                 let value = self.eval(value)?;
-                if is_true(self, value).map_err(at(span))? {
+                let holds = self.with_args(&[value], |this, _| is_true(this, value));
+                if holds.map_err(at(span))? {
                     value
                 } else {
                     self.eval(otherwise)?
@@ -375,11 +376,11 @@ impl Interpreter<'_> {
             }
             ExprKind::Find(text, regex) => {
                 let (text, regex) = self.pair(text, regex)?;
-                new_matcher(self, text, regex).map_err(at(span))?
+                self.with_both(text, regex, new_matcher).map_err(at(span))?
             }
             ExprKind::Match(text, regex) => {
                 let (text, regex) = self.pair(text, regex)?;
-                Value::Boolean(matches(self, text, regex).map_err(at(span))?)
+                Value::Boolean(self.with_both(text, regex, matches).map_err(at(span))?)
             }
             ExprKind::In(value, container) => {
                 let (value, container) = self.pair(value, container)?;
@@ -404,7 +405,8 @@ impl Interpreter<'_> {
             }
             ExprKind::Cast(class, value) | ExprKind::Widen(class, value) => {
                 let value = self.eval(value)?;
-                cast(self, value, *class).map_err(at(span))?
+                let result = self.with_args(&[value], |this, _| cast(this, value, *class));
+                result.map_err(at(span))?
             }
             ExprKind::ImmutableCopy(value) => {
                 let value = self.eval(value)?;
@@ -412,7 +414,8 @@ impl Interpreter<'_> {
             }
             ExprKind::As(class, value) => {
                 let value = self.eval(value)?;
-                convert_as(self, value, *class).map_err(at(span))?
+                let result = self.with_args(&[value], |this, _| convert_as(this, value, *class));
+                result.map_err(at(span))?
             }
             ExprKind::Unbox { class, value, name } => {
                 let value = self.eval(value)?;
@@ -495,7 +498,7 @@ impl Interpreter<'_> {
     }
 
     /// Calls something for every item of a value that is on the stack.
-    fn spread(
+    pub(crate) fn spread(
         &mut self,
         value: Value,
         mut call: impl FnMut(&mut Self, Value) -> rustgroovy_runtime::Result<Value>,
@@ -538,7 +541,12 @@ impl Interpreter<'_> {
             )
         };
         let is_pattern = |value| matches!(self.state.heap.object(value), Some(Object::Pattern(_)));
+        // Its text can come from code of the script.
+        let is_gstring = |value| matches!(self.state.heap.object(value), Some(Object::GString(_)));
         if is_simple(left) && !is_pattern(right) {
+            if is_gstring(left) || is_gstring(right) {
+                return self.with_args(&[left, right], |this, _| binary(this, op, left, right));
+            }
             return binary(self, op, left, right);
         }
         if self.own_class(left).is_some() {

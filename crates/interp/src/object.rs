@@ -28,7 +28,7 @@ type Chosen<'f> = (usize, &'f [usize]);
 pub(crate) struct Methods {
     pub(crate) own: Vec<MethodRef>,
     /// Whether objects also have some from a library, if there are any here.
-    in_library: bool,
+    pub(crate) in_library: bool,
 }
 
 /// What a lookup of methods depends on besides the class and the name, which

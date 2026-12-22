@@ -2,12 +2,12 @@
 
 use rustgroovy_diagnostics::Span;
 use rustgroovy_runtime::{
-    Class, Cursor, Fault, Host, Object, Operator, RangeItems, Value, cast, integer, is_case,
-    is_true, long, step, to_text,
+    Class, ClosureKind, Cursor, Fault, Host, Object, Operator, RangeItems, Value, cast, integer,
+    is_case, is_true, long, step, to_text,
 };
-use rustgroovy_sema::hir::{Body, Catch, Comparison, Returns, Variable};
+use rustgroovy_sema::hir::{Action, Body, Catch, Comparison, Function, Returns, Variable};
 
-use crate::bytecode::{Code, Op, Register, compile};
+use crate::bytecode::{Code, Found, New, Op, Register, Site, compile, takes_registers};
 use crate::exec::is_unsupported;
 use crate::{FRAME, Interpreter, Result, at, default_value};
 
@@ -19,13 +19,18 @@ struct Caller<'a> {
     /// What the method that was called returns, and the register for it.
     returns: Returns,
     dst: Register,
+    scope: Scope,
 }
+
+/// Whose code runs: the closure, `this` and the class.
+pub(crate) type Scope = (Value, Value, Option<usize>);
 
 /// Where to go on after a fault, and what was running there.
 struct Handler<'a> {
     code: &'a Code<'a>,
     to: usize,
     base: usize,
+    scope: Scope,
     callers: usize,
     items: usize,
     faults: usize,
@@ -94,6 +99,7 @@ impl<'a> Interpreter<'a> {
         self.faults.truncate(handler.faults);
         self.faults.push(Some(fault));
         self.base = handler.base;
+        self.set_scope(handler.scope);
         let registers = self.base + handler.code.registers;
         self.stack.resize(registers, Value::Null);
         Ok((handler.code, handler.to))
@@ -169,8 +175,39 @@ impl<'a> Interpreter<'a> {
                 let value = self.returned(caller.returns, value)?;
                 (code, pc, base) = (caller.code, caller.pc, caller.base);
                 self.base = base;
+                self.set_scope(caller.scope);
                 reserve!();
                 register!(caller.dst) = value;
+            }};
+        }
+
+        // Goes on in the code of a method or closure, whose registers start at
+        // `$base` with this many values that are already there.
+        macro_rules! enter {
+            ($function:expr, $callee:expr, $scope:expr, $dst:expr, $base:expr, $given:expr) => {{
+                let function: &'a Function = $function;
+                if self.frames >= max_frames {
+                    max_frames = self.max_frames();
+                    if self.frames >= max_frames {
+                        check!(Err(Fault::bare("java.lang.StackOverflowError")));
+                    }
+                }
+                self.frames += 1;
+                run.callers.push(Caller {
+                    code,
+                    pc,
+                    base,
+                    returns: function.returns,
+                    dst: $dst,
+                    scope: self.scope(),
+                });
+                self.set_scope($scope);
+                (code, pc, base) = ($callee, 0, $base);
+                self.base = base;
+                reserve!();
+                self.stack[base + $given..base + function.body.slots].fill(Value::Null);
+                self.safepoint();
+                continue;
             }};
         }
 
@@ -323,34 +360,20 @@ impl<'a> Interpreter<'a> {
                 Op::Call { site, dst, start } => {
                     let site = &code.sites[site as usize];
                     let from = base + usize::from(start);
-                    if let Some(function) = site.direct
-                        && self.closure == Value::Null
-                        && self.class.is_none()
-                        && let Ok(callee) = self.code_of(&function.body)
-                        && let mut args = self.stack[from..].iter().zip(&function.params)
-                        && args.all(|(value, param)| self.fits(*value, param.class))
-                    {
-                        if self.frames >= max_frames {
-                            max_frames = self.max_frames();
-                            if self.frames >= max_frames {
-                                check!(Err(Fault::bare("java.lang.StackOverflowError")));
-                            }
+                    let is_method = self.closure == Value::Null && self.class.is_some();
+                    if is_method {
+                        let this = self.this;
+                        if let Some((function, callee)) = self.method_at(site, this, from) {
+                            let scope = (Value::Null, this, function.class);
+                            enter!(function, callee, scope, dst, from, site.args.len());
                         }
-                        self.frames += 1;
-                        run.callers.push(Caller {
-                            code,
-                            pc,
-                            base,
-                            returns: function.returns,
-                            dst,
-                        });
-                        (code, pc, base) = (callee, 0, from);
-                        self.base = base;
-                        reserve!();
-                        let locals = base + site.args.len()..base + function.body.slots;
-                        self.stack[locals].fill(Value::Null);
-                        self.safepoint();
-                        continue;
+                    } else if let Some(function) = site.direct
+                        && (self.closure == Value::Null || self.has_plain_scope(self.closure))
+                        && self.all_fit(function, from)
+                        && let Ok(callee) = self.code_of(&function.body)
+                    {
+                        let scope = (Value::Null, Value::Script, None);
+                        enter!(function, callee, scope, dst, from, site.args.len());
                     }
                     let top = self.stack.len();
                     self.stack.extend_from_within(from..from + site.args.len());
@@ -358,6 +381,80 @@ impl<'a> Interpreter<'a> {
                     let value = check!(result);
                     clean!();
                     register!(dst) = value;
+                }
+                Op::CallMethod { site, dst, start } => {
+                    let site = &code.sites[site as usize];
+                    let receiver = register!(start);
+                    let from = base + usize::from(start) + 1;
+                    let count = site.args.len();
+                    if let Some((function, callee)) = self.method_at(site, receiver, from) {
+                        let scope = (Value::Null, receiver, function.class);
+                        enter!(function, callee, scope, dst, from, count);
+                    }
+                    if site.name == "call"
+                        && let Some((function, shared)) = self.closure_at(receiver, from, count)
+                        && let Ok(callee) = self.code_of(&function.body)
+                    {
+                        // After the registers of this code, because the shared
+                        // variables come before the arguments.
+                        let new = base + code.registers;
+                        if self.stack.len() < new + callee.registers {
+                            self.stack.resize(new + callee.registers, Value::Null);
+                        }
+                        self.stack.copy_within(from..from + count, new + shared);
+                        let this = self.share(receiver, new);
+                        let scope = (receiver, this, function.class);
+                        enter!(function, callee, scope, dst, new, shared + count);
+                    }
+                    let top = self.stack.len();
+                    self.stack.extend_from_within(from..from + count);
+                    let value = check!(self.call_value(receiver, site.name, top));
+                    clean!();
+                    register!(dst) = value;
+                }
+                Op::CallEach { site, dst, start } => {
+                    let site = &code.sites[site as usize];
+                    let from = base + usize::from(start) + 1;
+                    let args = self.stack[from..from + site.args.len()].to_vec();
+                    let result = self.spread(register!(start), |this, item| {
+                        this.invoke(item, site.name, &args)
+                    });
+                    let value = check!(result);
+                    clean!();
+                    register!(dst) = value;
+                }
+                Op::CallSuper { site, dst, start } => {
+                    let site = &code.sites[site as usize];
+                    let from = base + usize::from(start);
+                    let top = self.stack.len();
+                    self.stack.extend_from_within(from..from + site.args.len());
+                    let value = check!(self.call_super(site.name, top));
+                    clean!();
+                    register!(dst) = value;
+                }
+                Op::New { new, dst, start } => {
+                    let from = base + usize::from(start);
+                    let value = check!(self.create(&code.news[new as usize], from));
+                    clean!();
+                    register!(dst) = value;
+                }
+                Op::Construct {
+                    is_super,
+                    args,
+                    start,
+                } => {
+                    let from = base + usize::from(start);
+                    let top = self.stack.len();
+                    self.stack
+                        .extend_from_within(from..from + usize::from(args));
+                    check!(self.call_constructor(is_super, top));
+                    clean!();
+                }
+                Op::JumpNull { dst, src, to } => {
+                    if register!(src) == Value::Null {
+                        register!(dst) = Value::Null;
+                        pc = to as usize;
+                    }
                 }
                 Op::Return { src } => {
                     leave!(Some((register!(src), code.spans[pc - 1])));
@@ -438,6 +535,7 @@ impl<'a> Interpreter<'a> {
                     code,
                     to: to as usize,
                     base,
+                    scope: self.scope(),
                     callers: run.callers.len(),
                     items: run.items.len(),
                     faults: self.faults.len(),
@@ -535,6 +633,113 @@ impl<'a> Interpreter<'a> {
             Some(Object::Array(array)) if index >= array.items.len() => Ok(Value::Null),
             _ => self.get_index(value, Value::Integer(index as i32)),
         }
+    }
+
+    #[inline(always)]
+    pub(crate) fn scope(&self) -> Scope {
+        (self.closure, self.this, self.class)
+    }
+
+    #[inline(always)]
+    pub(crate) fn set_scope(&mut self, scope: Scope) {
+        (self.closure, self.this, self.class) = scope;
+    }
+
+    /// Whether the arguments from `from` on need no conversion.
+    #[inline(always)]
+    fn all_fit(&self, function: &Function, from: usize) -> bool {
+        let mut args = self.stack[from..].iter().zip(&function.params);
+        args.all(|(value, param)| self.fits(*value, param.class))
+    }
+
+    /// The method that a call means, if its code can go on with the registers of
+    /// the arguments.
+    #[inline(always)]
+    fn method_at(
+        &self,
+        site: &Site<'a>,
+        receiver: Value,
+        from: usize,
+    ) -> Option<(&'a Function, &'a Code<'a>)> {
+        let index = receiver.as_instance(&self.state.heap)?.class.index()?;
+        if !self.categories.is_empty() || !self.state.meta.is_empty() {
+            return None;
+        }
+        let key = (index, self.class);
+        let method = match site.found.get() {
+            Some(found) if found.key == key => found.method,
+            _ => {
+                let method = self.find_method(index, site.name, site.args.len());
+                site.found.set(Some(Found { key, method }));
+                method
+            }
+        };
+        let function = method?;
+        if !self.all_fit(function, from) {
+            return None;
+        }
+        Some((function, self.code_of(&function.body).ok()?))
+    }
+
+    #[inline(never)]
+    fn find_method(&self, index: usize, name: &str, args: usize) -> Option<&'a Function> {
+        let methods = self.methods(index, name, false);
+        let [(class, number)] = methods.own[..] else {
+            return None;
+        };
+        let class = self.code(class);
+        let method = &class.methods[number];
+        let is_simple = !methods.in_library
+            && !method.is_static
+            && matches!(method.action, Action::Run)
+            && class.captures.is_empty();
+        (is_simple && takes_registers(&method.function, args, 0)).then_some(&method.function)
+    }
+
+    /// The code of a closure and the number of variables that it shares, if it
+    /// can go on with copies of these arguments.
+    #[inline(always)]
+    pub(crate) fn closure_at(
+        &self,
+        closure: Value,
+        from: usize,
+        count: usize,
+    ) -> Option<(&'a Function, usize)> {
+        let closure = closure.as_closure(&self.state.heap)?;
+        let ClosureKind::Code { index, captured } = &closure.kind else {
+            return None;
+        };
+        let function = &self.program.closures[*index].function;
+        let shared = captured.len();
+        (takes_registers(function, count, shared) && self.all_fit(function, from))
+            .then_some((function, shared))
+    }
+
+    /// Copies the variables that a closure shares to its registers. Returns
+    /// its `this`.
+    #[inline(always)]
+    pub(crate) fn share(&mut self, closure: Value, base: usize) -> Value {
+        let closure = closure.as_closure(&self.state.heap);
+        let closure = closure.expect("only closures have shared variables");
+        if let ClosureKind::Code { captured, .. } = &closure.kind {
+            self.stack[base..][..captured.len()].copy_from_slice(captured);
+        }
+        closure.this
+    }
+
+    /// `new Type(args)`, whose arguments are on the stack from `from` on.
+    #[inline(never)]
+    fn create(&mut self, new: &New, mut from: usize) -> Result<Value> {
+        let outer = new.has_outer.then(|| self.stack[from]);
+        from += usize::from(new.has_outer);
+        let constant = new.constant.map(|(name, ordinal)| {
+            let name = self.state.heap.string(name.as_str());
+            self.stack.push(name);
+            (name, *ordinal)
+        });
+        let start = self.stack.len();
+        self.stack.extend_from_within(from..from + new.args);
+        self.construct(new.class, start, outer, constant)
     }
 
     /// How many calls inside of bytecode fit in the stack that is left.

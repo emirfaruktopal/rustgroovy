@@ -1,0 +1,7 @@
+{
+  "script_hash": "cf4e390f703c2228",
+  "stdout": "shape 3\nsquare 9\ncube 18\nbig 27\nshape 3\nsquare 9\ncube 18\nbig 27\nshape caught square, private of Shape, 4\nsquare caught square, private of Shape, 16\ncube caught square, private of Shape, 32\nbig caught square, private of Shape, 48\n[5, 25, 50, 75]\n6\nnull\nInteger null\nSquare Integer Integer true\n7\n[none, LOUD, none, added]\n14\n2432902008176640000\n3 10 6\nnull 1 3\n3\n7\n5b\nmissing\nmissing too\noverflow true\nshape 1\n[1a777, b, ]\n[777, 777, 777]\n[true, true]\nno minus\n",
+  "ending": {
+    "status": "completed"
+  }
+}

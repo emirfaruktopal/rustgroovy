@@ -56,7 +56,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/` — the crates above; integration tests in `crates/*/tests`.
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 156 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 157 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -94,11 +94,12 @@ pushes happen only on their explicit request, and commits carry no
 
 ## Status
 
-Current stage: **phase 6, step 8 of 12 done**: the second part of the move to
-bytecode (`docs/adr/0007`). Everything up to `5261b08` is pushed; step 8 is
-committed locally, not pushed. All statements run as bytecode, also in the REPL, and so do numbers,
-variables, conditions and calls of script methods. Other expressions still go
-through the tree walker.
+Current stage: **phase 6, step 9 of 12 done**: the third part of the move to
+bytecode (`docs/adr/0007`). Everything up to `9e55cd7` is pushed; step 9 is
+committed locally, not pushed. All statements run as bytecode, also in the REPL, and so do
+numbers, variables, conditions and calls of methods, closures and constructors.
+Other expressions, among them calls with `*list` arguments or computed names,
+still go through the tree walker.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -139,8 +140,8 @@ approves each step before it starts:
 6. Decision in `docs/adr`, roadmap and this file — done: move to bytecode in
    parts (`docs/adr/0007`)
 
-Steps for the move, planned on 2026-12-22. The maintainer approved steps 7 and
-8 and decides about each further one before it starts. Each is a commit of its own;
+Steps for the move, planned on 2026-12-22. The maintainer approved steps 7 to
+9 and decides about each further one before it starts. Each is a commit of its own;
 results must not change, and no benchmark may get more than 5% slower:
 
 7. Compiler and register machine for what the prototype covered, for all
@@ -148,10 +149,10 @@ results must not change, and no benchmark may get more than 5% slower:
    Limit for deep recursion. Everything else falls back to the tree. — done
    (`2193d56`); also reads and writes of shared variables, fields and globals
 8. All other statements: `for (x in y)`, `switch`, `try`, `throw`, `assert`,
-   multiple assignment. The tree walker for statements is removed. — done, not
-   pushed; the REPL moved with it, as its statements needed the walker
+   multiple assignment. The tree walker for statements is removed. — done
+   (`9e55cd7`); the REPL moved with it, as its statements needed the walker
 9. Method calls on objects, calls of closures, `super` and constructors, with the
-   found method kept at the place of the call.
+   found method kept at the place of the call. — done, not pushed
 10. Properties and `x[i]`. Afterwards
     `objects` and `closures` should be at least 1.3× faster than `38d3e53`;
     if not, the rest of the move is reconsidered.
@@ -160,13 +161,13 @@ results must not change, and no benchmark may get more than 5% slower:
 
 Last verified on 2026-12-22 on Linux: fmt and clippy clean; `cargo test
 --workspace` 113 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 156 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 156 verified, 0 stale.
+`--always-collect`, and with the release build) 157 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 157 verified, 0 stale.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
 `errors/file_not_found` got the wording of Windows for a missing file. The CI
 runs since the fix (`7566a8c`, `d0b1434`, `b0673f6`, `439b187`, `8a7b2ff`, `141398d`,
-`9b114c8`, `38d3e53`, `2193d56`, `5261b08`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
+`9b114c8`, `38d3e53`, `2193d56`, `5261b08`, `9e55cd7`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
 GitHub had no runner, so those runs count as failed.
 
 ## Known limitations and issues
@@ -305,17 +306,41 @@ Apache-2.0 and a provisional name (0006), move to register bytecode in parts
 - **Code with more than 65,535 registers is refused as unsupported.** Java refuses
   methods of that size too.
 
+- **A call site remembers one found method** (`Site::found`), with the class of
+  the object and of the calling code. It is not used while a category is active
+  or once anything was added through `metaClass`; then calls take the general
+  way, which is slower and uses the native stack. Methods with variants, with
+  the name of a library method or in classes that share variables always do.
+
 ## Next steps
 
 - Check CI after every push.
-- Phase 6 step 9, calls on objects, of closures and of constructors, after the
-  maintainer approves it.
+- Phase 6 step 10, properties and `x[i]`, after the maintainer approves it.
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-22** — Phase 6 step 9: calls of methods on objects, of closures, of
+  `super` and of constructors run as bytecode. Calls of methods and closures of
+  the script stay in the machine where the arguments fit as they are, and
+  closures that library methods call are entered with less copying. Medians of 9
+  runs on one core, `38d3e53` → `9e55cd7` → now: objects 107.0 → 91.1 → 41.9 ms,
+  closures 128.2 → 134.8 → 105.6, lists 170.3 → 131.9 → 101.0, calls
+  78.7 → 21.7 → 23.3, loop 294.2 → 96.0 → 95.8, decimals 200.5 → 167.7 → 169.9,
+  text 147.1 → 135.9 → 133.0, maps 211.8 → 203.3 → 202.2. `calls` is 7% slower
+  than in `9e55cd7`, as each call now also keeps the closure, `this` and class.
+  Also fixed an older crash that random programs found with `--always-collect`:
+  the tree walker did not keep temporary GStrings alive while an operator, cast,
+  match or `?:` ran a `toString()` of the script. New case
+  `objects/call_sites`. About 7,800 random programs of classes, closures and
+  calls and 2,100 of statements gave the results of `38d3e53`, also with
+  `--always-collect`, except one, where `38d3e53` had that crash; about 80 hit
+  the time limit or a stack overflow and were not compared. 3,300 of them ran
+  with the final version. CI for `9e55cd7`: lint, Linux and Windows passed (156
+  cases, also with `--always-collect`); the macOS job was cancelled, as before.
 
 - **2026-12-22** — Phase 6 step 8: `for (x in y)`, `switch`, `try`, `throw`,
   `assert` and multiple assignment run as bytecode, and the tree walker for

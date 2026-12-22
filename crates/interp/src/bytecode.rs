@@ -4,6 +4,9 @@
 //! values. Expressions that the compiler does not know stay pieces of the tree,
 //! which the machine hands to the tree walker.
 
+use std::cell::Cell;
+
+use rustgroovy_ast::Access;
 use rustgroovy_diagnostics::Span;
 use rustgroovy_runtime::{Class, Operator, Value, script_has_method};
 use rustgroovy_sema::hir::{self, Case, Catch, Comparison, Expr, ExprKind, Items, Stmt, Variable};
@@ -111,6 +114,41 @@ pub(crate) enum Op {
         dst: Register,
         start: Register,
     },
+    /// Like `Call` for a method of the object in `start`. The arguments follow.
+    CallMethod {
+        site: u32,
+        dst: Register,
+        start: Register,
+    },
+    /// `object*.name(args)`
+    CallEach {
+        site: u32,
+        dst: Register,
+        start: Register,
+    },
+    CallSuper {
+        site: u32,
+        dst: Register,
+        start: Register,
+    },
+    /// Creates an object. The arguments follow the object around it, if any.
+    New {
+        new: u32,
+        dst: Register,
+        start: Register,
+    },
+    /// `this(args)` or `super(args)` at the start of a constructor.
+    Construct {
+        is_super: bool,
+        args: u16,
+        start: Register,
+    },
+    /// Writes null and jumps if the value is null.
+    JumpNull {
+        dst: Register,
+        src: Register,
+        to: u32,
+    },
     Return {
         src: Register,
     },
@@ -182,7 +220,7 @@ pub(crate) enum Op {
     },
 }
 
-/// A call without a receiver.
+/// A call of a method by its name.
 pub(crate) struct Site<'a> {
     pub(crate) name: &'a str,
     pub(crate) functions: &'a [usize],
@@ -190,6 +228,27 @@ pub(crate) struct Site<'a> {
     /// The only method that can be meant, if the registers of the arguments can
     /// become its parameters.
     pub(crate) direct: Option<&'a hir::Function>,
+    /// The method that the last call found, if the object was of a script class.
+    pub(crate) found: Cell<Option<Found<'a>>>,
+}
+
+/// The method that a call means, as long as there are no categories and
+/// nothing was added through `metaClass`.
+#[derive(Clone, Copy)]
+pub(crate) struct Found<'a> {
+    /// The class of the object and that of the code that calls.
+    pub(crate) key: (usize, Option<usize>),
+    /// `None` if the registers of the arguments cannot become its parameters,
+    /// or if the choice depends on more than the name.
+    pub(crate) method: Option<&'a hir::Function>,
+}
+
+/// A `new Type(args)`.
+pub(crate) struct New<'a> {
+    pub(crate) class: Class,
+    pub(crate) args: usize,
+    pub(crate) has_outer: bool,
+    pub(crate) constant: Option<&'a (String, i32)>,
 }
 
 /// The variable of a `for (x in y)`.
@@ -212,6 +271,7 @@ pub(crate) struct Code<'a> {
     pub(crate) classes: Vec<Class>,
     pub(crate) variables: Vec<Variable>,
     pub(crate) sites: Vec<Site<'a>>,
+    pub(crate) news: Vec<New<'a>>,
     pub(crate) exprs: Vec<&'a Expr>,
     pub(crate) rounds: Vec<Round>,
     pub(crate) asserts: Vec<&'a Stmt>,
@@ -253,6 +313,7 @@ pub(crate) fn compile<'a>(
     for op in &mut code.ops {
         if let Op::Jump { to }
         | Op::JumpIf { to, .. }
+        | Op::JumpNull { to, .. }
         | Op::JumpCompare { to, .. }
         | Op::JumpCompareInteger { to, .. }
         | Op::Next { to, .. }
@@ -557,20 +618,68 @@ impl<'a> Compiler<'a, '_> {
                 name,
                 functions,
                 args,
-            } if !args.iter().any(|a| matches!(a.kind, ExprKind::Spread(_))) => {
-                let start = self.free as Register;
-                for arg in args {
-                    let register = self.temporary();
-                    self.value_in(arg, register);
-                }
-                self.code.sites.push(Site {
-                    name,
-                    functions,
-                    args,
-                    direct: self.direct(name, functions, args.len()),
-                });
-                let site = self.code.sites.len() as u32 - 1;
+            } if is_plain(args) => {
+                let start = self.values(args);
+                let site = self.site(name, functions, args);
                 self.emit(Op::Call { site, dst, start }, span);
+            }
+            ExprKind::CallMethod {
+                object,
+                name,
+                args,
+                access,
+            } if is_plain(args) => {
+                let start = self.temporary();
+                self.value_in(object, start);
+                let end = self.label();
+                if *access != Access::Plain {
+                    let to = end as u32;
+                    let src = start;
+                    self.emit(Op::JumpNull { dst, src, to }, NOWHERE);
+                }
+                self.values(args);
+                let site = self.site(name, &[], args);
+                let op = match access {
+                    Access::Spread => Op::CallEach { site, dst, start },
+                    _ => Op::CallMethod { site, dst, start },
+                };
+                self.emit(op, span);
+                self.place(end);
+            }
+            ExprKind::CallSuper(name, args) if is_plain(args) => {
+                let start = self.values(args);
+                let site = self.site(name, &[], args);
+                self.emit(Op::CallSuper { site, dst, start }, span);
+            }
+            ExprKind::New {
+                class,
+                args,
+                outer,
+                constant,
+            } if is_plain(args) => {
+                let start = self.free as Register;
+                if let Some(outer) = outer {
+                    let register = self.temporary();
+                    self.value_in(outer, register);
+                }
+                self.values(args);
+                self.code.news.push(New {
+                    class: *class,
+                    args: args.len(),
+                    has_outer: outer.is_some(),
+                    constant: constant.as_ref(),
+                });
+                let new = self.code.news.len() as u32 - 1;
+                self.emit(Op::New { new, dst, start }, span);
+            }
+            ExprKind::CallConstructor { is_super, args } if is_plain(args) => {
+                let op = Op::Construct {
+                    is_super: *is_super,
+                    args: args.len() as u16,
+                    start: self.values(args),
+                };
+                self.emit(op, span);
+                self.load(Value::Null, dst);
             }
             _ => {
                 self.code.exprs.push(expr);
@@ -579,6 +688,27 @@ impl<'a> Compiler<'a, '_> {
             }
         }
         self.free = free;
+    }
+
+    /// Evaluates expressions into registers in a row and returns the first.
+    fn values(&mut self, exprs: &'a [Expr]) -> Register {
+        let start = self.free as Register;
+        for expr in exprs {
+            let register = self.temporary();
+            self.value_in(expr, register);
+        }
+        start
+    }
+
+    fn site(&mut self, name: &'a str, functions: &'a [usize], args: &'a [Expr]) -> u32 {
+        self.code.sites.push(Site {
+            name,
+            functions,
+            args,
+            direct: self.direct(name, functions, args.len()),
+            found: Cell::new(None),
+        });
+        self.code.sites.len() as u32 - 1
     }
 
     fn store(&mut self, slot: usize, class: Class, src: Register, span: Span) {
@@ -610,15 +740,9 @@ impl<'a> Compiler<'a, '_> {
             return None;
         };
         let function = &self.program.functions[index];
-        let params = &function.params;
-        let mut in_order = params.iter().enumerate();
-        let fits = matches!(&function.overloads[..], [used] if used.len() == args)
-            && params.len() == args
-            && in_order.all(|(index, param)| param.slot == index && !param.shared)
-            // The last arguments may have to become an array.
-            && params.last().is_none_or(|param| param.class.element().is_none());
         // More code can replace a method.
         let is_final = self.program.kept.is_none();
+        let fits = takes_registers(function, args, 0);
         (fits && is_final && !script_has_method(name)).then_some(function)
     }
 
@@ -1035,6 +1159,25 @@ impl<'a> Compiler<'a, '_> {
     }
 }
 
+/// Whether the values of this many arguments are the first local variables of
+/// a method, or of a closure after those that it shares.
+pub(crate) fn takes_registers(function: &hir::Function, args: usize, shared: usize) -> bool {
+    let params = &function.params;
+    let mut in_order = params.iter().enumerate();
+    // The first variant takes all parameters.
+    params.len() == args
+        && matches!(&function.overloads[..], [used, ..] if used.len() == args)
+        && in_order.all(|(index, param)| param.slot == shared + index && !param.shared)
+        // The last arguments may have to become an array.
+        && params.last().is_none_or(|param| param.class.element().is_none())
+}
+
+fn is_plain(args: &[Expr]) -> bool {
+    !args
+        .iter()
+        .any(|arg| matches!(arg.kind, ExprKind::Spread(_)))
+}
+
 /// Whether an expression could change a local variable that no closure shares.
 fn changes_locals(expr: &Expr) -> bool {
     match &expr.kind {
@@ -1052,7 +1195,15 @@ fn changes_locals(expr: &Expr) -> bool {
         | ExprKind::And(left, right)
         | ExprKind::Or(left, right) => changes_locals(left) || changes_locals(right),
         ExprKind::Not(value) => changes_locals(value),
-        ExprKind::Call { args, .. } => args.iter().any(changes_locals),
+        ExprKind::Call { args, .. } | ExprKind::CallSuper(_, args) => {
+            args.iter().any(changes_locals)
+        }
+        ExprKind::CallMethod { object, args, .. } => {
+            changes_locals(object) || args.iter().any(changes_locals)
+        }
+        ExprKind::New { args, outer, .. } => {
+            args.iter().any(changes_locals) || outer.as_deref().is_some_and(changes_locals)
+        }
         _ => true,
     }
 }
