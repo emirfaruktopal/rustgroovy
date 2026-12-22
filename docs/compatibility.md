@@ -72,6 +72,8 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
 - `File` follows the rules for paths on Linux and macOS, also on Windows. A
   missing file has the message of Linux there too; other errors of the system
   keep its own wording.
+- `HashMap` and `HashSet` have the order of Java 27. Other versions of Java can
+  choose another number of buckets, and so another order.
 - Text always follows the `en_US` locale, whatever the system's is. For example
   `String.format('%.2f', 3.14159)` gives `3.14`, while Apache Groovy on a Turkish
   system gives `3,14`.
@@ -133,6 +135,7 @@ until they behave the same:
 - keys of a sorted map (`TreeMap`, `map.sort()`) of different classes, also for
   looking one up, where Java throws a `ClassCastException`; and adding a `GString`
   key to a map with `String` keys. Finding a `String` key by a `GString` works.
+- adding to the `keySet()` of a sorted map, which returns a `TreeSet`
 - the class of an iterator, as in `list.iterator().class`
 - array types such as `String[]` and `int[]`, except for the last parameter of a
   method (`String... names`)

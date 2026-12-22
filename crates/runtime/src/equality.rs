@@ -473,7 +473,7 @@ pub fn map_remove(host: &mut dyn Host, map: Value, key: Value) -> Result<Option<
 pub fn new_set(host: &mut dyn Host, class: Class, items: &[Value]) -> Result<Value> {
     let table = match class {
         // Java makes room for the items of the collection in advance.
-        Class::HashSet => Table::with_java_capacity((items.len() * 4 / 3 + 1).max(16)),
+        Class::HashSet => Table::with_java_capacity((items.len() * 4).div_ceil(3).max(16)),
         _ => Table::default(),
     };
     let set = host.heap_mut().set(class, table);

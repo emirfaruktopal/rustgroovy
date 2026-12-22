@@ -56,7 +56,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/` — the crates above; integration tests in `crates/*/tests`.
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 152 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 153 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -95,7 +95,8 @@ pushes happen only on their explicit request, and commits carry no
 ## Status
 
 Current stage: **phase 6, step 2 of 6 done** and pushed (`439b187`). After
-it, sorted maps and a crash were fixed (committed locally, not pushed).
+it, sorted maps and a crash were fixed (`8a7b2ff`, pushed), then the order of hash
+maps (committed locally, not pushed).
 
 | Phase | Scope | State |
 |---|---|---|
@@ -136,12 +137,12 @@ approves each step before it starts:
 
 Last verified on 2026-12-22 on Linux: fmt and clippy clean; `cargo test
 --workspace` 113 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`) 152 passed, 0 unsupported, 0 mismatched; `cargo conformance
-verify` 152 verified, 0 stale.
+`--always-collect`) 153 passed, 0 unsupported, 0 mismatched; `cargo conformance
+verify` 153 verified, 0 stale.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
 `errors/file_not_found` got the wording of Windows for a missing file. The CI
-runs since the fix (`7566a8c`, `d0b1434`, `b0673f6`, `439b187`) passed on Linux
+runs since the fix (`7566a8c`, `d0b1434`, `b0673f6`, `439b187`, `8a7b2ff`) passed on Linux
 and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
 GitHub had no runner, so those runs count as failed.
 
@@ -168,9 +169,6 @@ Verified on 2026-12-22:
 - **Slow on large collections:** `substring` and `indexOf` of a `StringBuilder`
   copy its text, `asImmutable()` copies the list, and `hashCode()` of a string is
   computed every time. The results are right.
-- **`HashMap` plus a map:** `new HashMap(a) + b` returns a `LinkedHashMap` with
-  the keys of `b` last; Apache Groovy returns a `HashMap` in the order of its hash
-  codes. **This is a silently wrong order**, not yet fixed.
 - **Sorted maps are slower than before they were right:** a key is found by
   comparing it, in about 1.3 µs with 40,000 entries, and `map.sort()` of 40,000
   entries takes about 54 ms (17 ms in `439b187`, 886 ms before it).
@@ -247,6 +245,9 @@ Apache-2.0 and a provisional name (0006). Decisions taken during development:
   operands on the stack, and `equality.rs` keeps the items it goes through,
   because `equals`, `hashCode` and `compareTo` of the script can trigger a
   collection.
+- **The order of a `HashMap` follows the bucket count of Java 27**, which depends
+  on how the map was made: `Table::reserve_like_java` does what `putAll` does on
+  an empty map, and `insert` doubles the buckets.
 - `clippy.toml` ignores interior mutability of `Definition`, because classes are
   keys of maps and compare by identity.
 - Release builds have no LTO, so unrelated changes can move timings by about
@@ -255,9 +256,8 @@ Apache-2.0 and a provisional name (0006). Decisions taken during development:
 ## Next steps
 
 - Check CI after every push.
-- Push the fix of sorted maps when the maintainer asks for it; phase 6
+- Push the fix of hash maps when the maintainer asks for it; phase 6
   step 3 (LTO) starts after their approval.
-- Fix the order of `HashMap` plus a map (known limitations).
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
@@ -265,7 +265,17 @@ Apache-2.0 and a provisional name (0006). Decisions taken during development:
 
 Newest first. Dates and hashes are from `git log`.
 
-- **2026-12-22** — Sorted maps find keys like Java. `get`,
+- **2026-12-22** — Hash maps and sets have the order of Java.
+  `HashMap + map`, `HashSet + x`, `HashSet | x` and `toSet() + x` returned the
+  linked class with new items last; they now return the same class as Groovy, in
+  the order of the hash codes. `new HashMap(map)` and `new HashSet(list)` took
+  twice as many buckets as Java for 3, 6, 12, 24, ... entries, and `putAll` or `<<`
+  on an empty `HashMap` always took 16, so larger maps could have another order.
+  Adding to the `keySet()` of a sorted map is now refused, because the result would
+  be a `TreeSet`; it had a wrong order before. New case `collections/hash_order`.
+  1,322 new probes: the only differences are class names listed under known
+  limitations.
+- **2026-12-22** — Sorted maps find keys like Java (`8a7b2ff`). `get`,
   `containsKey`, `remove`, `putIfAbsent`, `merge`, `in`, `keySet().removeAll` and the
   like used `equals` and `hashCode`, so `treeMap[1.00]` missed the key `1.0`, and
   `putIfAbsent` overwrote its value. `map.sort()` and `new TreeMap(map)` kept both

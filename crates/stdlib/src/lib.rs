@@ -111,10 +111,6 @@ pub fn new_object(host: &mut dyn Host, class: Class, args: &[Value]) -> Result<O
         Class::LinkedHashMap | Class::HashMap if is_new || is_map => {
             let table = match (class, capacity) {
                 (Class::HashMap, Some(size)) => Table::with_java_capacity(size.max(1)),
-                (Class::HashMap, None) if is_map => {
-                    let size = host.table(args[0]).len();
-                    Table::with_java_capacity(size * 4 / 3 + 1)
-                }
                 _ => Table::default(),
             };
             let map = host.heap_mut().map(class, table);

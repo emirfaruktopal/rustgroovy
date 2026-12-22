@@ -49,6 +49,15 @@ impl Table {
         }
     }
 
+    /// Chooses the number of buckets like `HashMap.putAll`, which makes room for
+    /// this many entries if nothing was ever added.
+    pub fn reserve_like_java(&mut self, count: usize) {
+        if self.next_id == 0 && count > 0 {
+            let buckets = (count * 4).div_ceil(3).next_power_of_two();
+            self.java_buckets = self.java_buckets.max(buckets);
+        }
+    }
+
     /// An empty table for a sorted map. The caller sorts the keys.
     pub fn sorted() -> Self {
         Self {

@@ -48,7 +48,9 @@ fn view(host: &mut dyn Host, map: Value, class: Class) -> Value {
 
 /// Adds all entries of a map to another one.
 pub(crate) fn put_all(host: &mut dyn Host, map: Value, entries: Value) -> Result<()> {
-    for entry in kept_items(host, entries)? {
+    let entries = kept_items(host, entries)?;
+    host.table_mut(map).reserve_like_java(entries.len());
+    for entry in entries {
         let (key, value) = entry_parts(host, entry);
         map_put(host, map, key, value)?;
     }
@@ -172,8 +174,17 @@ pub(crate) fn call(
         ("values", []) => view(host, receiver, Class::Values),
         ("entrySet", []) => view(host, receiver, Class::EntrySet),
         ("plus", [other]) if is_map(host, other) => {
-            let map = similar_map(host, receiver);
-            for entry in kept_items(host, receiver)? {
+            let map = match receiver.class(host.heap()) {
+                Some(Class::HashMap) => {
+                    let map = host.heap_mut().map(Class::HashMap, Table::default());
+                    host.keep(map);
+                    map
+                }
+                _ => similar_map(host, receiver),
+            };
+            let entries = kept_items(host, receiver)?;
+            host.table_mut(map).reserve_like_java(entries.len());
+            for entry in entries {
                 copy_entry(host, map, entry)?;
             }
             put_all(host, map, *other)?;

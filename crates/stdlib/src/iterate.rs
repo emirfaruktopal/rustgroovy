@@ -11,6 +11,7 @@ use rustgroovy_runtime::{
 use crate::callback::{Each, entry_parts, is_closure, kept_items, max_params, order};
 use crate::index::is_backwards;
 use crate::list::check_current;
+use crate::map::put_all;
 use crate::sort::{sorted, unique};
 
 /// The fault for an item of an empty collection.
@@ -39,6 +40,16 @@ fn similar_or_array(host: &mut dyn Host, like: Value, items: Vec<Value>) -> Resu
             .allocate(Object::Array(Array { class, items })));
     }
     similar(host, like, items)
+}
+
+/// A `HashSet` whose order depends on this empty table.
+fn hash_set(host: &mut dyn Host, table: Table, items: Vec<Value>) -> Result<Value> {
+    let set = host.heap_mut().set(Class::HashSet, table);
+    host.keep(set);
+    for item in items {
+        map_put(host, set, item, Value::Null)?;
+    }
+    Ok(set)
 }
 
 /// An empty map of the same kind as `like`. It is kept.
@@ -84,11 +95,7 @@ fn add_entry(host: &mut dyn Host, map: Value, entry: Value) -> Result<()> {
         return Ok(());
     }
     if entry.is(host.heap(), Class::Map) {
-        for item in kept_items(host, entry)? {
-            let (key, value) = entry_parts(host, item);
-            map_put(host, map, key, value)?;
-        }
-        return Ok(());
+        return put_all(host, map, entry);
     }
     let (key, value) = match host.object(entry) {
         Some(Object::Entry(_)) => entry_parts(host, entry),
@@ -286,7 +293,14 @@ pub(crate) fn call(
             return Err(unsupported_operation());
         }
         ("plus", [other]) if !is_map && is_container(host, receiver) => {
+            if let Some(Object::View(view)) = host.object(receiver)
+                && view.class == Class::KeySet
+                && view.map.is(host.heap(), Class::TreeMap)
+            {
+                return host.unsupported("adding to the keys of a sorted map");
+            }
             let mut items = kept_items(host, receiver)?;
+            let size = items.len();
             let element = receiver.class(host.heap()).and_then(Class::element);
             // Only an array takes the items of another one.
             let is_array = |class: Class| class.element().is_some() && !class.is_primitive_array();
@@ -302,7 +316,13 @@ pub(crate) fn call(
                     host.keep(*item);
                 }
             }
-            similar_or_array(host, receiver, items)?
+            if receiver.class(host.heap()) == Some(Class::HashSet) {
+                let mut table = Table::default();
+                table.reserve_like_java(size);
+                hash_set(host, table, items)?
+            } else {
+                similar_or_array(host, receiver, items)?
+            }
         }
         ("minus", [other]) if !is_map && is_container(host, receiver) => {
             minus(host, receiver, *other)?
@@ -370,13 +390,7 @@ fn without_args(host: &mut dyn Host, receiver: Value, name: &str) -> Result<Opti
                 true => 16,
                 false => items.len().max(1),
             };
-            let table = Table::with_java_capacity(capacity);
-            let set = host.heap_mut().set(Class::HashSet, table);
-            host.keep(set);
-            for item in items {
-                map_put(host, set, item, Value::Null)?;
-            }
-            set
+            hash_set(host, Table::with_java_capacity(capacity), items)?
         }
         "size" if !is_map => count(items_of(host, receiver)?.len()),
         "any" | "every" | "find" | "findAll" | "grep" => {
