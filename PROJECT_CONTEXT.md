@@ -95,9 +95,10 @@ pushes happen only on their explicit request, and commits carry no
 ## Status
 
 Current stage: **phase 6, step 7 of 12 done**: the first part of the move to
-bytecode (`docs/adr/0007`). Steps 1 to 4 (up to `38d3e53`) are pushed; steps 5 to
-7 are committed locally, not pushed. Numbers, variables, loops and calls of script methods run
-as bytecode; everything else still goes through the tree walker.
+bytecode (`docs/adr/0007`). Steps 1 to 7 (up to `2193d56`) are pushed; the fix
+for printing long decimals after them is committed locally, not pushed. Numbers,
+variables, loops and calls of script methods run as bytecode; everything else still goes
+through the tree walker.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -144,8 +145,8 @@ results must not change, and no benchmark may get more than 5% slower:
 
 7. Compiler and register machine for what the prototype covered, for all
    bodies: main statements, methods, closures, class methods and initializers.
-   Limit for deep recursion. Everything else falls back to the tree. — done, not
-   pushed; also reads and writes of shared variables, fields and globals
+   Limit for deep recursion. Everything else falls back to the tree. — done
+   (`2193d56`); also reads and writes of shared variables, fields and globals
 8. All other statements: `for (x in y)`, `switch`, `try`, `throw`, `assert`,
    multiple assignment. The tree walker for statements is removed.
 9. Method calls on objects, calls of closures, `super` and constructors, with the
@@ -164,7 +165,7 @@ verify` 155 verified, 0 stale.
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
 `errors/file_not_found` got the wording of Windows for a missing file. The CI
 runs since the fix (`7566a8c`, `d0b1434`, `b0673f6`, `439b187`, `8a7b2ff`, `141398d`,
-`9b114c8`, `38d3e53`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
+`9b114c8`, `38d3e53`, `2193d56`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
 GitHub had no runner, so those runs count as failed.
 
 ## Known limitations and issues
@@ -184,9 +185,6 @@ Verified on 2026-12-22:
 - **Wrong error:** a property that starts with a capital letter by mistake
   (`file.Directory`) throws `MissingPropertyException`; Apache Groovy finds the
   getter.
-- **Printing a `BigDecimal` with more than 65,535 digits after the point**
-  crashes the interpreter (`with_point` in `crates/runtime/src/decimal.rs`), also
-  before the move to bytecode. Not yet fixed.
 - **`list.add` with `list.removeLast`** was about 19% slower in `d0b1434` than in
   `7566a8c`; not measured again since.
 - **Slow on large collections:** `substring` and `indexOf` of a `StringBuilder`
@@ -312,6 +310,14 @@ Apache-2.0 and a provisional name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-22** — Fixed a crash when a `BigDecimal` with more than 65,534
+  digits after the point is turned into text, for example
+  `(1.5 ** 70000).toString()`: the zeros in front came from a `format!` width,
+  which ends at 65,535. Random programs of step 7 had found it; it was older than
+  that. `core/decimal` covers it, and 52 probes around the limit gave the results
+  of Groovy. CI for `2193d56`: lint, Linux and Windows passed (155 cases, also with
+  `--always-collect`); the macOS job was cancelled, as before,
+  because no machine was free.
 - **2026-12-22** — Phase 6 step 7: first part of the move to bytecode. New:
   `bytecode.rs` (compiler) and `machine.rs` (register machine) in `crates/interp`.
   Used for main statements, methods, closures, constructors and initializers.

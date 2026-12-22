@@ -438,7 +438,9 @@ impl BigDecimal {
         let digits = self.unscaled.magnitude().to_string();
         let sign = if self.signum() < 0 { "-" } else { "" };
         let scale = self.scale as usize;
-        let padded = format!("{digits:0>width$}", width = scale + 1);
+        // The widths of `format!` end at 65,535.
+        let zeros = "0".repeat((scale + 1).saturating_sub(digits.len()));
+        let padded = zeros + &digits;
         let (whole, fraction) = padded.split_at(padded.len() - scale);
         format!("{sign}{whole}.{fraction}")
     }
