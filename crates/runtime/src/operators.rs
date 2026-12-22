@@ -151,15 +151,31 @@ fn pair(a: Number, b: Number) -> Pair {
 
 /// Applies an operator to two values. Collections have methods for it instead.
 pub fn binary(host: &mut dyn Host, op: Operator, a: Value, b: Value) -> Result<Value> {
-    use Operator::{Add, BitAnd, BitOr, BitXor, Divide, Multiply, Subtract};
+    use Operator::{Add, BitAnd, BitOr, BitXor, Divide, Multiply, Remainder, Subtract};
 
     if let (Value::Integer(x), Value::Integer(y)) = (a, b) {
         match op {
             Add => return Ok(Value::Integer(x.wrapping_add(y))),
             Subtract => return Ok(Value::Integer(x.wrapping_sub(y))),
             Multiply => return Ok(Value::Integer(x.wrapping_mul(y))),
+            Remainder if y != 0 => return Ok(Value::Integer(x.wrapping_rem(y))),
             _ => {}
         }
+    }
+    let long = |value| match value {
+        Value::Integer(n) => Some(i64::from(n)),
+        Value::Long(n) => Some(n),
+        _ => None,
+    };
+    // Two integers only get here for the other operators.
+    if matches!(op, Add | Subtract | Multiply)
+        && let (Some(x), Some(y)) = (long(a), long(b))
+    {
+        return Ok(Value::Long(match op {
+            Add => x.wrapping_add(y),
+            Subtract => x.wrapping_sub(y),
+            _ => x.wrapping_mul(y),
+        }));
     }
     if a.is_text(host.heap()) {
         return text_operator(host, op, a, b);
@@ -631,6 +647,7 @@ pub fn step(host: &mut dyn Host, value: Value, increment: bool) -> Result<Value>
         Value::Null => Err(Fault::null_pointer(format!(
             "Cannot invoke method {method}() on null object"
         ))),
+        Value::Integer(n) => Ok(Value::Integer(n.wrapping_add(difference))),
         Value::Character(unit) => Ok(Value::Character(
             unit.wrapping_add_signed(difference as i16),
         )),

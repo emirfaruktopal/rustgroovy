@@ -1,0 +1,7 @@
+{
+  "script_hash": "028afc19a6bfd748",
+  "stdout": "[base, base, child]\n[static, static, static]\n[int 1, text a, int 2, text 3]\n[only x, child only y, only null]\n[missing, only null, missing]\n[loud, true, 7]\n[base, base, child]\n[static, static, static]\n[int 1, text a, int 2, text 3]\n[only x, child only y, only null]\n[missing, only null, missing]\n[loud, true, 7]\n[one a, one null, one null, one 1]\n[two 1 Long, two 2 Long, missing, missing]\n[one a, one null, one null, one 1]\n[two 1 Long, two 2 Long, missing, missing]\n[int 1, added 1, int 1]\n[0, -1, 1, 1, 2147483648, -2]\n[2147483647, -2147483648, 2147483647]\n/ by zero\n[a:1, bb:3, c:2]\nimmutable\n[1, 2, 3]\n",
+  "ending": {
+    "status": "completed"
+  }
+}

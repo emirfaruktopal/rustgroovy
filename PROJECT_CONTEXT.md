@@ -56,7 +56,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/` — the crates above; integration tests in `crates/*/tests`.
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 153 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 154 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -94,9 +94,8 @@ pushes happen only on their explicit request, and commits carry no
 
 ## Status
 
-Current stage: **phase 6, step 3 of 6 done** (committed locally, not
-pushed). Step 2 (`439b187`) and the fixes of sorted maps (`8a7b2ff`) and hash
-maps (`141398d`) after it are pushed.
+Current stage: **phase 6, step 4 of 6 done** (committed locally, not
+pushed). Steps 1 to 3 (up to `9b114c8`) are pushed.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -128,21 +127,21 @@ approves each step before it starts:
 2. Benchmarks in the repository, and a check for operations whose time grows
    faster than their data, and fixes for what it finds — done (`439b187`)
 3. Link-time optimization, and the lookup of methods by name that it needed —
-   done, not pushed
+   done (`9b114c8`)
 4. Faster interpreter: remember which function a call chooses and the results of
-   class checks, and allocate less per call
+   class checks, and allocate less per call — done, not pushed
 5. Bytecode prototype for numbers, variables, loops and calls; dropped unless it
    is 1.5× faster than the interpreter after step 4
 6. Decision in `docs/adr`, roadmap and this file
 
 Last verified on 2026-12-22 on Linux: fmt and clippy clean; `cargo test
 --workspace` 113 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`) 153 passed, 0 unsupported, 0 mismatched; `cargo conformance
-verify` 153 verified, 0 stale.
+`--always-collect`) 154 passed, 0 unsupported, 0 mismatched; `cargo conformance
+verify` 154 verified, 0 stale.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
 `errors/file_not_found` got the wording of Windows for a missing file. The CI
-runs since the fix (`7566a8c`, `d0b1434`, `b0673f6`, `439b187`, `8a7b2ff`, `141398d`) passed on Linux
+runs since the fix (`7566a8c`, `d0b1434`, `b0673f6`, `439b187`, `8a7b2ff`, `141398d`, `9b114c8`) passed on Linux
 and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
 GitHub had no runner, so those runs count as failed.
 
@@ -163,9 +162,8 @@ Verified on 2026-12-22:
 - **Wrong error:** a property that starts with a capital letter by mistake
   (`file.Directory`) throws `MissingPropertyException`; Apache Groovy finds the
   getter.
-- **Speed against `7566a8c`** (medians of 7 runs): recursive fib varied between
-  unchanged and 9% slower from build to build, loops and properties are
-  unchanged, and `list.add` with `list.removeLast` is about 19% slower.
+- **`list.add` with `list.removeLast`** was about 19% slower in `d0b1434` than in
+  `7566a8c`; not measured again since.
 - **Slow on large collections:** `substring` and `indexOf` of a `StringBuilder`
   copy its text, `asImmutable()` copies the list, and `hashCode()` of a string is
   computed every time. The results are right.
@@ -254,6 +252,13 @@ Apache-2.0 and a provisional name (0006). Decisions taken during development:
   25 instead of 12 s to build. Unrelated changes can still move timings by a few
   percent through code layout; benchmarks are compared on the same machine. CI
   only tests debug builds.
+- **Lookups of script methods are kept** in `Interpreter::methods`, by class,
+  name, whether only static ones count, and the class whose code asks, which
+  decides about private methods. Classes do not change while a script runs;
+  what `metaClass` and categories add is looked up before and is not kept.
+  Names without a method are not kept, since scripts can make up any number.
+- **A method without variants that accepts the arguments is not chosen** by
+  distance (`only_variant`). Null goes the long way, as a cast can decide there.
 - **Methods of the library are looked up by name** through `Members::named`, whose
   index is made per class at its first use. Indexing all 16,000 methods at the
   start took 3 ms. Every call of a script method asks for them, so nothing may go
@@ -262,8 +267,8 @@ Apache-2.0 and a provisional name (0006). Decisions taken during development:
 ## Next steps
 
 - Check CI after every push.
-- Push phase 6 step 3 when the maintainer asks for it; step 4 (faster
-  interpreter) starts after their approval.
+- Push phase 6 step 4 when the maintainer asks for it; step 5 (the
+  bytecode prototype) starts after their approval.
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
@@ -271,7 +276,15 @@ Apache-2.0 and a provisional name (0006). Decisions taken during development:
 
 Newest first. Dates and hashes are from `git log`.
 
-- **2026-12-22** — Phase 6 step 3. Release builds use fat LTO
+- **2026-12-22** — Phase 6 step 4. Less repeated work: found
+  methods are kept, a single fitting method needs no choice and no allocation,
+  `map[key]` goes straight to the map, and common integer operations (`%`, `++`,
+  `==`, mixed `int` and `long`) take a short path. Against `9b114c8` (medians of
+  5 runs) they take less time: objects 46%, calls 37%, loop 37%, maps 31%,
+  closures 29%, lists 16%, decimals 7%, text 3%; 27% on average. Against `141398d`,
+  before step 3, it is 40% on average. Behavior is unchanged: the new case
+  `objects/repeated_calls` and about 11,000 older probes give the same results.
+- **2026-12-22** — Phase 6 step 3 (`9b114c8`). Release builds use fat LTO
   and one codegen unit. In the first trial method calls got slower: not from LTO
   but from the single unit, which compiled a loop worse that compared the name of
   every library method at each call. `crates/runtime/src/methods.rs` now looks

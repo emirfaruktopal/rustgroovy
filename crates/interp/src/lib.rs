@@ -10,6 +10,8 @@ mod names;
 mod object;
 mod proxy;
 
+use std::cell::{OnceCell, RefCell};
+use std::collections::HashMap;
 use std::io::Write;
 
 use rustgroovy_ast::Literal;
@@ -97,6 +99,8 @@ impl State {
             kept: Vec::new(),
             records: Vec::new(),
             categories: Vec::new(),
+            built_in: vec![OnceCell::new(); program.functions.len()],
+            methods: vec![HashMap::new(); program.classes.len()].into(),
             stack_start: address_of_stack(),
         };
         interpreter.enter(program.main.slots);
@@ -165,6 +169,10 @@ struct Interpreter<'a> {
     records: Vec<(usize, Value)>,
     /// The classes of the categories in use, the last one first to try.
     categories: Vec<usize>,
+    /// Whether Groovy also has a method with the name of each function.
+    built_in: Vec<OnceCell<bool>>,
+    /// The methods of each class that were looked up before, by name.
+    methods: RefCell<Vec<HashMap<String, Vec<object::Lookup>>>>,
     stack_start: usize,
 }
 

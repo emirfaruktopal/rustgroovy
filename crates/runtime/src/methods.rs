@@ -113,7 +113,9 @@ fn all_members(class: Class) -> Vec<&'static Members> {
 }
 
 fn script_members() -> &'static Members {
-    members(Class::Script).expect("methods.txt has the methods of scripts")
+    static SCRIPT: LazyLock<&Members> =
+        LazyLock::new(|| members(Class::Script).expect("methods.txt has the methods of scripts"));
+    *SCRIPT
 }
 
 /// Whether Groovy has a property with this name on values of this class.
@@ -339,6 +341,12 @@ pub fn decapitalized(name: &str) -> String {
         (Some(first), _) => first.to_lowercase().chain(name.chars().skip(1)).collect(),
         (None, _) => String::new(),
     }
+}
+
+/// Whether a class has a method with this name from a library.
+pub fn has_library_method(class: Class, name: &str) -> bool {
+    let mut members = all_members(class).into_iter();
+    members.any(|members| !members.named(name).is_empty())
 }
 
 /// The parameter types of the methods of a library class that accept a call,

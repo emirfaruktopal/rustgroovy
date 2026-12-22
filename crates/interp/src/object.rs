@@ -1,11 +1,13 @@
 //! Objects of the script's classes: creating them, their fields, methods and
 //! properties.
 
+use std::rc::Rc;
+
 use rustgroovy_ast::Visibility;
 use rustgroovy_runtime::{
     Array, Choice, Class, ClassKind, Fault, Instance, Object, Result, Value, capitalized, cast,
-    cast_argument, choose, decapitalized, entry_value, has_method, items_of, library_overloads,
-    missing_in_class, missing_in_object, to_text, type_list,
+    cast_argument, choose, decapitalized, entry_value, has_library_method, has_method, items_of,
+    library_overloads, missing_in_class, missing_in_object, to_text, type_list,
 };
 use rustgroovy_sema::hir::{self, Action, OUTER_FIELD};
 use rustgroovy_stdlib::{call_method, get_property};
@@ -19,7 +21,19 @@ type MethodRef = (usize, usize);
 
 /// A chosen constructor or method variant: its number and the parameters that
 /// get the arguments.
-type Chosen = (usize, Vec<usize>);
+type Chosen<'f> = (usize, &'f [usize]);
+
+/// The methods with one name that a class has.
+#[derive(Debug)]
+pub(crate) struct Methods {
+    pub(crate) own: Vec<MethodRef>,
+    /// Whether objects also have some from a library, if there are any here.
+    in_library: bool,
+}
+
+/// What a lookup of methods depends on besides the class and the name, which
+/// is whether only static ones count and whose code asks, and its result.
+pub(crate) type Lookup = ((bool, Option<usize>), Rc<Methods>);
 
 impl<'a> Interpreter<'a> {
     pub(crate) fn code(&self, index: usize) -> &'a hir::ClassCode {
@@ -245,12 +259,12 @@ impl<'a> Interpreter<'a> {
 
     /// The constructor for the arguments. A class without constructors has
     /// one without parameters, which is numbered `usize::MAX`.
-    fn choose_constructor(&self, index: usize, start: usize) -> Result<Option<Chosen>> {
+    fn choose_constructor(&self, index: usize, start: usize) -> Result<Option<Chosen<'a>>> {
         let code = self.code(index);
         if code.constructors.is_empty() {
             // An anonymous class passes its arguments on to its superclass.
             let accepts = code.is_anonymous || self.stack.len() == start;
-            return Ok(accepts.then(|| (usize::MAX, Vec::new())));
+            return Ok(accepts.then_some((usize::MAX, &[])));
         }
         let functions = code.constructors.iter().map(|c| &c.function);
         self.choose_variant(functions, start, &[])
@@ -260,22 +274,29 @@ impl<'a> Interpreter<'a> {
     /// take part too, which are numbered after the methods.
     pub(crate) fn choose_variant<'f>(
         &self,
-        functions: impl Iterator<Item = &'f hir::Function>,
+        functions: impl Iterator<Item = &'f hir::Function> + Clone,
         start: usize,
         library: &[Vec<Class>],
-    ) -> Result<Option<Chosen>> {
+    ) -> Result<Option<Chosen<'f>>> {
+        let mut all = functions.clone();
+        if library.is_empty()
+            && let (Some(function), None) = (all.next(), all.next())
+            && let Some(used) = self.only_variant(function, start)
+        {
+            return Ok(Some((0, used)));
+        }
         let mut variants = Vec::new();
         let mut count = 0;
         for (number, function) in functions.enumerate() {
             count = number + 1;
             for used in &function.overloads {
                 let params: Vec<_> = used.iter().map(|&p| function.params[p].class).collect();
-                variants.push((number, used.clone(), params));
+                variants.push((number, &used[..], params));
             }
         }
         for (number, params) in library.iter().enumerate() {
             if !variants.iter().any(|(_, _, own)| own == params) {
-                variants.push((count + number, Vec::new(), params.clone()));
+                variants.push((count + number, &[], params.clone()));
             }
         }
         let params: Vec<&[Class]> = variants.iter().map(|(_, _, params)| &params[..]).collect();
@@ -297,14 +318,14 @@ impl<'a> Interpreter<'a> {
         &mut self,
         object: Value,
         index: usize,
-        (number, used): Chosen,
+        (number, used): Chosen<'_>,
         start: usize,
     ) -> Result<()> {
         let code = self.code(index);
         match code.constructors.get(number) {
             Some(constructor) => {
                 let function = &constructor.function;
-                self.run(function, &used, start, Value::Null, object)?;
+                self.run(function, used, start, Value::Null, object)?;
             }
             None => {
                 self.init_super(object, index, start)?;
@@ -351,7 +372,26 @@ impl<'a> Interpreter<'a> {
 
     /// The methods with this name that the code that runs can call on an
     /// object or class, those of subclasses first.
-    pub(crate) fn methods(&self, index: usize, name: &str, only_static: bool) -> Vec<MethodRef> {
+    pub(crate) fn methods(&self, index: usize, name: &str, only_static: bool) -> Rc<Methods> {
+        let asked = (only_static, self.class);
+        let known = &mut self.methods.borrow_mut()[index];
+        if let Some(lookups) = known.get(name)
+            && let Some((_, methods)) = lookups.iter().find(|(key, _)| *key == asked)
+        {
+            return methods.clone();
+        }
+        let own = self.find_methods(index, name, only_static);
+        let in_library = !own.is_empty() && has_library_method(self.code(index).class, name);
+        let methods = Rc::new(Methods { own, in_library });
+        // Scripts can make up any number of names that no method has.
+        if !methods.own.is_empty() {
+            let lookups = known.entry(name.to_owned()).or_default();
+            lookups.push((asked, methods.clone()));
+        }
+        methods
+    }
+
+    fn find_methods(&self, index: usize, name: &str, only_static: bool) -> Vec<MethodRef> {
         let chain = superclasses(self.code(index).class);
         let sender = self.class;
         let sender_in_chain = chain
@@ -404,12 +444,16 @@ impl<'a> Interpreter<'a> {
         if let Some(value) = self.call_category(receiver, name, start)? {
             return Ok(Some(value));
         }
-        let has_own = |this: &Self| !this.methods(index, name, is_class).is_empty();
+        let has_own = |this: &Self| !this.methods(index, name, is_class).own.is_empty();
         if let Some(value) = self.call_added(receiver, name, start, &has_own)? {
             return Ok(Some(value));
         }
-        let candidates = self.methods(index, name, is_class);
-        if let Some(value) = self.call_candidates(receiver, &candidates, name, start, false)? {
+        let methods = self.methods(index, name, is_class);
+        let candidates = &methods.own;
+        let library = is_class || methods.in_library;
+        if let Some(value) =
+            self.call_candidates(receiver, candidates, library, name, start, false)?
+        {
             return Ok(Some(value));
         }
         let args = self.args(start);
@@ -421,7 +465,7 @@ impl<'a> Interpreter<'a> {
             // The items of a single list can be the arguments.
             let items = items_of(self, list)?;
             let found = self.with_args(&items, |this, start| {
-                this.call_candidates(receiver, &candidates, name, start, true)
+                this.call_candidates(receiver, candidates, library, name, start, true)
             })?;
             if found.is_some() {
                 return Ok(found);
@@ -473,8 +517,9 @@ impl<'a> Interpreter<'a> {
     ) -> Result<Option<Value>> {
         let found = self
             .methods(index, hook, false)
-            .into_iter()
-            .find_map(|(class, number)| {
+            .own
+            .iter()
+            .find_map(|&(class, number)| {
                 let function = &self.code(class).methods[number].function;
                 Some((class, number, hook_variant(function, value.is_some())?))
             });
@@ -522,11 +567,13 @@ impl<'a> Interpreter<'a> {
 
     /// Calls the best of these methods and those of Groovy for the arguments,
     /// or returns `None` if none of them fits. The arguments are `unpacked` if
-    /// they are the items of a list.
+    /// they are the items of a list. `library` is false if Groovy is known to
+    /// have no method with this name.
     pub(crate) fn call_candidates(
         &mut self,
         receiver: Value,
         candidates: &[MethodRef],
+        library: bool,
         name: &str,
         start: usize,
         unpacked: bool,
@@ -540,9 +587,12 @@ impl<'a> Interpreter<'a> {
             .map(|&(c, m)| &program.classes[c].methods[m].function);
         let heap = &self.state.heap;
         let args = &self.stack[start..];
-        let library = receiver
-            .class(heap)
-            .and_then(|class| library_overloads(class, heap, name, args));
+        let library = match library {
+            true => receiver
+                .class(heap)
+                .and_then(|class| library_overloads(class, heap, name, args)),
+            false => Some(Vec::new()),
+        };
         let library = match library {
             Some(library) => library,
             None if has_method(heap, receiver, name, args) => {
@@ -559,11 +609,11 @@ impl<'a> Interpreter<'a> {
         if unpacked {
             self.check_unpacked(
                 &program.classes[class].methods[method].function,
-                &used,
+                used,
                 start,
             )?;
         }
-        self.run_method(receiver, class, method, &used, start)
+        self.run_method(receiver, class, method, used, start)
             .map(Some)
     }
 
@@ -647,8 +697,10 @@ impl<'a> Interpreter<'a> {
             .and_then(|index| self.code(index).class.superclass());
         if let Some(above) = above.and_then(Class::index) {
             let only_static = matches!(receiver, Value::Class(_));
-            let candidates = self.methods(above, name, only_static);
-            if let Some(value) = self.call_candidates(receiver, &candidates, name, start, false)? {
+            let candidates = &self.methods(above, name, only_static).own;
+            if let Some(value) =
+                self.call_candidates(receiver, candidates, true, name, start, false)?
+            {
                 return Ok(value);
             }
         }
@@ -757,9 +809,9 @@ impl<'a> Interpreter<'a> {
             function.overloads.iter().any(Vec::is_empty)
         };
         let get = self.methods(index, &format!("get{name}"), only_static);
-        get.into_iter().find(no_params).or_else(|| {
+        get.own.iter().copied().find(no_params).or_else(|| {
             let is = self.methods(index, &format!("is{name}"), only_static);
-            is.into_iter().filter(no_params).find(|&(c, m)| {
+            is.own.iter().copied().filter(no_params).find(|&(c, m)| {
                 let returns = self.code(c).methods[m].function.returns;
                 returns == hir::Returns::Value(Class::PrimitiveBoolean)
             })
@@ -889,7 +941,7 @@ impl<'a> Interpreter<'a> {
         let setter = format!("set{}", capitalized(name));
         let setters = self.methods(index, &setter, is_class);
         let program = self.program;
-        let mut params = setters.iter().flat_map(|&(class, method)| {
+        let mut params = setters.own.iter().flat_map(|&(class, method)| {
             let function = &program.classes[class].methods[method].function;
             let single = function.overloads.iter().filter(|used| used.len() == 1);
             single.map(|used| function.params[used[0]].class)
@@ -902,7 +954,7 @@ impl<'a> Interpreter<'a> {
         };
         let top = self.stack.len();
         self.stack.push(value);
-        let set = self.call_candidates(receiver, &setters, name, top, false)?;
+        let set = self.call_candidates(receiver, &setters.own, true, name, top, false)?;
         if set.is_none() && second.is_some() {
             return Err(self.missing_member(receiver, &setter, top));
         }

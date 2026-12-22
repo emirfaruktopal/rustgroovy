@@ -111,6 +111,7 @@ impl Interpreter<'_> {
             demands.retain(|demand| {
                 !self
                     .methods(index, &demand.name, false)
+                    .own
                     .iter()
                     .any(|&(class, method)| {
                         let params = &self.code(class).methods[method].function.params;
@@ -148,11 +149,11 @@ impl Interpreter<'_> {
             }
         };
         let defaults = match interface.index() {
-            Some(index) => self.methods(index, name, false),
+            Some(index) => self.methods(index, name, false).own.clone(),
             None => Vec::new(),
         };
         let Some(demand) = chosen else {
-            return self.call_candidates(proxy, &defaults, name, start, false);
+            return self.call_candidates(proxy, &defaults, true, name, start, false);
         };
         let functions = defaults
             .iter()

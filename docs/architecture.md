@@ -52,8 +52,8 @@ reported as unsupported.
 
 Overloads are selected by the runtime types of the arguments. What a script adds
 through `metaClass` or a category is kept next to the classes, in `interp`, and
-looked up at each call. Call sites cache nothing; that is left for phase 6, if
-measurements justify it.
+looked up at each call. The methods of the script's classes are looked up once
+per class, name and calling class.
 
 ## Closures
 

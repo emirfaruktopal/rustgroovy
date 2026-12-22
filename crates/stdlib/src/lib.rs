@@ -490,7 +490,22 @@ pub fn get_at(host: &mut dyn Host, receiver: Value, index: Value) -> Result<Valu
     if let (Value::Integer(n @ 0..), Some(Object::List(list))) = (index, host.object(receiver)) {
         return Ok(list.items.get(n as usize).copied().unwrap_or(Value::Null));
     }
+    if is_map(host, receiver) {
+        let kept = host.kept();
+        let value = index_value(host, receiver, index);
+        host.release(kept);
+        return value.map(|value| value.unwrap_or(Value::Null));
+    }
     call_method(host, receiver, "getAt", &[index])
+}
+
+/// Whether a value is a map of the library, whose items need no search for a
+/// method.
+fn is_map(host: &dyn Host, value: Value) -> bool {
+    matches!(
+        host.object(value),
+        Some(Object::Map(_) | Object::MapWithDefault { .. })
+    )
 }
 
 /// `receiver[index] = value`, or `false` if Groovy has no such method.
@@ -505,6 +520,12 @@ fn put_value(host: &mut dyn Host, receiver: Value, index: Value, value: Value) -
 
 /// `receiver[index] = value`
 pub fn put_at(host: &mut dyn Host, receiver: Value, index: Value, value: Value) -> Result<()> {
+    if is_map(host, receiver) {
+        let kept = host.kept();
+        let result = put_value(host, receiver, index, value);
+        host.release(kept);
+        return result.map(drop);
+    }
     call_method(host, receiver, "putAt", &[index, value]).map(|_| ())
 }
 

@@ -5,8 +5,8 @@
 
 use rustgroovy_runtime::{
     Choice, Class, ClosureKind, Fault, Heap, Host, Json, Object, Result, Signature, Value, cast,
-    cast_argument, choose, collects, has_method, map_get, map_put, missing_call, missing_function,
-    missing_method, script_accepts_call, to_text,
+    cast_argument, choose, collects, has_method, is_assignable, map_get, map_put, missing_call,
+    missing_function, missing_method, script_accepts_call, script_has_method, to_text,
 };
 use rustgroovy_sema::hir::{self, Expr, ExprKind};
 use rustgroovy_sema::is_closure_method;
@@ -99,7 +99,9 @@ impl<'a> Interpreter<'a> {
             && let Some((function, used)) = self.choose_function(functions, arg_exprs, start)?
         {
             let args = &self.stack[start..];
-            if script_accepts_call(&self.state.heap, name, args) {
+            if *self.built_in[functions[0]].get_or_init(|| script_has_method(name))
+                && script_accepts_call(&self.state.heap, name, args)
+            {
                 let feature = format!("overloading the built-in method {name}()");
                 return Err(Fault::unsupported(feature));
             }
@@ -205,6 +207,26 @@ impl<'a> Interpreter<'a> {
         Ok(Some(Value::Null))
     }
 
+    /// The parameters that receive the arguments, if a method has no variants
+    /// and accepts them. This is the common case and quicker than choosing.
+    pub(crate) fn only_variant<'f>(
+        &self,
+        function: &'f hir::Function,
+        start: usize,
+    ) -> Option<&'f [usize]> {
+        let [used] = &function.overloads[..] else {
+            return None;
+        };
+        let args = &self.stack[start..];
+        let accepts = |(&param, arg): (&usize, &Value)| {
+            let param = function.params[param].class;
+            let class = arg.class(&self.state.heap);
+            // Whether null fits can depend on a cast.
+            param == Class::Object || (class.is_some() && is_assignable(param, class))
+        };
+        (used.len() == args.len() && used.iter().zip(args).all(accepts)).then_some(used)
+    }
+
     /// Finds the method for a call without a receiver.
     fn choose_function(
         &mut self,
@@ -214,15 +236,9 @@ impl<'a> Interpreter<'a> {
     ) -> Result<Option<Target<'a>>> {
         let program = self.program;
         let args = self.stack.len() - start;
-        // Most methods are not overloaded and accept anything.
         if let [index] = functions
             && let function = &program.functions[*index]
-            && let [used] = &function.overloads[..]
-            && used.len() == args
-            && function
-                .params
-                .iter()
-                .all(|param| param.class == Class::Object)
+            && let Some(used) = self.only_variant(function, start)
         {
             return Ok(Some((function, used)));
         }
@@ -577,6 +593,9 @@ impl<'a> Interpreter<'a> {
         function: &'a hir::Function,
         start: usize,
     ) -> Result<Option<&'a [usize]>> {
+        if let Some(used) = self.only_variant(function, start) {
+            return Ok(Some(used));
+        }
         let overloads: Vec<Target<'a>> = function
             .overloads
             .iter()

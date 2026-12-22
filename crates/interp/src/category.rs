@@ -123,7 +123,7 @@ impl Interpreter<'_> {
                     )
                 } else {
                     let category = Value::Class(self.code(index).class);
-                    self.run_method(category, index, method, &used, top)
+                    self.run_method(category, index, method, used, top)
                         .map(Some)
                 }
             }
@@ -200,6 +200,7 @@ impl Interpreter<'_> {
         if let Some((index, is_class)) = self.own_class(receiver) {
             let methods = self.methods(index, name, is_class);
             return methods
+                .own
                 .first()
                 .is_some_and(|&(declaring, _)| !own_self.extends(self.code(declaring).class));
         }

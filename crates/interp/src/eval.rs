@@ -779,6 +779,7 @@ impl Interpreter<'_> {
         }
         if matches!(op, Comparison::Equal | Comparison::NotEqual) {
             let equal = match (left, right) {
+                (Value::Integer(left), Value::Integer(right)) => Ok(left == right),
                 (Value::Object(_), Value::Object(_)) => self.with_both(left, right, equal),
                 _ => equal(self, left, right),
             };
