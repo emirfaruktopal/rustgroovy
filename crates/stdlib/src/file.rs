@@ -84,10 +84,14 @@ fn absolute(path: &str) -> Result<String> {
 }
 
 /// A Java exception with the message that the operating system gives, such
-/// as `a.txt (No such file or directory)`.
+/// as `a.txt (No such file or directory)`. Windows words that one differently,
+/// but files follow the rules of Linux everywhere.
 fn io_error(class: &'static str, path: &str, error: &io::Error) -> Box<Fault> {
     let message = error.to_string();
-    let reason = message.split(" (os error").next().unwrap_or(&message);
+    let reason = match error.kind() {
+        io::ErrorKind::NotFound => "No such file or directory",
+        _ => message.split(" (os error").next().unwrap_or(&message),
+    };
     match path {
         "" => Fault::exception(class, reason),
         _ => Fault::exception(class, format!("{path} ({reason})")),
@@ -348,5 +352,17 @@ mod tests {
         assert_eq!(parent_of("a"), None);
         assert_eq!(lines("a\r\nb\rc\n\nd"), ["a", "b", "c", "", "d"]);
         assert!(lines("").is_empty());
+    }
+
+    #[test]
+    fn missing_files_have_the_same_message_on_every_system() {
+        let windows = "The system cannot find the file specified. (os error 2)";
+        let error = io::Error::new(io::ErrorKind::NotFound, windows);
+        let Fault::Exception { class, message } = *not_found("a.txt", &error) else {
+            panic!("a missing file is an exception");
+        };
+        assert_eq!(class, "java.io.FileNotFoundException");
+        let expected = "a.txt (No such file or directory)";
+        assert_eq!(message.as_deref(), Some(expected));
     }
 }

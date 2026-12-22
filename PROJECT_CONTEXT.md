@@ -93,8 +93,8 @@ pushes happen only on their explicit request, and commits carry no
 
 ## Status
 
-Current stage: **phase 5, step 5 of 6 done**. Step 4 is pushed (`240d923`);
-step 5 is committed locally and not pushed yet.
+Current stage: **phase 5, step 5 of 6 done**. Steps 1–5 are pushed
+(`4875d2d`).
 
 | Phase | Scope | State |
 |---|---|---|
@@ -114,13 +114,19 @@ Phase 5 steps, as approved by the maintainer on 2026-12-19:
 3. `java.io.File` and `withWriter` — done (`b15fef1`)
 4. JSON: `JsonSlurper`, `JsonOutput`, `JsonBuilder`, with a hand-written
    parser — done (`240d923`)
-5. `java.time` without time-zone-dependent APIs — done
+5. `java.time` without time-zone-dependent APIs — done (`4875d2d`)
 6. Real scripts as conformance cases; README and roadmap update — planned
 
-Last verified on 2026-12-22: fmt and clippy clean; `cargo test --workspace` 110
+Last verified on 2026-12-22: fmt and clippy clean; `cargo test --workspace` 111
 passed, 0 failed; `cargo conformance check` (also with `--always-collect`) 126
 passed, 0 unsupported, 0 mismatched; `cargo conformance verify` 126 verified,
-0 stale. CI on macOS and Windows was not run locally.
+0 stale.
+
+CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
+`errors/file_not_found` got the wording of Windows for a missing file. The fix was
+tested on Linux before it was pushed, and `conformance check --always-collect`
+did not run on Windows in that time, so look at the CI run of the fix. The macOS jobs of `36ac39f` and
+`240d923` never started because GitHub had no runner.
 
 ## Known limitations and issues
 
@@ -186,7 +192,7 @@ Apache-2.0 and a provisional name (0006). Decisions taken during development:
 
 ## Next steps
 
-- Push phase 5 step 5 when the maintainer asks.
+- Check CI after every push.
 - Phase 5 step 6 above, after the maintainer's approval.
 - Open issues listed under known limitations, such as closures assigned to
   Java interfaces.
@@ -195,6 +201,11 @@ Apache-2.0 and a provisional name (0006). Decisions taken during development:
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-22** — A missing file gives `(No such file or directory)` on every
+  system, as `File` follows the rules of Linux on Windows too. This was the
+  cause of the failing Windows CI since `b15fef1`. One new unit test; changed
+  only `crates/stdlib/src/file.rs`. fmt, clippy, tests and conformance pass on
+  Linux; Windows can only be confirmed by CI.
 - **2026-12-22** — Phase 5 step 5, `java.time`: `LocalDate`, `LocalTime`,
   `LocalDateTime`, `Duration`, `Period`, `DayOfWeek`, `Month`, `ChronoUnit`,
   `DateTimeFormatter` (patterns and seven ISO constants) and three exceptions,
