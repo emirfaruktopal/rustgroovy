@@ -34,24 +34,25 @@ pub struct Program {
 impl Program {
     /// Gives every body its number.
     pub(crate) fn number_bodies(&mut self) {
-        let functions = self.functions.iter_mut();
-        let closures = self
-            .closures
-            .iter_mut()
-            .map(|closure| &mut closure.function);
-        let classes = self.classes.iter_mut().flat_map(|class| {
-            let methods = class.methods.iter_mut().map(|method| &mut method.function);
-            let constructors = class.constructors.iter_mut();
-            let functions = methods.chain(constructors.map(|new| &mut new.function));
-            let bodies = functions.map(|function| &mut function.body);
-            bodies.chain([&mut class.initializer, &mut class.static_initializer])
-        });
-        let bodies = functions.chain(closures).map(|function| &mut function.body);
-        self.bodies = 0;
-        for body in bodies.chain(classes).chain([&mut self.main]) {
-            body.number = self.bodies;
-            self.bodies += 1;
+        let mut next = 0;
+        for function in &mut self.functions {
+            function.number_bodies(&mut next);
         }
+        for closure in &mut self.closures {
+            closure.function.number_bodies(&mut next);
+        }
+        for class in &mut self.classes {
+            for method in &mut class.methods {
+                method.function.number_bodies(&mut next);
+            }
+            for constructor in &mut class.constructors {
+                constructor.function.number_bodies(&mut next);
+            }
+            class.initializer.set_number(&mut next);
+            class.static_initializer.set_number(&mut next);
+        }
+        self.main.set_number(&mut next);
+        self.bodies = next;
     }
 }
 
@@ -64,6 +65,13 @@ pub struct Body {
     pub slots: usize,
     /// The statements.
     pub statements: Vec<Stmt>,
+}
+
+impl Body {
+    fn set_number(&mut self, next: &mut usize) {
+        self.number = *next;
+        *next += 1;
+    }
 }
 
 /// What a class of the script consists of.
@@ -165,6 +173,16 @@ pub struct Function {
     pub body: Body,
 }
 
+impl Function {
+    fn number_bodies(&mut self, next: &mut usize) {
+        for default in self.params.iter_mut().filter_map(|p| p.default.as_mut()) {
+            default.slots = self.body.slots;
+            default.set_number(next);
+        }
+        self.body.set_number(next);
+    }
+}
+
 /// The code of a closure.
 #[derive(Debug, Clone)]
 pub struct Closure {
@@ -196,8 +214,8 @@ pub struct Param {
     /// The type, `Object` if none is given.
     pub class: Class,
     /// The value when the argument is left out. It can use the parameters
-    /// before it.
-    pub default: Option<Expr>,
+    /// before it, and returns its value next to the variables of the method.
+    pub default: Option<Body>,
 }
 
 /// A statement.

@@ -1,15 +1,15 @@
 //! Objects of an interface that call a closure, which Java calls proxies.
 
-use rustgroovy_diagnostics::{Kind, Span};
+use rustgroovy_diagnostics::Kind;
 use rustgroovy_runtime::{
     Argument, Choice, Class, Fault, Host, Result, Value, capitalized, cast, choose, identity,
     to_text,
 };
-use rustgroovy_sema::hir::{self, Action, Returns};
+use rustgroovy_sema::hir::{Action, Returns};
 use rustgroovy_stdlib::call_method;
 
+use crate::Interpreter;
 use crate::object::superclasses;
-use crate::{Interpreter, at};
 
 /// An abstract method of an interface.
 pub(crate) struct Demand {
@@ -23,25 +23,20 @@ impl Interpreter<'_> {
     #[inline(never)]
     pub(crate) fn call_functional(
         &mut self,
-        call: &hir::FunctionalCall,
-        span: Span,
+        object: Value,
+        name: &str,
+        params: &[Class],
+        start: usize,
     ) -> Result<Value> {
-        let object = self.eval(&call.object)?;
-        let top = self.stack.len();
-        self.stack.push(object);
-        self.push_all(&call.args)?;
         if object == Value::Null {
             // Java reports this with the name of the variable.
-            return Err(at(span)(Fault::unsupported("calling null")));
+            return Err(Fault::unsupported("calling null"));
         }
-        for (index, class) in call.params.iter().enumerate() {
-            let place = top + 1 + index;
-            let arg = self.stack[place];
-            self.stack[place] = cast(self, arg, *class).map_err(at(span))?;
+        for (index, class) in params.iter().enumerate() {
+            let arg = self.stack[start + index];
+            self.stack[start + index] = cast(self, arg, *class)?;
         }
-        let result = self.call_value(object, &call.name, top + 1);
-        self.stack.truncate(top);
-        result.map_err(at(span))
+        self.call_value(object, name, start)
     }
 
     /// What the choice of a method depends on in an argument.

@@ -1,14 +1,14 @@
 //! Code for the register machine, and the compiler that makes it from the tree.
 //!
 //! The registers of a method are its local variables, followed by temporary
-//! values. Expressions that the compiler does not know stay pieces of the tree,
-//! which the machine hands to the tree walker.
+//! values.
 
 use std::cell::Cell;
+use std::rc::Rc;
 
 use rustgroovy_ast::Access;
 use rustgroovy_diagnostics::Span;
-use rustgroovy_runtime::{Class, Operator, Value, script_has_method};
+use rustgroovy_runtime::{Class, Operator, Text, Value, script_has_method};
 use rustgroovy_sema::hir::{
     self, Case, Catch, Comparison, Expr, ExprKind, Items, Place, Stmt, Variable,
 };
@@ -206,10 +206,81 @@ pub(crate) enum Op {
     },
     /// The end of code without `return`.
     End,
-    /// Evaluates a piece of the tree.
-    Eval {
-        dst: Register,
+    /// Evaluates an expression that has no instruction of its own from the
+    /// values of its parts, see `Interpreter::apply`.
+    Apply {
         expr: u32,
+        dst: Register,
+        left: Register,
+        right: Register,
+    },
+    /// A call that has no instruction of its own.
+    CallSpecial {
+        call: u32,
+        dst: Register,
+        start: Register,
+    },
+    /// A list of the values in a row of registers.
+    List {
+        dst: Register,
+        start: Register,
+        count: u16,
+    },
+    Append {
+        list: Register,
+        src: Register,
+    },
+    /// `*value` in a list or in arguments.
+    AppendAll {
+        list: Register,
+        src: Register,
+    },
+    Map {
+        dst: Register,
+    },
+    Put {
+        map: Register,
+        key: Register,
+        src: Register,
+    },
+    /// `*: value` in a map.
+    PutAll {
+        map: Register,
+        src: Register,
+    },
+    GString {
+        text: u32,
+        dst: Register,
+        start: Register,
+    },
+    /// The range between a register and the one after it.
+    Range {
+        dst: Register,
+        from: Register,
+        exclude_from: bool,
+        exclude_to: bool,
+    },
+    Closure {
+        closure: u32,
+        dst: Register,
+    },
+    /// Replaces a value by its text. The name of a member must not be null.
+    Text {
+        value: Register,
+        is_name: bool,
+    },
+    /// `object."$name"`
+    GetNamed {
+        dst: Register,
+        object: Register,
+        name: Register,
+        each: bool,
+    },
+    /// `object."$name" = value`
+    SetNamed {
+        object: Register,
+        name: Register,
+        src: Register,
     },
     /// Starts to go through the items of a value. The register after it gets the
     /// iterator that the value made.
@@ -248,8 +319,24 @@ pub(crate) enum Op {
     Throw {
         src: Register,
     },
+    /// Starts an assertion. `mark` gets the number of values that others noted.
     Assert {
+        mark: Register,
+    },
+    /// Notes a value for the message of an assertion.
+    Record {
+        src: Register,
+        column: u32,
+    },
+    /// Throws the error of an assertion. The values for its message, if it has
+    /// one, start at `start`.
+    Fail {
         statement: u32,
+        mark: Register,
+        start: Register,
+    },
+    EndAssert {
+        mark: Register,
     },
     /// Faults go to `to` until `EndTry`, and are pending there.
     Try {
@@ -314,6 +401,16 @@ pub(crate) enum Member<'a> {
     Other,
 }
 
+/// A call through [`Op::CallSpecial`]. The registers hold the parts before the
+/// arguments, and then those, or a list of them if some are spread.
+pub(crate) struct Special<'a> {
+    pub(crate) expr: &'a Expr,
+    /// The number of parts before the arguments.
+    pub(crate) head: usize,
+    pub(crate) args: usize,
+    pub(crate) is_spread: bool,
+}
+
 /// A `new Type(args)`.
 pub(crate) struct New<'a> {
     pub(crate) class: Class,
@@ -345,13 +442,13 @@ pub(crate) struct Code<'a> {
     pub(crate) news: Vec<New<'a>>,
     pub(crate) properties: Vec<Property<'a>>,
     pub(crate) exprs: Vec<&'a Expr>,
+    pub(crate) specials: Vec<Special<'a>>,
+    /// The literal parts of each GString, and the number of its values.
+    pub(crate) texts: Vec<(&'a Rc<[Text]>, usize)>,
     pub(crate) rounds: Vec<Round>,
     pub(crate) asserts: Vec<&'a Stmt>,
     /// The `catch` blocks of each `try`, and where their code starts.
     pub(crate) catches: Vec<Vec<(&'a Catch, usize)>>,
-    /// The only thing that the code does, if that is to return an expression
-    /// that the tree walker evaluates.
-    pub(crate) only: Option<&'a Expr>,
 }
 
 /// Compiles a body. Returns `None` if it needs too many registers.
@@ -378,9 +475,6 @@ pub(crate) fn compile<'a>(
     } = compiler;
     if code.registers > usize::from(Register::MAX) {
         return None;
-    }
-    if let [Op::Eval { .. }, Op::Return { .. }, Op::End] = code.ops[..] {
-        code.only = Some(code.exprs[0]);
     }
     for op in &mut code.ops {
         if let Op::Jump { to }
@@ -617,6 +711,19 @@ impl<'a> Compiler<'a, '_> {
                 let src = *slot as Register;
                 self.emit(Op::Move { dst, src }, span);
             }
+            ExprKind::Declare(variable, value) => {
+                match (value, *variable) {
+                    (Some(value), _) => self.value_in(value, dst),
+                    (None, Variable::Shared(_, class)) => self.load(default_value(class), dst),
+                    (None, _) => self.load(Value::Null, dst),
+                }
+                let declare = Op::Declare {
+                    src: dst,
+                    variable: self.variable(*variable),
+                };
+                self.emit(declare, span);
+                self.read(*variable, dst, span);
+            }
             ExprKind::Update(Variable::Local(slot, class), op, value) => {
                 let (op, slot) = (*op, *slot);
                 if changes_locals(value) {
@@ -841,7 +948,7 @@ impl<'a> Compiler<'a, '_> {
                 self.emit(Op::SetIndex { object, index, src }, span);
                 self.place(end);
             }
-            ExprKind::UpdatePlace(place, op, value) if !is_computed(place) => {
+            ExprKind::UpdatePlace(place, op, value) => {
                 let old = self.temporary();
                 let parts = self.open_place(place, changes_locals(value), old, span);
                 let right = self.value(value);
@@ -858,7 +965,7 @@ impl<'a> Compiler<'a, '_> {
                 place,
                 prefix,
                 increment,
-            } if !is_computed(place) => {
+            } => {
                 let slot = self.temporary();
                 let parts = self.open_place(place, false, slot, span);
                 let op = Op::Step {
@@ -871,13 +978,301 @@ impl<'a> Compiler<'a, '_> {
                 self.emit(op, span);
                 self.write_place(place, parts, slot, span);
             }
-            _ => {
-                self.code.exprs.push(expr);
-                let expr = self.code.exprs.len() as u32 - 1;
-                self.emit(Op::Eval { dst, expr }, span);
+            ExprKind::Call { args, .. } | ExprKind::CallSuper(_, args) => {
+                self.special(expr, 0, args, None, dst);
             }
+            ExprKind::CallConstructor { args, .. } => self.special(expr, 0, args, None, dst),
+            ExprKind::CallMethod {
+                object,
+                args,
+                access,
+                ..
+            } => {
+                let start = self.temporary();
+                self.value_in(object, start);
+                let end = self.label();
+                if *access != Access::Plain {
+                    self.jump_null(dst, start, end);
+                }
+                self.special(expr, 1, args, None, dst);
+                self.place(end);
+            }
+            ExprKind::New { args, outer, .. } => {
+                if let Some(outer) = outer {
+                    let register = self.temporary();
+                    self.value_in(outer, register);
+                }
+                self.special(expr, usize::from(outer.is_some()), args, None, dst);
+            }
+            ExprKind::CallFunctional(call) => {
+                let object = self.temporary();
+                self.value_in(&call.object, object);
+                self.special(expr, 1, &call.args, None, dst);
+            }
+            ExprKind::Computed(member) => {
+                let object = self.temporary();
+                match &member.object {
+                    Some(value) => self.value_in(value, object),
+                    None => self.load(Value::Null, object),
+                }
+                let name = self.name(&member.name);
+                let end = self.label();
+                let skip = (member.access != Access::Plain).then_some(end);
+                if let Some(args) = &member.args {
+                    self.special(expr, 2, args, skip, dst);
+                } else {
+                    if skip.is_some() {
+                        self.jump_null(dst, object, end);
+                    }
+                    let op = Op::GetNamed {
+                        dst,
+                        object,
+                        name,
+                        each: member.access == Access::Spread,
+                    };
+                    self.emit(op, span);
+                }
+                self.place(end);
+            }
+            ExprKind::SetComputed {
+                object,
+                name,
+                value,
+                safe,
+            } => {
+                self.value_in(value, dst);
+                let object = self.operand(object, changes_locals(name));
+                let name = self.name(name);
+                let end = self.label();
+                if *safe {
+                    self.jump_null(object, object, end);
+                }
+                let src = dst;
+                self.emit(Op::SetNamed { object, name, src }, span);
+                self.place(end);
+            }
+            ExprKind::List(items) => self.list(items, dst),
+            ExprKind::Map(entries) => self.map(entries, dst),
+            ExprKind::GString { texts, values } => {
+                let start = self.values(values);
+                self.code.texts.push((texts, values.len()));
+                let text = self.code.texts.len() as u32 - 1;
+                self.emit(Op::GString { text, dst, start }, span);
+            }
+            ExprKind::Range(range) => {
+                let (from, to) = (self.temporary(), self.temporary());
+                self.value_in(&range.from, from);
+                self.value_in(&range.to, to);
+                let op = Op::Range {
+                    dst,
+                    from,
+                    exclude_from: range.exclude_from,
+                    exclude_to: range.exclude_to,
+                };
+                self.emit(op, span);
+            }
+            ExprKind::Closure(index) => {
+                let closure = *index as u32;
+                self.emit(Op::Closure { closure, dst }, span);
+            }
+            ExprKind::Record(column, value) => {
+                self.value_in(value, dst);
+                let column = *column as u32;
+                self.emit(Op::Record { src: dst, column }, span);
+            }
+            ExprKind::Attribute { object, access, .. } => {
+                let object = self.value(object);
+                let end = self.label();
+                if *access != Access::Plain {
+                    self.jump_null(dst, object, end);
+                }
+                self.apply(expr, dst, object, object);
+                self.place(end);
+            }
+            ExprKind::SetAttribute { object, value, .. } => {
+                self.value_in(value, dst);
+                let object = self.value(object);
+                self.apply(expr, dst, object, dst);
+            }
+            ExprKind::Find(left, right)
+            | ExprKind::Match(left, right)
+            | ExprKind::In(left, right) => {
+                let left = self.operand(left, changes_locals(right));
+                let right = self.value(right);
+                self.apply(expr, dst, left, right);
+            }
+            ExprKind::MethodPointer(value, _)
+            | ExprKind::Negate(value)
+            | ExprKind::PlusSign(value)
+            | ExprKind::BitNot(value)
+            | ExprKind::Cast(_, value)
+            | ExprKind::Widen(_, value)
+            | ExprKind::As(_, value)
+            | ExprKind::ImmutableCopy(value)
+            | ExprKind::Unbox { value, .. }
+            | ExprKind::InstanceOf(_, value) => {
+                let value = self.value(value);
+                self.apply(expr, dst, value, value);
+            }
+            ExprKind::Outer(_) | ExprKind::SuperProperty(_) | ExprKind::ThisClosure => {
+                self.apply(expr, dst, dst, dst);
+            }
+            ExprKind::Null
+            | ExprKind::Boolean(_)
+            | ExprKind::Integer(_)
+            | ExprKind::Long(_)
+            | ExprKind::Float(_)
+            | ExprKind::Double(_)
+            | ExprKind::Constant(_)
+            | ExprKind::Class(_) => unreachable!("literals are loaded"),
+            ExprKind::Spread(_) => unreachable!("only lists and arguments are spread"),
         }
         self.free = free;
+    }
+
+    fn apply(&mut self, expr: &'a Expr, dst: Register, left: Register, right: Register) {
+        self.code.exprs.push(expr);
+        let op = Op::Apply {
+            expr: self.code.exprs.len() as u32 - 1,
+            dst,
+            left,
+            right,
+        };
+        self.emit(op, expr.span);
+    }
+
+    /// Compiles the arguments of a call and the call. The parts before them are
+    /// in the last `head` registers. Goes to `skip` instead of calling if the
+    /// first part is null.
+    fn special(
+        &mut self,
+        expr: &'a Expr,
+        head: usize,
+        args: &'a [Expr],
+        skip: Option<Label>,
+        dst: Register,
+    ) {
+        let start = (self.free - head) as Register;
+        let is_spread = !is_plain(args);
+        if is_spread {
+            let list = self.temporary();
+            self.list(args, list);
+        } else {
+            self.values(args);
+        }
+        if let Some(end) = skip {
+            self.jump_null(dst, start, end);
+        }
+        self.code.specials.push(Special {
+            expr,
+            head,
+            args: args.len(),
+            is_spread,
+        });
+        let call = self.code.specials.len() as u32 - 1;
+        self.emit(Op::CallSpecial { call, dst, start }, expr.span);
+    }
+
+    fn list(&mut self, items: &'a [Expr], dst: Register) {
+        if is_plain(items) {
+            let start = self.values(items);
+            let count = items.len() as u16;
+            self.emit(Op::List { dst, start, count }, NOWHERE);
+            return;
+        }
+        // Groovy evaluates the values that are spread after all others.
+        let start = self.free as Register;
+        self.free += items.len();
+        self.code.registers = self.code.registers.max(self.free);
+        for (item, register) in items.iter().zip(start..) {
+            if !matches!(item.kind, ExprKind::Spread(_)) {
+                self.value_in(item, register);
+            }
+        }
+        for (item, register) in items.iter().zip(start..) {
+            if let ExprKind::Spread(value) = &item.kind {
+                self.value_in(value, register);
+            }
+        }
+        let list = dst;
+        self.emit(
+            Op::List {
+                dst,
+                start,
+                count: 0,
+            },
+            NOWHERE,
+        );
+        for (item, src) in items.iter().zip(start..) {
+            let op = match item.kind {
+                ExprKind::Spread(_) => Op::AppendAll { list, src },
+                _ => Op::Append { list, src },
+            };
+            self.emit(op, item.span);
+        }
+    }
+
+    fn map(&mut self, entries: &'a [(Option<Expr>, Expr)], dst: Register) {
+        let map = dst;
+        self.emit(Op::Map { dst }, NOWHERE);
+        for (key, value) in entries {
+            let free = self.free;
+            if let Some(key_expr) = key {
+                let key = self.operand(key_expr, changes_locals(value));
+                let src = self.value(value);
+                self.emit(Op::Put { map, key, src }, key_expr.span);
+            } else {
+                let src = self.value(value);
+                self.emit(Op::PutAll { map, src }, value.span);
+            }
+            self.free = free;
+        }
+    }
+
+    /// Evaluates the name of a member.
+    fn name(&mut self, expr: &'a Expr) -> Register {
+        let value = self.temporary();
+        self.value_in(expr, value);
+        let is_name = true;
+        self.emit(Op::Text { value, is_name }, expr.span);
+        value
+    }
+
+    fn assert(&mut self, statement: &'a Stmt) {
+        let Stmt::Assert {
+            condition,
+            text,
+            values,
+            ..
+        } = statement
+        else {
+            unreachable!("only assertions are compiled here");
+        };
+        let (mark, end) = (self.temporary(), self.label());
+        self.emit(Op::Assert { mark }, NOWHERE);
+        self.branch(condition, true, end);
+        let start = self.free as Register;
+        if text.is_ok()
+            && let Some(message) = message_of(statement)
+        {
+            for (_, expr) in values {
+                let value = self.temporary();
+                self.value_in(expr, value);
+                let is_name = false;
+                self.emit(Op::Text { value, is_name }, condition.span);
+            }
+            let register = self.temporary();
+            self.value_in(message, register);
+        }
+        self.code.asserts.push(statement);
+        let op = Op::Fail {
+            statement: self.code.asserts.len() as u32 - 1,
+            mark,
+            start,
+        };
+        self.emit(op, condition.span);
+        self.place(end);
+        self.emit(Op::EndAssert { mark }, NOWHERE);
     }
 
     /// Evaluates expressions into registers in a row and returns the first.
@@ -951,7 +1346,17 @@ impl<'a> Compiler<'a, '_> {
                 self.emit(Op::GetIndex { dst, object, index }, span);
                 (object, index)
             }
-            Place::Computed(..) => unreachable!("computed names stay pieces of the tree"),
+            Place::Computed(object, name) => {
+                let object = self.operand(object, true);
+                let op = Op::GetNamed {
+                    dst,
+                    object,
+                    name: self.name(name),
+                    each: false,
+                };
+                self.emit(op, span);
+                (object, object)
+            }
         }
     }
 
@@ -962,7 +1367,13 @@ impl<'a> Compiler<'a, '_> {
                 object,
                 src,
             },
-            _ => Op::SetIndex { object, index, src },
+            // Groovy evaluates the name again.
+            Place::Computed(_, name) => Op::SetNamed {
+                object,
+                name: self.name(name),
+                src,
+            },
+            Place::Index(..) => Op::SetIndex { object, index, src },
         };
         self.emit(op, span);
     }
@@ -1183,11 +1594,7 @@ impl<'a> Compiler<'a, '_> {
                 let src = self.value(expr);
                 self.emit(Op::Throw { src }, expr.span);
             }
-            Stmt::Assert { .. } => {
-                self.code.asserts.push(statement);
-                let statement = self.code.asserts.len() as u32 - 1;
-                self.emit(Op::Assert { statement }, NOWHERE);
-            }
+            Stmt::Assert { .. } => self.assert(statement),
         }
     }
 
@@ -1442,8 +1849,15 @@ pub(crate) fn takes_registers(function: &hir::Function, args: usize, shared: usi
         && params.last().is_none_or(|param| param.class.element().is_none())
 }
 
-fn is_computed(place: &Place) -> bool {
-    matches!(place, Place::Computed(..))
+/// The message of an `assert`, unless it is a plain null.
+pub(crate) fn message_of(assertion: &Stmt) -> Option<&Expr> {
+    match assertion {
+        Stmt::Assert { message, .. } => {
+            let message = message.as_ref();
+            message.filter(|message| !matches!(message.kind, ExprKind::Null))
+        }
+        _ => None,
+    }
 }
 
 fn is_plain(args: &[Expr]) -> bool {
@@ -1467,13 +1881,40 @@ fn changes_locals(expr: &Expr) -> bool {
         | ExprKind::Constant(_)
         | ExprKind::Class(_)
         | ExprKind::This
+        | ExprKind::ThisClosure
+        | ExprKind::Outer(_)
+        | ExprKind::SuperProperty(_)
+        | ExprKind::Closure(_)
         | ExprKind::Read(_) => false,
         ExprKind::Operate(_, left, right)
         | ExprKind::Elvis(left, right)
         | ExprKind::Compare { left, right, .. }
         | ExprKind::And(left, right)
+        | ExprKind::Find(left, right)
+        | ExprKind::Match(left, right)
+        | ExprKind::In(left, right)
         | ExprKind::Or(left, right) => changes_locals(left) || changes_locals(right),
-        ExprKind::Not(value) | ExprKind::Property { object: value, .. } => changes_locals(value),
+        ExprKind::Not(value)
+        | ExprKind::Negate(value)
+        | ExprKind::PlusSign(value)
+        | ExprKind::BitNot(value)
+        | ExprKind::Cast(_, value)
+        | ExprKind::Widen(_, value)
+        | ExprKind::As(_, value)
+        | ExprKind::Unbox { value, .. }
+        | ExprKind::InstanceOf(_, value)
+        | ExprKind::ImmutableCopy(value)
+        | ExprKind::MethodPointer(value, _)
+        | ExprKind::Spread(value)
+        | ExprKind::Attribute { object: value, .. }
+        | ExprKind::Property { object: value, .. } => changes_locals(value),
+        ExprKind::Range(range) => changes_locals(&range.from) || changes_locals(&range.to),
+        ExprKind::Map(entries) => entries
+            .iter()
+            .any(|(key, value)| key.as_ref().is_some_and(changes_locals) || changes_locals(value)),
+        ExprKind::List(values) | ExprKind::GString { values, .. } => {
+            values.iter().any(changes_locals)
+        }
         ExprKind::Index { object, index, .. } => changes_locals(object) || changes_locals(index),
         ExprKind::Call { args, .. } | ExprKind::CallSuper(_, args) => {
             args.iter().any(changes_locals)

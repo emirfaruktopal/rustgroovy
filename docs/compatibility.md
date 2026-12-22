@@ -51,6 +51,10 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
 
 ## Known differences
 
+- A default value that assigns or captures a parameter before it shares that
+  variable with the method: `def f(a, b = (a = 5)) { a }` gives 5 for `f(1)`.
+  Apache Groovy gives 1, because it compiles a method for each number of
+  arguments.
 - `**` and `Math.pow` with fractions can differ in the last digit, because Java
   and Rust use different approximations.
 - "Possible solutions" in error messages can come in another order if several

@@ -4,7 +4,6 @@
 
 ```text
 source -> lexer -> parser -> AST -> sema -> HIR -> bytecode -> machine -> runtime + stdlib
-                                             \-> tree walker (expressions without bytecode)
 ```
 
 ## Crates
@@ -21,22 +20,20 @@ placeholders.
 | `regex` | Regular expressions with the rules of `java.util.regex` | exists |
 | `sema` | Scopes, name resolution, lowering to HIR | exists |
 | `runtime` | Values, heap, operators, conversions, overload selection | exists |
-| `interp` | Compiles the HIR to bytecode and runs it; walks the tree of some expressions | exists |
+| `interp` | Compiles the HIR to bytecode and runs it | exists |
 | `stdlib` | GDK methods and the supported JDK classes | exists |
 | `jvm-bridge` | Optional access to Java libraries | 7 |
 
 Dependencies point one way: `runtime` does not know about `interp`. Library
-methods that call closures do so through a trait that `interp` implements, so
-bytecode can replace the tree walker without touching `stdlib`.
+methods that call closures do so through a trait that `interp` implements.
 
 ## Key choices
 
 The reasons are in the [design decisions](adr).
 
 - The [parser is written by hand](adr/0001-hand-written-parser.md).
-- A [tree-walking interpreter over a resolved tree](adr/0002-tree-walking-interpreter.md)
-  comes first, and [register bytecode](adr/0007-register-bytecode.md) replaces it
-  in parts.
+- [Register bytecode](adr/0007-register-bytecode.md) replaced the [tree-walking
+  interpreter](adr/0002-tree-walking-interpreter.md) that came first.
 - Objects live in a [handle-based heap with mark-sweep collection](adr/0003-handle-based-heap.md).
 - Values [keep Java's types](adr/0004-java-value-model.md).
 - The first versions are [single-threaded](adr/0005-single-threaded.md).
@@ -45,11 +42,10 @@ The reasons are in the [design decisions](adr).
 
 `interp` compiles a body the first time that it runs (`bytecode.rs`) and runs it
 on a register machine (`machine.rs`). The registers are the local variables and
-the temporary values, and lie on the interpreter's stack. All statements have
-instructions, and of the expressions numbers, all variables, comparisons,
-conditions, properties, `x[i]` and calls. Other expressions, calls with `*list`
-arguments or computed names, and the condition of an `assert` are handed to the
-tree walker, one at a time.
+the temporary values, and lie on the interpreter's stack, where the garbage
+collector finds them. Common expressions have instructions of their own. The
+others share `Apply`, which gets the values of their parts, and `CallSpecial`,
+for example for calls with `*list` arguments or computed names (`eval.rs`).
 
 `Try` registers where a fault goes on, and `EndTry` ends that; code without a
 fault pays for nothing else. Each `finally` block is compiled once. A register

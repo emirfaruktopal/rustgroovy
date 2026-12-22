@@ -490,7 +490,10 @@ fn parameter(variable: hir::Variable, class: Class, default: Option<hir::Expr>) 
         slot,
         shared,
         class,
-        default,
+        default: default.map(|value| hir::Body {
+            statements: vec![hir::Stmt::Return(Some(value))],
+            ..hir::Body::default()
+        }),
     }
 }
 

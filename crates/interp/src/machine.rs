@@ -2,8 +2,8 @@
 
 use rustgroovy_diagnostics::Span;
 use rustgroovy_runtime::{
-    Class, ClosureKind, Cursor, Fault, Host, Object, Operator, RangeItems, Value, cast, integer,
-    is_case, is_true, long, step, to_text,
+    Class, ClosureKind, Cursor, Fault, Host, Object, RangeItems, Table, Value, cast, integer,
+    is_case, is_true, long, map_put, new_range, step, to_text,
 };
 use rustgroovy_sema::hir::{Action, Body, Catch, Comparison, Function, Returns, Variable};
 
@@ -36,6 +36,7 @@ struct Handler<'a> {
     callers: usize,
     items: usize,
     faults: usize,
+    records: usize,
 }
 
 /// The items that a `for` loop goes through.
@@ -62,29 +63,28 @@ impl<'a> Interpreter<'a> {
     /// Runs bytecode whose registers are on top of the stack. Returns its value
     /// and the place where that was computed, or `None` without `return`.
     pub(crate) fn run_code(&mut self, code: &'a Code<'a>) -> Result<Option<(Value, Span)>> {
-        if let Some(expr) = code.only {
-            return Ok(Some((self.eval(expr)?, expr.span)));
-        }
-        let (kept, faults) = (self.kept.len(), self.faults.len());
+        let kept = self.kept.len();
+        let before = (self.faults.len(), self.records.len());
         let mut run = Run::default();
         let (mut code, mut pc) = (code, 0);
         loop {
             match self.execute(&mut run, code, pc, kept) {
                 Ok(value) => return Ok(value),
-                Err(fault) => (code, pc) = self.handle(fault, &mut run, faults)?,
+                Err(fault) => (code, pc) = self.handle(fault, &mut run, before)?,
             }
             self.kept.truncate(kept);
         }
     }
 
     /// Makes a fault pending in the code that handles it, and returns where that
-    /// starts. `faults` is how many were pending before the run.
+    /// starts. `before` is how many faults were pending and how many values were
+    /// recorded before the run.
     #[cold]
     fn handle(
         &mut self,
         fault: Box<Fault>,
         run: &mut Run<'a>,
-        faults: usize,
+        before: (usize, usize),
     ) -> Result<(&'a Code<'a>, usize)> {
         let handler = match is_unsupported(&fault) {
             true => None,
@@ -92,13 +92,15 @@ impl<'a> Interpreter<'a> {
         };
         let Some(handler) = handler else {
             self.frames -= run.callers.len();
-            self.faults.truncate(faults);
+            self.faults.truncate(before.0);
+            self.records.truncate(before.1);
             return Err(fault);
         };
         self.frames -= run.callers.len() - handler.callers;
         run.callers.truncate(handler.callers);
         run.items.truncate(handler.items);
         self.faults.truncate(handler.faults);
+        self.records.truncate(handler.records);
         self.faults.push(Some(fault));
         self.base = handler.base;
         self.set_scope(handler.scope);
@@ -137,7 +139,7 @@ impl<'a> Interpreter<'a> {
                 }
             };
         }
-        // Forgets what the tree walker or the library left.
+        // Forgets what the library left.
         macro_rules! clean {
             () => {
                 self.stack.truncate(base + code.registers);
@@ -161,7 +163,7 @@ impl<'a> Interpreter<'a> {
                         $(register!($dst) = Value::Long(n);)+
                     }
                     (left, right) => {
-                        let $value = self.operate_at($op, left, right, code.spans[pc - 1])?;
+                        let $value = check!(self.operate($op, left, right));
                         $else;
                     }
                 }
@@ -246,7 +248,7 @@ impl<'a> Interpreter<'a> {
                 } => {
                     let (left, right) = (register!(left), register!(right));
                     let span = code.spans[pc - 1];
-                    register!(dst) = self.compare_at(op, left, right, primitive, span)?;
+                    register!(dst) = self.compare(op, left, right, primitive, span)?;
                 }
                 Op::JumpCompare {
                     op,
@@ -261,7 +263,7 @@ impl<'a> Interpreter<'a> {
                         Some(holds) => holds,
                         None => {
                             let span = code.spans[pc - 1];
-                            let result = self.compare_at(op, left, right, primitive, span)?;
+                            let result = self.compare(op, left, right, primitive, span)?;
                             result == Value::Boolean(true)
                         }
                     };
@@ -282,7 +284,7 @@ impl<'a> Interpreter<'a> {
                         Some(holds) => holds,
                         None => {
                             let span = code.spans[pc - 1];
-                            let result = self.compare_at(op, left, right, primitive, span)?;
+                            let result = self.compare(op, left, right, primitive, span)?;
                             result == Value::Boolean(true)
                         }
                     };
@@ -564,10 +566,94 @@ impl<'a> Interpreter<'a> {
                     leave!(Some((register!(src), code.spans[pc - 1])));
                 }
                 Op::End => leave!(None),
-                Op::Eval { dst, expr } => {
-                    let value = self.eval(code.exprs[expr as usize])?;
+                Op::Apply {
+                    expr,
+                    dst,
+                    left,
+                    right,
+                } => {
+                    let (left, right) = (register!(left), register!(right));
+                    let expr = code.exprs[expr as usize];
+                    let value = check!(self.apply(expr, left, right));
                     clean!();
                     register!(dst) = value;
+                }
+                Op::CallSpecial { call, dst, start } => {
+                    let from = base + usize::from(start);
+                    let call = &code.specials[call as usize];
+                    let value = check!(self.call_special(call, from));
+                    clean!();
+                    register!(dst) = value;
+                }
+                Op::List { dst, start, count } => {
+                    let from = base + usize::from(start);
+                    let items = self.stack[from..from + usize::from(count)].to_vec();
+                    register!(dst) = self.state.heap.list(items);
+                }
+                Op::Append { list, src } => {
+                    let (list, value) = (register!(list), register!(src));
+                    self.state.heap.push(list, value);
+                }
+                Op::AppendAll { list, src } => {
+                    let (list, value) = (register!(list), register!(src));
+                    check!(self.append_all(list, value));
+                    clean!();
+                }
+                Op::Map { dst } => {
+                    let map = Table::default();
+                    register!(dst) = self.state.heap.map(Class::LinkedHashMap, map);
+                }
+                Op::Put { map, key, src } => {
+                    let (map, key, value) = (register!(map), register!(key), register!(src));
+                    check!(map_put(self, map, key, value));
+                    clean!();
+                }
+                Op::PutAll { map, src } => {
+                    let (map, other) = (register!(map), register!(src));
+                    check!(self.put_all(map, other));
+                    clean!();
+                }
+                Op::GString { text, dst, start } => {
+                    let (texts, count) = code.texts[text as usize];
+                    let from = base + usize::from(start);
+                    let values = self.stack[from..from + count].to_vec();
+                    register!(dst) = self.state.heap.gstring(texts.clone(), values);
+                }
+                Op::Range {
+                    dst,
+                    from,
+                    exclude_from,
+                    exclude_to,
+                } => {
+                    let (from, to) = (register!(from), register!(from + 1));
+                    let exclude = (exclude_from, exclude_to);
+                    let range = check!(new_range(self, from, to, exclude));
+                    clean!();
+                    register!(dst) = range;
+                }
+                Op::Closure { closure, dst } => {
+                    register!(dst) = self.closure(closure as usize);
+                }
+                Op::Text { value, is_name } => {
+                    let text = check!(self.text_of(register!(value), is_name));
+                    clean!();
+                    register!(value) = text;
+                }
+                Op::GetNamed {
+                    dst,
+                    object,
+                    name,
+                    each,
+                } => {
+                    let (object, name) = (register!(object), register!(name));
+                    let value = check!(self.get_named(object, name, each));
+                    clean!();
+                    register!(dst) = value;
+                }
+                Op::SetNamed { object, name, src } => {
+                    let (object, name) = (register!(object), register!(name));
+                    check!(self.set_named(object, name, register!(src)));
+                    clean!();
                 }
                 Op::Items { src } => {
                     let value = register!(src);
@@ -631,9 +717,25 @@ impl<'a> Interpreter<'a> {
                     }
                     return Err(Box::new(Fault::Thrown(value, code.spans[pc - 1])));
                 }
-                Op::Assert { statement } => {
-                    self.assert(code.asserts[statement as usize])?;
-                    clean!();
+                Op::Assert { mark } => {
+                    register!(mark) = Value::Integer(self.records.len() as i32);
+                }
+                Op::Record { src, column } => {
+                    self.records.push((column as usize, register!(src)));
+                }
+                Op::Fail {
+                    statement,
+                    mark,
+                    start,
+                } => {
+                    let mark = register!(mark);
+                    let from = base + usize::from(start);
+                    check!(self.fail(code.asserts[statement as usize], mark, from));
+                }
+                Op::EndAssert { mark } => {
+                    if let Value::Integer(mark) = register!(mark) {
+                        self.records.truncate(mark as usize);
+                    }
                 }
                 Op::Try { to } => run.handlers.push(Handler {
                     code,
@@ -643,6 +745,7 @@ impl<'a> Interpreter<'a> {
                     callers: run.callers.len(),
                     items: run.items.len(),
                     faults: self.faults.len(),
+                    records: self.records.len(),
                 }),
                 Op::EndTry => {
                     run.handlers.pop();
@@ -859,7 +962,7 @@ impl<'a> Interpreter<'a> {
 
     /// `new Type(args)`, whose arguments are on the stack from `from` on.
     #[inline(never)]
-    fn create(&mut self, new: &New, mut from: usize) -> Result<Value> {
+    pub(crate) fn create(&mut self, new: &New, mut from: usize) -> Result<Value> {
         let outer = new.has_outer.then(|| self.stack[from]);
         from += usize::from(new.has_outer);
         let constant = new.constant.map(|(name, ordinal)| {
@@ -895,30 +998,11 @@ impl<'a> Interpreter<'a> {
 
     /// Converts a value to the class of a variable.
     #[inline(always)]
-    fn converted(&mut self, value: Value, class: Class) -> Result<Value> {
+    pub(crate) fn converted(&mut self, value: Value, class: Class) -> Result<Value> {
         match self.fits(value, class) {
             true => Ok(value),
             false => cast(self, value, class),
         }
-    }
-
-    // The tree walker has `compare` and `operate` inlined, and gets slower if they
-    // are not. So there is one more copy of each for the machine.
-    #[inline(never)]
-    fn compare_at(
-        &mut self,
-        op: Comparison,
-        left: Value,
-        right: Value,
-        primitive: bool,
-        span: Span,
-    ) -> Result<Value> {
-        self.compare(op, left, right, primitive, span)
-    }
-
-    #[inline(never)]
-    fn operate_at(&mut self, op: Operator, left: Value, right: Value, span: Span) -> Result<Value> {
-        self.operate(op, left, right).map_err(at(span))
     }
 
     /// What a method returns for the value of its code.

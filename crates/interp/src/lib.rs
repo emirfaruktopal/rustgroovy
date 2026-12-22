@@ -1,5 +1,4 @@
-//! Runs resolved scripts as bytecode, which hands some expressions to a tree
-//! walker.
+//! Runs resolved scripts as bytecode.
 
 mod assertion;
 mod bytecode;
@@ -194,8 +193,8 @@ struct Interpreter<'a> {
     faults: Vec<Option<Box<Fault>>>,
 }
 
-/// The stack that a call inside of bytecode counts for. It is about what a call
-/// through the tree takes, so that recursion ends at a similar depth.
+/// The stack that a call inside of bytecode counts for. It sets how deep
+/// recursion can go.
 const FRAME: usize = 2 << 10;
 
 /// Adds the place to a fault that has none yet.

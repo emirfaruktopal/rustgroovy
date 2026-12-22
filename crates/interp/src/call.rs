@@ -330,11 +330,17 @@ impl<'a> Interpreter<'a> {
                 if !used.contains(&index)
                     && let Some(default) = &param.default
                 {
-                    let value = this.eval(default)?;
-                    let value = cast(this, value, param.class).map_err(at(default.span))?;
+                    let default = this.code_of(default)?;
+                    // Its temporary values are where those of the method will be.
+                    let slots = this.base + default.registers;
+                    this.stack.resize(slots, Value::Null);
+                    let returned = this.run_code(default)?;
+                    let (value, span) = returned.expect("a default value is returned");
+                    let value = cast(this, value, param.class).map_err(at(span))?;
                     this.store(param.slot, param.shared, value);
                 }
             }
+            this.stack.resize(this.base + code.registers, Value::Null);
             this.run_code(code)
         })?;
         if let Some((value, _)) = returned {
