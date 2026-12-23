@@ -134,7 +134,7 @@ fn uncertain_programs_are_unsupported() {
     for source in [
         "println(1 + (Object) 2)",
         "'abc'.indexOf((Object) 'b')",
-        "println args",
+        "println binding",
         "def getCount() { 1 }; println count",
         "def invokeMethod(String name, args) { }",
         "println Thread",

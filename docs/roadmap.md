@@ -11,7 +11,7 @@ A phase is done when its exit criterion holds, not on a date.
 | 4 (done) | `methodMissing`, `ExpandoMetaClass`, categories, traits, `@Canonical`, `@Immutable` | Sample DSLs run |
 | 5 (done) | JSON, files, dates, formatting | A set of real scripts runs (`tests/conformance/scripts`) |
 | 6 (done) | Profiling, then bytecode, which a prototype justified ([decision 7](adr/0007-register-bytecode.md)) | All code runs as bytecode with unchanged results, and the tree walker is gone |
-| 7 (in progress) | Optional JVM bridge, with the JVM in its own process ([decision 8](adr/0008-jvm-in-its-own-process.md)) | A real Java library can be called |
+| 7 (done) | Optional JVM bridge, with the JVM in its own process ([decision 8](adr/0008-jvm-in-its-own-process.md)) | A real Java library can be called |
 
 ## Checkpoint after phase 2
 

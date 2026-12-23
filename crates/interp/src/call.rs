@@ -764,6 +764,15 @@ impl<'a> Interpreter<'a> {
                 None => Err(self.missing_java(receiver, name)),
             };
         }
+        // Such as `List.of`.
+        if let Value::Class(class) = receiver
+            && class.is_interface()
+            && class.index().is_none()
+            && self.state.java.is_some()
+            && let Some(value) = self.call_java_interface(class, name, start)?
+        {
+            return Ok(value);
+        }
         let args = self.args(start);
         call_method(self, receiver, name, &args)
     }

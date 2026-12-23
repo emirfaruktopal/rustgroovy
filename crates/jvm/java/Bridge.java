@@ -81,13 +81,17 @@ public final class Bridge extends OutputStream implements InvocationHandler {
     }
 
     /** What Groovy treats in a special way and rustgroovy does not know. */
-    private static final List<Class<?>> special = List.of(Iterable.class, Map.class, Map.Entry.class,
-        CharSequence.class, Number.class, Iterator.class);
+    private static final List<Class<?>> special = List.of(CharSequence.class, Number.class);
     private static final Set<String> known = Set.of("java.io.File", "java.io.BufferedWriter",
         "java.math.RoundingMode", "java.time.DayOfWeek", "java.time.Duration", "java.time.LocalDate",
         "java.time.LocalDateTime", "java.time.LocalTime", "java.time.Month", "java.time.Period",
         "java.time.format.DateTimeFormatter", "java.time.temporal.ChronoUnit", "java.util.BitSet",
-        "java.util.Locale", "java.util.regex.Matcher", "java.util.regex.Pattern");
+        "java.util.Locale", "java.util.regex.Matcher", "java.util.regex.Pattern",
+        "java.util.ArrayList$SubList", "java.util.HashMap", "java.util.HashSet",
+        "java.util.LinkedHashMap", "java.util.LinkedHashMap$Entry",
+        "java.util.LinkedHashMap$LinkedEntrySet", "java.util.LinkedHashMap$LinkedKeySet",
+        "java.util.LinkedHashMap$LinkedValues", "java.util.TreeMap",
+        "java.util.Collections$UnmodifiableMap");
 
     public static void main(String[] args) throws IOException {
         exceptions = Set.of(args);
@@ -403,7 +407,15 @@ public final class Bridge extends OutputStream implements InvocationHandler {
         out.writeByte('M');
         out.writeInt(found.size());
         for (Executable each : found.values()) {
-            putMember(each, callable(each), each.getParameterTypes());
+            Executable callable = callable(each);
+            // An interface of the class can have a method that a hidden class above it declares.
+            for (Class<?> at = type; callable == null && at != null; at = at.getSuperclass()) {
+                int flags = each.getModifiers();
+                if (each instanceof Method method && Modifier.isPublic(flags) && !Modifier.isStatic(flags)) {
+                    callable = inherited(at, method);
+                }
+            }
+            putMember(each, callable, each.getParameterTypes());
         }
     }
 

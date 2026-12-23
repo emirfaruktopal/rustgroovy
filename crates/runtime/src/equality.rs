@@ -11,6 +11,9 @@ use crate::{
 
 /// `a == b`
 pub fn equal(host: &mut dyn Host, a: Value, b: Value) -> Result<bool> {
+    if a != b && (needs_copy(host, a) || needs_copy(host, b)) {
+        return with_copies(host, a, b, equal);
+    }
     let heap = host.heap();
     let is_list = |value: Value| value.is(heap, Class::List);
     if a != b && is_list(a) && is_list(b) {
@@ -26,7 +29,8 @@ pub fn equal(host: &mut dyn Host, a: Value, b: Value) -> Result<bool> {
     if (is_array(a) && (is_array(b) || is_list(b))) || (is_list(a) && is_array(b)) {
         return equal_lists(host, a, b);
     }
-    if both(Class::Entry) {
+    let is_entry = |value: Value| matches!(heap.object(value), Some(Object::Entry(_)));
+    if is_entry(a) && is_entry(b) {
         let (a_key, a_value) = entry_parts(heap, a);
         let (b_key, b_value) = entry_parts(heap, b);
         return Ok(java_equals(host, a_key, b_key)? && equal(host, a_value, b_value)?);
@@ -38,6 +42,24 @@ pub fn equal(host: &mut dyn Host, a: Value, b: Value) -> Result<bool> {
         return releasing(host, |host| equal_sets(host, a, b));
     }
     java_equals(host, a, b)
+}
+
+/// Whether a value is a list, set or map that stays in a JVM.
+fn needs_copy(host: &dyn Host, value: Value) -> bool {
+    let kind = host.heap().java_collection(value);
+    kind.is_some_and(|kind| kind != Class::Collection)
+}
+
+fn with_copies(host: &mut dyn Host, a: Value, b: Value, equals: Equals) -> Result<bool> {
+    host.check_stack()?;
+    releasing(host, |host| {
+        let mut plain = |value| match needs_copy(host, value) {
+            true => host.copy_java(value),
+            false => Ok(value),
+        };
+        let (a, b) = (plain(a)?, plain(b)?);
+        equals(host, a, b)
+    })
 }
 
 fn entry_parts(heap: &Heap, entry: Value) -> (Value, Value) {
@@ -152,6 +174,9 @@ fn equal_sets(host: &mut dyn Host, a: Value, b: Value) -> Result<bool> {
 
 /// What `a.equals(b)` returns in Java. Unlike `==`, this needs equal classes.
 pub fn java_equals(host: &mut dyn Host, a: Value, b: Value) -> Result<bool> {
+    if a != b && (needs_copy(host, a) || needs_copy(host, b)) {
+        return with_copies(host, a, b, java_equals);
+    }
     let heap = host.heap();
     Ok(match (a, b) {
         // NaN equals itself here, but 0.0 does not equal -0.0.
@@ -199,6 +224,9 @@ pub fn java_equals(host: &mut dyn Host, a: Value, b: Value) -> Result<bool> {
                 }
                 Ok(true)
             })?,
+            (Object::Entry(_), Object::Instance(_)) if b.is(heap, Class::Entry) => {
+                return host.unsupported("comparing map entries with those of Java");
+            }
             _ => false,
         },
         _ => false,
@@ -548,6 +576,15 @@ pub fn is_case(host: &mut dyn Host, case: Value, value: Value) -> Result<bool> {
         });
     }
     match heap.object(case) {
+        Some(Object::Instance(_)) if let Some(kind) = heap.java_collection(case) => {
+            let name = if kind == Class::Map {
+                "get"
+            } else {
+                "contains"
+            };
+            let found = host.invoke(case, name, &[value])?;
+            return is_true(host, found);
+        }
         Some(Object::Instance(_)) => {
             let found = host.invoke(case, "isCase", &[value])?;
             return is_true(host, found);
@@ -595,6 +632,10 @@ pub fn is_in(host: &mut dyn Host, value: Value, container: Value) -> Result<bool
     if value.is_text(heap) && container.is_text(heap) {
         let needle = to_text(host, value)?;
         return Ok(to_text(host, container)?.find(&needle, 0).is_some());
+    }
+    if heap.java_collection(container) == Some(Class::Map) {
+        let found = host.invoke(container, "containsKey", &[value])?;
+        return is_true(host, found);
     }
     if container.is(heap, Class::Map) {
         return Ok(find_key(host, container, value)?.is_some());

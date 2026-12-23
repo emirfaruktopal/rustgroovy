@@ -354,6 +354,25 @@ pub fn adds_method(heap: &Heap, receiver: Value, name: &str, args: &[Value]) -> 
     methods.any(|method| method.name == name && accepts(&method.params, &args))
 }
 
+/// The parameter types of the methods that Groovy adds and that accept a call,
+/// or `None` if one of them is not known here.
+pub fn added_overloads(
+    heap: &Heap,
+    receiver: Value,
+    name: &str,
+    args: &[Value],
+) -> Option<Vec<Vec<Class>>> {
+    let args = classes(heap, args);
+    let members = receiver.class(heap).map(all_members).unwrap_or_default();
+    let methods = members
+        .into_iter()
+        .flat_map(|members| members.added.iter().chain(&members.hidden));
+    let accepting = methods.filter(|method| method.name == name && accepts(&method.params, &args));
+    accepting
+        .map(|method| method.params.iter().map(|param| class_of(param)).collect())
+        .collect()
+}
+
 /// Whether a class has a method with this name from a library.
 pub fn has_library_method(class: Class, name: &str) -> bool {
     let mut members = all_members(class).into_iter();

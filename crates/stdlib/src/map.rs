@@ -409,6 +409,9 @@ pub(crate) fn set_entry_value(host: &mut dyn Host, entry: Value, new: Value) -> 
     if map.class(host.heap()) == Some(Class::UnmodifiableMap) {
         return Err(unsupported_operation());
     }
+    if host.heap().table(map).is_some_and(|table| table.is_copy) {
+        return host.unsupported("changing an entry of a Java map in a closure");
+    }
     if let Some(Object::Entry(entry)) = host.heap_mut().object_mut(entry) {
         entry.value = new;
     }
@@ -419,7 +422,7 @@ pub(crate) fn set_entry_value(host: &mut dyn Host, entry: Value, new: Value) -> 
 }
 
 /// Reads a property of every item of a collection.
-pub(crate) fn property_of_items(host: &mut dyn Host, receiver: Value, name: &str) -> Result<Value> {
+pub fn property_of_items(host: &mut dyn Host, receiver: Value, name: &str) -> Result<Value> {
     host.check_stack()?;
     let result = host.new_list();
     for item in items_of(host, receiver)? {

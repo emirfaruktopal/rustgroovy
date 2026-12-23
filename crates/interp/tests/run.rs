@@ -16,6 +16,7 @@ fn run_once(source: &str, always_collect: bool) -> (String, Result<(), Diagnosti
         class: "test".into(),
         stack: if always_collect { STACK / 64 } else { STACK },
         always_collect,
+        args: Vec::new(),
     };
     thread::scope(|scope| {
         let run = || {
@@ -143,7 +144,7 @@ fn output_before_an_exception_is_kept() {
 fn unsupported_behavior_stops_the_script() {
     let cases = [
         "print 1; assert 1e3 == 2 : 'message'",
-        "print 1; println 'abc'.bytes",
+        "print 1; println 'abc'.getBytes('UTF-16')",
         "print 1; def f(a) { 1 }; def f(int a) { 2 }; f((Object) 1)",
         "print 1; String.format('%-d', 5)",
         "print 1; printf('%tY', 0)",
@@ -179,6 +180,7 @@ fn closed_output_is_ignored() {
         class: "test".into(),
         stack: 1 << 20,
         always_collect: false,
+        args: Vec::new(),
     };
     assert_eq!(run(&program, &options, &mut Closed), Ok(()));
 }

@@ -21,6 +21,8 @@ pub struct Table {
     java_order: OnceCell<Rc<Vec<u64>>>,
     /// The ids of a sorted map in the order of its keys.
     sorted: Option<Rc<Vec<u64>>>,
+    /// Whether this is a copy of a map that stays in a JVM.
+    pub is_copy: bool,
 }
 
 #[derive(Debug, Clone, Copy)]

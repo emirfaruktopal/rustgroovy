@@ -191,6 +191,19 @@ fn write(host: &mut dyn Host, value: Value, out: &mut TextBuilder, style: Style)
             };
             out.push_str(&format!("{name}@{:x}", identity(value)));
         }
+        Object::Instance(_)
+            if style != Style::Java
+                && let Some(kind) = host.heap().java_collection(value) =>
+        {
+            let kept = host.kept();
+            if kind == Class::Map {
+                let copy = host.copy_java(value)?;
+                write_map(host, copy, out, style)?;
+            } else {
+                write_items(host, value, out, style)?;
+            }
+            host.release(kept);
+        }
         Object::Instance(_) | Object::Json(Json::Builder(_)) => {
             let text = host.invoke(value, "toString", &[])?;
             host.keep(text);

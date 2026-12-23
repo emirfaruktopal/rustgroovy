@@ -22,6 +22,10 @@ pub trait Host {
     /// Creates an object of a class that the script or a library defines.
     fn construct(&mut self, class: Class, args: &[Value]) -> Result<Value>;
 
+    /// Copies a collection that stays in a JVM: a map to a `LinkedHashMap`, a set
+    /// to a `LinkedHashSet` and any other to an `ArrayList`. The copy is kept.
+    fn copy_java(&mut self, collection: Value) -> Result<Value>;
+
     /// Reads a property of any value.
     fn property(&mut self, receiver: Value, name: &str) -> Result<Value>;
 
@@ -119,6 +123,9 @@ impl Host for Plain {
     }
     fn construct(&mut self, _: Class, _: &[Value]) -> Result<Value> {
         unimplemented!("classes")
+    }
+    fn copy_java(&mut self, _: Value) -> Result<Value> {
+        unimplemented!("Java")
     }
     fn property(&mut self, _: Value, _: &str) -> Result<Value> {
         unimplemented!("properties")

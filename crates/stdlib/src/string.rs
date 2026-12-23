@@ -1,6 +1,6 @@
 use rustgroovy_runtime::{
-    Class, ClosureKind, Fault, Host, Object, Operator, Result, Text, TextBuilder, Value, binary,
-    is_true, parse_number, to_java_text, to_text,
+    Array, Class, ClosureKind, Fault, Host, Object, Operator, Result, Text, TextBuilder, Value,
+    binary, is_true, parse_number, to_java_text, to_text,
 };
 
 use crate::callback::{is_closure, max_params};
@@ -15,6 +15,9 @@ pub(crate) fn call(
     args: &[Value],
 ) -> Result<Option<Value>> {
     let text = to_text(host, receiver)?;
+    if name == "getBytes" {
+        return bytes(host, &text, args);
+    }
     if let Some(value) = more(host, receiver, &text, name, args)? {
         return Ok(Some(value));
     }
@@ -225,6 +228,113 @@ fn with_number(host: &mut dyn Host, text: &Text, name: &str, n: i32) -> Result<O
         }
         _ => return Ok(pad(host, text, name, n, &Text::from(" "))),
     }))
+}
+
+/// The encodings that are known here.
+enum Charset {
+    Utf8,
+    Latin1,
+    Ascii,
+}
+
+/// The encoding with this name.
+fn charset(host: &mut dyn Host, name: Value) -> Result<Charset> {
+    let name = to_text(host, name)?.to_output();
+    match &name.to_ascii_uppercase()[..] {
+        "UTF-8" | "UTF8" => Ok(Charset::Utf8),
+        "ISO-8859-1" | "ISO8859_1" | "LATIN1" => Ok(Charset::Latin1),
+        "US-ASCII" | "ASCII" => Ok(Charset::Ascii),
+        _ => host.unsupported(&format!("the encoding {name}")),
+    }
+}
+
+/// `text.getBytes()` and `text.getBytes(name)`
+fn bytes(host: &mut dyn Host, text: &Text, args: &[Value]) -> Result<Option<Value>> {
+    let charset = match args {
+        [] => Charset::Utf8,
+        [name] if name.is_text(host.heap()) => charset(host, *name)?,
+        _ => return host.unsupported("String.getBytes() with these arguments"),
+    };
+    let units = char::decode_utf16(text.units()).map(|unit| unit.unwrap_or('?'));
+    let bytes: Vec<u8> = match charset {
+        Charset::Utf8 => units.collect::<String>().into_bytes(),
+        Charset::Latin1 => units.map(|c| u8::try_from(c).unwrap_or(b'?')).collect(),
+        Charset::Ascii => units
+            .map(|c| if c.is_ascii() { c as u8 } else { b'?' })
+            .collect(),
+    };
+    let array = Array {
+        class: Class::PrimitiveByte.array_of().expect("an array class"),
+        items: bytes
+            .into_iter()
+            .map(|byte| Value::Byte(byte as i8))
+            .collect(),
+    };
+    Ok(Some(host.heap_mut().allocate(Object::Array(array))))
+}
+
+/// `new String(args)`
+pub(crate) fn new(host: &mut dyn Host, args: &[Value]) -> Result<Option<Value>> {
+    let (first, rest) = match args {
+        [] => return Ok(Some(host.string(""))),
+        [first, rest @ ..] => (*first, rest),
+    };
+    let is_buffer = matches!(host.object(first), Some(Object::Buffer(_)));
+    if (first.is_text(host.heap()) || is_buffer) && rest.is_empty() {
+        let text = to_text(host, first)?;
+        return Ok(Some(host.string(text)));
+    }
+    let Some(Object::Array(array)) = host.object(first) else {
+        return Ok(None);
+    };
+    let (element, items) = (array.class.element(), array.items.clone());
+    let (items, name) = match rest {
+        [] => (items, None),
+        [name] if name.is_text(host.heap()) => (items, Some(*name)),
+        [Value::Integer(from), Value::Integer(len)] => {
+            let range = usize::try_from(*from).ok().zip(usize::try_from(*len).ok());
+            let part = range.and_then(|(from, len)| items.get(from..)?.get(..len));
+            match part {
+                Some(part) => (part.to_vec(), None),
+                None => return host.unsupported("a part outside of an array"),
+            }
+        }
+        _ => return Ok(None),
+    };
+    if element == Some(Class::PrimitiveChar) && name.is_none() {
+        let units = items.iter().filter_map(|item| match item {
+            Value::Character(unit) => Some(*unit),
+            _ => None,
+        });
+        return Ok(Some(host.string(Text::from_units(units))));
+    }
+    if element != Some(Class::PrimitiveByte) {
+        return Ok(None);
+    }
+    let charset = match name {
+        Some(name) => charset(host, name)?,
+        None => Charset::Utf8,
+    };
+    let bytes: Vec<u8> = items
+        .iter()
+        .filter_map(|item| match item {
+            Value::Byte(byte) => Some(*byte as u8),
+            _ => None,
+        })
+        .collect();
+    let text = match charset {
+        Charset::Latin1 => Text::from_units(bytes.into_iter().map(u16::from)),
+        Charset::Ascii => Text::from_units(bytes.into_iter().map(|byte| match byte {
+            0..=127 => byte.into(),
+            _ => 0xfffd,
+        })),
+        Charset::Utf8 => match std::str::from_utf8(&bytes) {
+            Ok(text) => Text::from(text),
+            // Java and Rust replace them in different ways.
+            Err(_) => return host.unsupported("bytes that are not valid UTF-8"),
+        },
+    };
+    Ok(Some(host.string(text)))
 }
 
 /// Adds padding until the string has `width` characters.

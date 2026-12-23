@@ -56,7 +56,7 @@ impl Imports {
 
     /// Finds a class of a Java library by its full name. Like Groovy, this only
     /// takes names for classes that do not start with a small letter.
-    fn find_java(&self, name: &str) -> Option<Class> {
+    pub(crate) fn find_java(&self, name: &str) -> Option<Class> {
         let simple = name.rsplit('.').next().unwrap_or(name);
         if simple.starts_with(char::is_lowercase) {
             return None;

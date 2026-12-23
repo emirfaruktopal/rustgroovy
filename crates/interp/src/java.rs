@@ -4,12 +4,13 @@ use std::rc::Rc;
 
 use rustgroovy_jvm::{Callback, Jvm, Method, Reply, Returned};
 use rustgroovy_runtime::{
-    Argument, Choice, Class, Fault, Host, Object, Value, adds_method, cast, cast_argument, choose,
-    collects, has_method, ordered_ids, to_text,
+    Argument, Choice, Class, Fault, Host, Object, Value, added_overloads, adds_method, cast,
+    cast_argument, choose, collects, has_method, ordered_ids, to_text,
 };
 use rustgroovy_stdlib::{call_method, get_property};
 
 use crate::exec::is_unsupported;
+use crate::java_collections::adds_to_kind;
 use crate::{Interpreter, Result};
 
 impl Interpreter<'_> {
@@ -78,11 +79,50 @@ impl Interpreter<'_> {
         let args = self.args(start);
         let Some(method) = self.choose_java(&methods, start)? else {
             // Every class has the methods of `Class` as well.
-            if is_static || has_method(&self.state.heap, receiver, name, &args) {
+            let heap = &self.state.heap;
+            if !is_static && let Some(kind) = heap.java_collection(receiver) {
+                return match has_method(heap, receiver, name, &args)
+                    || adds_to_kind(heap, kind, name, &args)
+                {
+                    true => self
+                        .call_on_collection(receiver, kind, name, &args)
+                        .map(Some),
+                    false => Ok(None),
+                };
+            }
+            if is_static || has_method(heap, receiver, name, &args) {
                 return call_method(self, receiver, name, &args).map(Some);
             }
             return Ok(None);
         };
+        if !is_static && let Some(kind) = self.state.heap.java_collection(receiver) {
+            let class = class.name();
+            if (name, &args[..]) == ("toString", &[]) {
+                // Which of them Groovy calls depends on the class that declares it.
+                let text = self.run_java(&java, method, receiver, start)?;
+                self.keep(text);
+                if to_text(self, text)? != to_text(self, receiver)? {
+                    return self.refuse(&format!("{class}.toString(), which Groovy has as well"));
+                }
+                return Ok(Some(text));
+            }
+            let added = added_overloads(&self.state.heap, receiver, name, &args);
+            let Some(mut added) = added else {
+                return self.refuse(&format!("{class}.{name}(), which Groovy has as well"));
+            };
+            // The method of the class hides one with the same parameters.
+            added.retain(|params| *params != method.params);
+            let params: Vec<&[Class]> = std::iter::once(&method.params)
+                .chain(&added)
+                .map(|params| &params[..])
+                .collect();
+            return match choose(&params, &self.java_arguments(start)) {
+                Choice::Method(0) => self.run_java(&java, method, receiver, start),
+                Choice::Method(_) => self.call_on_collection(receiver, kind, name, &args),
+                _ => self.refuse(&format!("{class}.{name}(), which Groovy has as well")),
+            }
+            .map(Some);
+        }
         let fits = |(param, arg): (&Class, &Value)| arg.class(&self.state.heap) == Some(*param);
         let is_exact = method.params.iter().zip(&args).all(fits);
         // Groovy takes an object for these, like the methods of the same name in
@@ -102,6 +142,46 @@ impl Interpreter<'_> {
             receiver
         };
         self.run_java(&java, method, receiver, start).map(Some)
+    }
+
+    /// Calls a static method of an interface that exists here as well, or returns
+    /// `None` if Java does not have it.
+    pub(crate) fn call_java_interface(
+        &mut self,
+        interface: Class,
+        name: &str,
+        start: usize,
+    ) -> Result<Option<Value>> {
+        let methods = self.jvm().methods(interface, name)?;
+        if !methods.iter().any(|method| method.is_static) {
+            return Ok(None);
+        }
+        self.call_java_as(Value::Class(interface), interface, name, start)
+    }
+
+    /// See [`Host::copy_java`].
+    pub(crate) fn copy_collection(&mut self, collection: Value) -> Result<Value> {
+        let (class, param) = match self.state.heap.java_collection(collection) {
+            Some(Class::Map) => (Class::LinkedHashMap, Class::Map),
+            Some(Class::Set) => (Class::LinkedHashSet, Class::Collection),
+            _ => (Class::ArrayList, Class::Collection),
+        };
+        let java = self.jvm();
+        let constructors = java.methods(class, "")?;
+        let mut constructors = constructors.iter();
+        let constructor = constructors
+            .find(|constructor| constructor.params == [param])
+            .expect("every collection has this constructor");
+        let copy = self.with_args(&[collection], |this, start| {
+            this.run_java(&java, constructor, Value::Null, start)
+        })?;
+        self.keep(copy);
+        if class == Class::LinkedHashMap
+            && let Some(table) = self.state.heap.table_mut(copy)
+        {
+            table.is_copy = true;
+        }
+        Ok(copy)
     }
 
     /// `new Class(args)`. The arguments are on the stack from `start` on.
@@ -155,18 +235,24 @@ impl Interpreter<'_> {
     }
 
     fn choose_java<'m>(&self, methods: &[&'m Method], start: usize) -> Result<Option<&'m Method>> {
-        let params: Vec<&[Class]> = methods.iter().map(|method| &method.params[..]).collect();
+        let mut params: Vec<_> = methods.iter().map(|method| method.params.clone()).collect();
         let args = self.java_arguments(start);
         let java = self.jvm();
         for (index, arg) in args.iter().enumerate() {
             let Some(class) = arg.class else { continue };
-            for param in params.iter().filter_map(|params| params.get(index)) {
+            for param in params.iter_mut().filter_map(|params| params.get_mut(index)) {
                 if java.is_only_there(*param, class)? {
+                    // Such as `java.lang.reflect.Type`.
+                    if class == Class::Class {
+                        *param = Class::Object;
+                        continue;
+                    }
                     let (class, param) = (class.name(), param.name());
                     return self.refuse(&format!("passing objects of {class} to Java as {param}"));
                 }
             }
         }
+        let params: Vec<&[Class]> = params.iter().map(|params| &params[..]).collect();
         match choose(&params, &args) {
             Choice::None => Ok(None),
             Choice::Ambiguous => self.refuse("calls that several methods accept equally well"),
@@ -197,6 +283,12 @@ impl Interpreter<'_> {
                 _ => Some(params[index]),
             };
             let value = self.stack[start + index];
+            if matches!(value, Value::Class(_))
+                && let Some(param) = param
+                && java.is_only_there(param, Class::Class)?
+            {
+                continue;
+            }
             self.stack[start + index] = cast_argument(self, value, param.unwrap_or(Class::Object))?;
         }
         let args = self.args(start);
@@ -238,6 +330,17 @@ impl Interpreter<'_> {
     /// Reads a property of a Java class or object.
     pub(crate) fn read_java(&mut self, receiver: Value, class: Class, name: &str) -> Result<Value> {
         let is_static = matches!(receiver, Value::Class(_));
+        let kind = match is_static {
+            true => None,
+            false => self.state.heap.java_collection(receiver),
+        };
+        if kind.is_some() && name == "properties" {
+            return self.refuse_java_property(class, name);
+        }
+        if kind == Some(Class::Map) {
+            let key = self.state.heap.string(name);
+            return self.invoke(receiver, "get", &[key]);
+        }
         if name == "class" {
             let of_class = Value::Class(Class::Class);
             return Ok(if is_static {
@@ -251,6 +354,9 @@ impl Interpreter<'_> {
         let Some(found) = property.getter.as_ref().or(property.reader.as_ref()) else {
             if is_static && matches!(name, "name" | "simpleName") {
                 return get_property(self, receiver, name);
+            }
+            if kind.is_some() {
+                return rustgroovy_stdlib::property_of_items(self, receiver, name);
             }
             return self.refuse_java_property(class, name);
         };
@@ -266,6 +372,11 @@ impl Interpreter<'_> {
         value: Value,
     ) -> Result<()> {
         let is_static = matches!(receiver, Value::Class(_));
+        if !is_static && self.state.heap.java_collection(receiver) == Some(Class::Map) {
+            let key = self.state.heap.string(name);
+            self.invoke(receiver, "put", &[key, value])?;
+            return Ok(());
+        }
         let java = self.jvm();
         let property = java.property(class, name, is_static)?;
         if let Some(setter) = &property.setter {

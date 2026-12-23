@@ -177,6 +177,13 @@ impl Heap {
         }
     }
 
+    /// `List`, `Set`, `Map` or `Collection` for one that stays in a JVM.
+    pub fn java_collection(&self, value: Value) -> Option<Class> {
+        let class = value.as_instance(self)?.class;
+        let mut kinds = [Class::List, Class::Set, Class::Map, Class::Collection].into_iter();
+        kinds.find(|kind| class.is_java() && class.extends(*kind))
+    }
+
     /// Whether an object is not collected yet.
     pub fn contains(&self, value: Value) -> bool {
         let Value::Object(handle) = value else {

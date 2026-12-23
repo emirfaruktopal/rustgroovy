@@ -177,6 +177,7 @@ fn times(source: &str) -> Vec<Instant> {
         class: "test".into(),
         stack: STACK,
         always_collect: false,
+        args: Vec::new(),
     };
     thread::scope(|scope| {
         let run = || {

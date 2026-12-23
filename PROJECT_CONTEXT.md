@@ -45,7 +45,7 @@ source -> lexer -> parser -> AST -> sema -> HIR -> interp (bytecode) -> runtime 
 | `runtime` | Values, handle-based heap with mark-sweep GC, operators, conversions, overload choice, method tables |
 | `interp` | Register bytecode and the machine that runs it; hooks, metaclass additions, categories, power assertions |
 | `stdlib` | GDK methods and the supported JDK classes (`File`, `printf`, JSON, `java.time`, regex, collections, ...) |
-| `jvm` | Finds and calls Java classes through a JVM in its own process (`--classpath`, in progress) |
+| `jvm` | Finds and calls Java classes through a JVM in its own process (`--classpath`) |
 | `regex` | Backtracking matcher with the rules of `java.util.regex` |
 | `cli` | The `rustgroovy` binary: run a file, `-e`, `check`, `repl` |
 | `conformance` | Runs cases on rustgroovy and compares them with recorded Apache Groovy results |
@@ -58,7 +58,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/` — the crates above; integration tests in `crates/*/tests`.
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 173 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 175 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `jvm`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -96,13 +96,10 @@ pushes happen only on their explicit request, and commits carry no
 
 ## Status
 
-Current stage: **phase 6 is done**; the maintainer closed it on 2026-12-23.
-**Phase 7 is in progress, steps 1 to 5 of 6 done**: the decision in
-`docs/adr/0008`, and `--classpath` with imports, objects, method calls, properties,
-collections, arrays, exceptions and callbacks of Java classes. Everything up to
-`af08569` (step 4) is pushed; step 5 is committed
-locally, not pushed. All code runs as
-bytecode, and the tree walker is gone.
+Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
+its criterion on 2026-12-23: three scripts with real libraries give the results of
+Groovy. Everything up to `dfa41ac` (phase 7 step 5) is pushed; step 6 is
+committed locally, not pushed. All code runs as bytecode, and the tree walker is gone.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -113,7 +110,7 @@ bytecode, and the tree walker is gone.
 | 4 | Object hooks, `metaClass`, categories, traits, `@Canonical`, `@Immutable`, sample DSLs | Done |
 | 5 | JSON, files, dates, formatting | Done |
 | 6 | Profiling; move to bytecode, as the prototype was 1.5× faster or more | Done |
-| 7 | Optional JVM bridge | In progress |
+| 7 | Optional JVM bridge | Done |
 
 Phase 5 steps, as approved by the maintainer on 2026-12-19:
 
@@ -174,23 +171,23 @@ approves each step before it starts:
    (`d8a6be9`)
 4. Java exceptions in `try`/`catch` — done (`af08569`). The
    release of unused Java objects came with step 3
-5. Closures as Java interfaces, called back by Java — done, committed
-   locally, not pushed
-6. Three scripts with real libraries compared with Groovy, CI, documents
+5. Closures as Java interfaces, called back by Java — done (`dfa41ac`)
+6. Three scripts with real libraries compared with Groovy, CI, documents — done,
+   committed locally, not pushed
 
 Out of scope: `@Grab`, extending Java classes, closures called from other
 threads, Gradle and Jenkins.
 
 Last verified on 2026-12-23 on Linux: fmt and clippy clean; `cargo test
---workspace` 115 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 173 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 173 verified, 0 stale. Step 5 has only run on Linux, with
-Java 17, 21 and 27; steps 2 to 4 also passed on Windows in CI.
+--workspace` 116 passed, 0 failed; `cargo conformance check` (also with
+`--always-collect`, and with the release build) 175 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 175 verified, 0 stale. Step 6 has only run on Linux, with
+Java 17, 21 and 27; steps 2 to 5 also passed on Windows in CI.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
 `errors/file_not_found` got the wording of Windows for a missing file. The CI
 runs since the fix (`7566a8c`, `d0b1434`, `b0673f6`, `439b187`, `8a7b2ff`, `141398d`,
-`9b114c8`, `38d3e53`, `2193d56`, `5261b08`, `9e55cd7`, `1276dde`, `aaf656b`, `6d57e98`, `3cf0f0a`, `dc87206`, `7e836e7`, `af08569`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
+`9b114c8`, `38d3e53`, `2193d56`, `5261b08`, `9e55cd7`, `1276dde`, `aaf656b`, `6d57e98`, `3cf0f0a`, `dc87206`, `7e836e7`, `af08569`, `dfa41ac`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
 GitHub had no runner, so those runs count as failed.
 
 ## Known limitations and issues
@@ -207,8 +204,8 @@ Verified on 2026-12-22:
 - **Wrong method for a cast argument:** `x.f((byte) 1)` or `x.f('a' as char)` can
   choose `f(Comparable)` where Apache Groovy chooses `f(int)` or `f(char)`. Concerns
   classes of scripts and of Java. Older than the bridge. Not yet fixed.
-- **Bridge to Java:** `docs/compatibility.md` lists what is refused, for example `List.of(...)`,
-  which many newer libraries return. A call or callback gets slower with the size
+- **Bridge to Java:** `docs/compatibility.md` lists what is refused, for example
+  a GString that a closure returns to Java. A call or callback gets slower with the size
   of the collections that both sides share.
 - **Accepted here, refused by Groovy:** `value.getProperty('name')` on objects of
   Java classes (`5.getProperty('class')`); Apache Groovy throws
@@ -344,7 +341,7 @@ Apache-2.0 and a provisional name (0006), move to register bytecode in parts
 ## Next steps
 
 - Check CI after every push.
-- Phase 7 step 6, after the maintainer's approval.
+- No phase is planned after phase 7; the maintainer decides what comes next.
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
@@ -352,6 +349,20 @@ Apache-2.0 and a provisional name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-23** — Phase 7 step 6, and the end of the phase. Three scripts were
+  written for libraries that come with Groovy: file checksums (`commons-codec`), a
+  configuration as YAML and JSON (`snakeyaml`, `gson`) and command line options
+  (`commons-cli`). None ran at first. The maintainer chose to add everything that they
+  needed, and to close the phase only when they pass unchanged:
+  `args`; `getBytes()`, `bytes` and `new String(...)`; Java collections of other
+  classes, which stay in the JVM (`interp/src/java_collections.rs`); classes inside of
+  imported classes; static methods of interfaces such as `List.of`; a class where
+  Java takes a `Type`. All three now give the output of Groovy with Java 17, 21 and
+  27, in 0.07 to 0.14 s (Groovy 0.9 s). They need JAR files that are not in the
+  repository, so they are not part of it or of CI; the maintainer agreed to that.
+  Also compared: 2,980 small scripts with 20 collections (two differences, both the
+  identity hash code) and 400 random programs (none). `cargo speed` is within 4 % of
+  `dc87206`. New cases: `core/bytes`, `jvm/other_collections`.
 - **2026-12-23** — Phase 7 step 5: Java code can call closures, through any interface
   with one abstract method, and closures can call Java again. New
   `crates/jvm/src/closures.rs`. The JVM runs with `-Xss16m` for nested calls. 720

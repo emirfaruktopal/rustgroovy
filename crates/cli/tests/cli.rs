@@ -91,15 +91,29 @@ fn writes_a_report() {
     let dir = tempfile::tempdir().unwrap();
     let script = dir.path().join("a.groovy");
     let report = dir.path().join("report.json");
-    fs::write(&script, "println args\n").unwrap();
+    fs::write(&script, "println binding\n").unwrap();
     let (script, report) = (script.to_str().unwrap(), report.to_str().unwrap());
 
     let output = rustgroovy(&["--report", report, script, "-x", "--flag"]);
     assert_eq!(output.status.code(), Some(3), "{}", stderr(&output));
     assert_eq!(
         fs::read_to_string(report).unwrap(),
-        r#"{"status":"unsupported","feature":"`args`"}"#
+        r#"{"status":"unsupported","feature":"`binding`"}"#
     );
+}
+
+#[test]
+fn scripts_get_their_arguments() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("a.groovy");
+    let code = "def last() { args[-1] }\nprintln args\nprintln args.length\nprintln last()\n";
+    fs::write(&script, code).unwrap();
+    let output = rustgroovy(&[script.to_str().unwrap(), "a", "-x", "b c"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(stdout.replace("\r\n", "\n"), "[a, -x, b c]\n3\nb c\n");
+    let output = rustgroovy(&["-e", "print args", "q"]);
+    assert_eq!(output.stdout, b"[q]");
 }
 
 #[test]
@@ -159,8 +173,20 @@ fn faults_in_java_end_the_script_with_a_message() {
         ),
         ("new Date(0).nope()", "the method java.util.Date.nope()"),
         (
-            "new LinkedList()",
-            "objects of java.util.LinkedList from Java",
+            "new LinkedList([1]) + 2",
+            "the method java.util.LinkedList.plus() of Groovy",
+        ),
+        (
+            "def l = new LinkedList([1]); l.each { l << 2 }",
+            "changing a collection of Java while Groovy goes through it",
+        ),
+        (
+            "Map.of(1, 2).each { it.value = 3 }",
+            "changing an entry of a Java map",
+        ),
+        (
+            "new java.util.concurrent.atomic.AtomicInteger(3)",
+            "objects of java.util.concurrent.atomic.AtomicInteger from Java",
         ),
         (
             "Objects.hash([1..2])",

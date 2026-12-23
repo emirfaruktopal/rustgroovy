@@ -15,12 +15,12 @@ results as [Apache Groovy](https://groovy-lang.org/) 6.0.1.
 > `import` where Groovy needs it. Array types, static imports, other
 > annotations, threads and most of the Java library do not work yet and are
 > refused with a "not supported yet" message. The [roadmap](docs/roadmap.md)
-> shows what comes next.
+> shows what was built so far.
 
 ## What to expect
 
-- Scripts that need no Java libraries, with fast startup. Calling Java classes
-  is in progress, see below.
+- Fast startup. Java classes and libraries work with `--classpath`, see below, if
+  a JVM is installed.
 - A clear error for anything unsupported, never a silently wrong result.
 - Behavior checked against the real Apache Groovy.
 
@@ -40,11 +40,11 @@ cargo build --release
 ## Usage
 
 ```sh
-rustgroovy script.groovy             # run a file
+rustgroovy script.groovy a b         # run a file, with arguments in `args`
 rustgroovy -e 'println 6 * 7'        # run code from the command line
 rustgroovy check script.groovy       # check without running
 rustgroovy repl                      # type code and see its value
-rustgroovy --classpath a.jar x.groovy # use Java classes (in progress)
+rustgroovy --classpath a.jar x.groovy # use Java classes
 ```
 
 With `--classpath`, a script can use Java classes: create objects, call methods,

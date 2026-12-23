@@ -268,6 +268,9 @@ pub fn is_true(host: &mut dyn Host, value: Value) -> Result<bool> {
             }
             Object::Buffer(buffer) => !buffer.text.is_empty(),
             Object::Matcher(_) => host.matcher_mut(value).find(),
+            Object::Instance(_) if host.heap().java_collection(value).is_some() => {
+                host.invoke(value, "isEmpty", &[])? == Value::Boolean(false)
+            }
             Object::Instance(_) => {
                 let result = host.invoke(value, "asBoolean", &[])?;
                 result == Value::Boolean(true)

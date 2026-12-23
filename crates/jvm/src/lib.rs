@@ -146,6 +146,7 @@ impl Jvm {
         if let Some(known) = state.methods.get(&key) {
             return Ok(Rc::clone(known));
         }
+        self.number(&mut state, class)?;
         let found = state.list(class, name);
         let found = state.checked(found)?.map_err(Fault::unsupported)?;
         state.methods.insert(key, Rc::clone(&found));

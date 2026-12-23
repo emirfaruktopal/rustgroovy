@@ -327,7 +327,7 @@ impl Resolver<'_> {
         if name == self.script_class {
             return Err(Diagnostic::unsupported("the class of the script", span));
         }
-        if script_has_property(name) || name == "args" || is_package {
+        if script_has_property(name) || is_package {
             return Err(Diagnostic::unsupported(format!("`{name}`"), span));
         }
         let is_accessor = |function: &String| {

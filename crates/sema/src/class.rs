@@ -1188,6 +1188,13 @@ impl Resolver<'_> {
         })
     }
 
+    /// Finds `Outer.Inner` by the name that the code uses for `Outer`.
+    fn nested_in_java(&self, name: &str) -> Option<Class> {
+        let (outer, inner) = name.rsplit_once('.')?;
+        let outer = self.find_class(outer).filter(|class| class.is_java())?;
+        self.imports.find_java(&format!("{}.{inner}", outer.name()))
+    }
+
     fn lookup(&self, name: &str) -> Option<Found> {
         let mut parts = name.split('.');
         let first = parts.next()?;
@@ -1217,6 +1224,7 @@ impl Resolver<'_> {
                 .find(name)
                 .or_else(|| Class::find(name))
                 .or_else(|| self.imports.find_in_library(name))
+                .or_else(|| self.nested_in_java(name))
                 .map(Found::Library),
         }
     }

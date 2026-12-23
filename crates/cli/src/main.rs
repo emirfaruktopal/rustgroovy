@@ -68,6 +68,8 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: Cli) -> Result<Ending, String> {
+    // With `-e`, there is no script before them.
+    let args = cli.script.get(usize::from(cli.code.is_none())..);
     let options = |name: &str| Options {
         class: class_name(name),
         // Collecting takes longer the more calls are active.
@@ -77,6 +79,7 @@ fn run(cli: Cli) -> Result<Ending, String> {
             STACK
         },
         always_collect: cli.always_collect,
+        args: args.unwrap_or_default().to_vec(),
     };
     if let Some(Command::Repl) = cli.command {
         let options = options("repl");

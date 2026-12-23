@@ -7,6 +7,7 @@ mod category;
 mod eval;
 mod exec;
 mod java;
+mod java_collections;
 mod machine;
 mod meta;
 mod names;
@@ -21,7 +22,7 @@ use std::rc::Rc;
 use rustgroovy_ast::Literal;
 use rustgroovy_diagnostics::{Diagnostic, Span};
 use rustgroovy_jvm::Jvm;
-use rustgroovy_runtime::{BigDecimal, Class, Fault, Heap, Host, Object, Text, Value};
+use rustgroovy_runtime::{Array, BigDecimal, Class, Fault, Heap, Host, Object, Text, Value};
 
 use rustgroovy_sema::hir;
 
@@ -36,6 +37,8 @@ pub struct Options {
     pub stack: usize,
     /// Collects garbage as often as possible, to find mistakes.
     pub always_collect: bool,
+    /// What the script gets as `args`.
+    pub args: Vec<String>,
 }
 
 /// What stays when a script ends, so that another one can go on with it.
@@ -101,6 +104,24 @@ impl State {
             self.names.push(name.clone());
         }
         self.globals.resize(self.names.len(), None);
+        if program.kept.is_none() {
+            let args = options
+                .args
+                .iter()
+                .map(|arg| self.heap.string(arg.as_str()));
+            let array = Array {
+                class: Class::StringArray,
+                items: args.collect(),
+            };
+            let args = self.heap.allocate(Object::Array(array));
+            match self.names.iter().position(|name| name == "args") {
+                Some(index) => self.globals[index] = Some(args),
+                None => {
+                    self.names.push("args".into());
+                    self.globals.push(Some(args));
+                }
+            }
+        }
         let codes: Vec<_> = (0..program.bodies).map(|_| OnceCell::new()).collect();
         let mut interpreter = Interpreter {
             program,
@@ -333,6 +354,10 @@ impl Host for Interpreter<'_> {
 
     fn construct(&mut self, class: Class, args: &[Value]) -> Result<Value> {
         self.with_args(args, |this, start| this.construct(class, start, None, None))
+    }
+
+    fn copy_java(&mut self, collection: Value) -> Result<Value> {
+        self.copy_collection(collection)
     }
 
     fn property(&mut self, receiver: Value, name: &str) -> rustgroovy_runtime::Result<Value> {

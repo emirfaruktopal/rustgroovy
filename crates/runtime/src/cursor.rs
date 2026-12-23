@@ -149,6 +149,11 @@ impl Cursor {
             host.keep(constants);
             return Self::new(host, constants);
         }
+        let source = match host.heap().java_collection(source) {
+            Some(Class::Map) => host.invoke(source, "entrySet", &[])?,
+            _ => source,
+        };
+        host.keep(source);
         let iterator = host.invoke(source, "iterator", &[])?;
         host.keep(iterator);
         let is_iterator = matches!(host.object(iterator), Some(Object::Iterator(_)))
@@ -325,6 +330,10 @@ pub fn items_of(host: &mut dyn Host, value: Value) -> Result<Vec<Value>> {
     if host.heap().is_outdated(value) {
         return Err(changed());
     }
+    let value = match host.heap().java_collection(value) {
+        Some(_) => host.copy_java(value)?,
+        None => value,
+    };
     if let Some(items) = host.heap().items(value) {
         return Ok(items.to_vec());
     }

@@ -17,7 +17,7 @@ method is called.
 
 ## Java classes with `--classpath`
 
-This is in progress. `rustgroovy --classpath lib.jar script.groovy` needs Java 17
+`rustgroovy --classpath lib.jar script.groovy` needs Java 17
 or later and starts a JVM once the script uses a class that does not exist here.
 Classes of Java itself work in the same way, with any class path. What works:
 imports, `new`, methods and static methods with a variable number of arguments,
@@ -30,23 +30,32 @@ Numbers, strings, booleans, classes and `null` are copied. Of `ArrayList`,
 of `ArrayList`, `HashMap` and `LinkedHashMap`, both sides have a copy, and each
 call passes on what changed. All other objects stay in the JVM.
 
+This includes collections of other classes, such as `LinkedList`, `List.of(...)`,
+`ConcurrentHashMap` or those of a library. Their own methods run in the JVM. Loops,
+`==`, `println`, `x[i]`, `map.key`, `in`, `*.`, `<<` and the methods of Groovy that
+only read them work as well, for example `collect`, `find` and `groupBy`.
+
 Java code can call closures, also through interfaces such as `Comparator` or
 `IntPredicate`, and those can call Java again.
 
 Refused with an error for now:
 
 - a `GString` that is not converted to a `String`, also in a list or as the result
-  of a closure; objects of script classes, ranges, `keySet()` and the like, parts of lists, files, and values of `java.time`
-- collections of other classes, such as `List.of(...)`, `LinkedList` or
-  `ConcurrentHashMap`; a `TreeMap` with a comparator; a `LinkedHashMap` in the order
-  of access; and a view from Java, such as `Collections.unmodifiableList(list)`, of a
-  collection that the script uses as well
+  of a closure; objects of script classes, ranges, `keySet()` and the like, parts of
+  lists, files, and values of `java.time`
+- a `TreeMap` with a comparator; a `LinkedHashMap` in the order of access; and a view
+  from Java, such as `Collections.unmodifiableList(list)`, of a collection that the
+  script uses as well
+- for collections that stay in the JVM: methods of Groovy that change them, such as
+  `list.sort()`, `unique()` or `removeAll { }`; those whose result Groovy gives a
+  special class, such as `linkedList.findAll { }` or `treeSet + x`; changing the
+  collection, or an entry of a map, in the closure of a method of Groovy; and
+  `map.toString()` where Java and Groovy show different text (`println map` works)
 - collections more than 500 levels deep in each other
 - calls where Java knows more interfaces of an argument than there are here, for
   example a list for a parameter of the type `Serializable`
-- objects that Groovy treats in a special way: subclasses of `Number`, and
-  everything that is `Iterable`, a map, an iterator or a `CharSequence`, except for
-  exceptions
+- objects of other subclasses of `Number`, such as `AtomicInteger`, and of other
+  classes that are a `CharSequence`
 - passing some exceptions that the script created to Java, for example an
   `ExecutionException`, whose message cannot be set from outside
 - going through the exceptions in a `SQLException`

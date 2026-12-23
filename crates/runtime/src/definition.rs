@@ -148,6 +148,11 @@ pub(crate) fn array_of(element: Class) -> Option<Class> {
         Class::PrimitiveInt => "[I".into(),
         Class::PrimitiveLong => "[J".into(),
         Class::PrimitiveDouble => "[D".into(),
+        Class::PrimitiveByte => "[B".into(),
+        Class::PrimitiveChar => "[C".into(),
+        Class::PrimitiveShort => "[S".into(),
+        Class::PrimitiveFloat => "[F".into(),
+        Class::PrimitiveBoolean => "[Z".into(),
         _ if element.is_primitive() || element.element().is_some() => return None,
         _ => format!("[L{};", element.name()),
     };

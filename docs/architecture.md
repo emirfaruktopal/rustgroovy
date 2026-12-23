@@ -22,7 +22,7 @@ placeholders.
 | `runtime` | Values, heap, operators, conversions, overload selection | exists |
 | `interp` | Compiles the HIR to bytecode and runs it | exists |
 | `stdlib` | GDK methods and the supported JDK classes | exists |
-| `jvm` | Optional access to Java classes | in progress |
+| `jvm` | Optional access to Java classes | exists |
 
 Dependencies point one way: `runtime` does not know about `interp`. Library
 methods that call closures do so through a trait that `interp` implements.
@@ -132,6 +132,13 @@ changed. The JVM compares with a copy instead, because Java code changes collect
 directly. For `HashMap` it also reads the size of the table, which decides about the
 order. After a garbage collection, the JVM is told which objects it can forget. A
 collection with changes that the JVM does not know yet is kept until it does.
+
+Collections of all other classes stay in the JVM as well. Their own methods run
+there, and a loop uses their iterator. For the methods that Groovy adds,
+`interp/src/java_collections.rs` copies the collection into an `ArrayList`,
+`LinkedHashSet` or `LinkedHashMap` and calls the library with that. It only does so
+for methods that read, and refuses the result if a closure changed the collection
+meanwhile, because the copy did not see it.
 
 Exceptions of library classes that exist here, such as `IllegalStateException`,
 are shared in the same way: their class, message and cause. Those of other classes

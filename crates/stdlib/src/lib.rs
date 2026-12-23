@@ -25,6 +25,7 @@ mod time_format;
 pub use closure::{closure_property, method_closure, set_closure_property};
 pub use file::new_file;
 pub use json::new_json;
+pub use map::property_of_items;
 pub use pattern::{matches, new_matcher, new_pattern};
 pub use printf::sprintf;
 
@@ -71,6 +72,9 @@ pub fn new_object(host: &mut dyn Host, class: Class, args: &[Value]) -> Result<O
     }
     if class == Class::BitSet {
         return bits::new(host, args);
+    }
+    if class == Class::String {
+        return string::new(host, args);
     }
     let is = |of: Class| matches!(args, [arg] if arg.is(host.heap(), of));
     let (is_collection, is_map) = (is(Class::Collection), is(Class::Map));
@@ -589,6 +593,7 @@ fn read_property(host: &mut dyn Host, receiver: Value, name: &str) -> Result<Val
             "empty",
         ) => Some("isEmpty"),
         (Class::String | Class::GStringImpl, "blank") => Some("isBlank"),
+        (Class::String | Class::GStringImpl, "bytes") => Some("getBytes"),
         (_, "length") if class.element().is_some() => Some("size"),
         (_, "indices") if class.element().is_some() => Some("getIndices"),
         _ if class.extends(Class::Collection) && has_property(class, name) => match name {
