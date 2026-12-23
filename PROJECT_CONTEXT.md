@@ -105,7 +105,8 @@ Groovy. Everything up to `a9257f9` is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
 Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
 as a value, records and annotations such as `@CompileStatic` came after it; they are
-pushed (`a9257f9`). Version `0.1.1` with them is being released: `v0.1.1` makes a draft first.
+pushed (`a9257f9`). Version `v0.1.1` (`ebf445c`) with them was
+published on 2026-12-23.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -366,14 +367,17 @@ Apache-2.0 and the name (0006), move to register bytecode in parts
   3. Release notes and a download section in the README — done. Published
      as `v0.1.0`.
   4. crates.io, only after a separate decision — planned
-- Release `0.1.1`: commit, tag `v0.1.1`, try the files of the draft, publish. Each step
-  needs the approval of the maintainer.
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-23** — Published `v0.1.1` on GitHub, after the maintainer approved it. Both
+  programs passed 185 of 185 cases in the release workflow, also with `--always-collect`.
+  The public files have the checksums of `SHA256SUMS`, and the Linux program runs. The
+  Windows program has only run on the machines of GitHub.
 
 - **2026-12-23** — Rewrote `README.md` in the format of the maintainer's project `termate`:
   installation by system, features, command line, a table of speeds and contributing. Its
