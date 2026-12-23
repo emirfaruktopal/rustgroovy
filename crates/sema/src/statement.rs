@@ -355,13 +355,27 @@ impl Resolver<'_> {
                     variable.span,
                 ));
             }
+            // Groovy keeps such a variable as an object, which can be null later.
+            let is_object = class.is_primitive() && self.scope.is_captured(&variable.name);
+            let own_class = if is_object { class.boxed() } else { class };
             let value = match &variable.value {
-                Some(value) => {
-                    let value = self.expression(value)?;
-                    Some(Box::new(self.converted(value, class)))
-                }
+                Some(value) => Some(self.expression(value)?),
+                None if is_object => Some(hir::Expr {
+                    kind: hir::ExprKind::Integer(0),
+                    span: variable.span,
+                }),
                 None => None,
             };
+            let value = value.map(|value| {
+                let is_constant = matches!(value.kind, hir::ExprKind::Null);
+                if !is_object || !(is_constant || variable.value.is_none()) {
+                    return Box::new(self.converted(value, own_class));
+                }
+                let span = value.span;
+                let kind = hir::ExprKind::Cast(class, Box::new(value));
+                Box::new(hir::Expr { kind, span })
+            });
+            let class = own_class;
             let span = value
                 .as_ref()
                 .map_or(variable.span, |value| variable.span.to(value.span));

@@ -1,0 +1,7 @@
+{
+  "script_hash": "76acae80df3b6f16",
+  "stdout": "[null, null]\n[null, null, true, true]\n[null, null, null]\n[null, null]\nnull\nnull\n[0, null]\nNaN\nfalse\nGroovyCastException: Cannot cast 'null' to class 'int'. Try 'java.lang.Integer' instead\nNaN\nfalse\nGroovyCastException: Cannot cast 'null' to class 'int'. Try 'java.lang.Integer' instead\n[120, class java.lang.Integer]\n[true, class java.lang.Boolean]\n[0, 0.0, false]\n[3, class java.lang.Integer]\nGroovyCastException: Cannot cast object '' with class 'java.lang.String' to class 'java.lang.Integer'\nNullPointerException: Cannot execute null+1\nNullPointerException: Cannot invoke \"java.lang.Integer.intValue()\" because the return value of \"groovy.lang.Reference.get()\" is null\nNullPointerException: Cannot invoke \"java.lang.Double.doubleValue()\" because the return value of \"groovy.lang.Reference.get()\" is null\nfalse\nNaN\n[1.0, NaN]\nNaN\ntrue\nfalse\n",
+  "ending": {
+    "status": "completed"
+  }
+}

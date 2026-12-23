@@ -679,8 +679,8 @@ pub enum ExprKind {
         class: Class,
         /// The value.
         value: Box<Expr>,
-        /// The variable that is read, for the message.
-        name: Option<String>,
+        /// Where the value comes from, for the message.
+        source: Option<String>,
     },
     /// `value instanceof class`
     InstanceOf(Class, Box<Expr>),

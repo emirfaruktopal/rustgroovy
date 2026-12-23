@@ -30,8 +30,7 @@ pub fn cast(host: &mut dyn Host, value: Value, class: Class) -> Result<Value> {
             let text = to_text(host, value)?;
             Ok(host.string(text))
         }
-        Class::PrimitiveBoolean => Ok(Value::Boolean(is_true(host, value)?)),
-        Class::Boolean => host.unsupported("converting this value to Boolean"),
+        Class::PrimitiveBoolean | Class::Boolean => Ok(Value::Boolean(is_true(host, value)?)),
         Class::Character | Class::PrimitiveChar => to_character(host, value),
         Class::Class => host.unsupported("finding classes by name"),
         _ if class.element().is_some() => {

@@ -8,13 +8,16 @@ use crate::{Parent, Resolver, Result};
 impl Resolver<'_> {
     /// Checks for null where a conversion to a primitive type unboxes its value.
     pub(crate) fn converted(&self, value: Expr, to: Class) -> Expr {
-        let name = match &unrecorded(&value).kind {
-            ExprKind::Read(Variable::Local(slot, _) | Variable::Shared(slot, _)) => {
-                self.scope.name(*slot)
+        let source = match &unrecorded(&value).kind {
+            ExprKind::Read(Variable::Local(slot, _)) => {
+                self.scope.name(*slot).map(|name| format!("\"{name}\""))
+            }
+            ExprKind::Read(Variable::Shared(..)) => {
+                Some("the return value of \"groovy.lang.Reference.get()\"".into())
             }
             _ => None,
         };
-        unboxed(value, to, name)
+        unboxed(value, to, source)
     }
 
     pub(crate) fn expressions(&mut self, list: &[ast::Expr]) -> Result<Vec<Expr>> {
@@ -920,14 +923,14 @@ fn check_operand(op: Operator, left: &Expr, right: Box<Expr>) -> Result<Box<Expr
     let kind = ExprKind::Unbox {
         class,
         value: right,
-        name: None,
+        source: None,
     };
     Ok(Box::new(Expr { kind, span }))
 }
 
 /// Marks a value whose class is known to fit a primitive type. Java's own
 /// conversion does not accept null then.
-pub(crate) fn unboxed(value: Expr, class: Class, name: Option<String>) -> Expr {
+pub(crate) fn unboxed(value: Expr, class: Class, source: Option<String>) -> Expr {
     let known = static_class(&value);
     let is_character = match unrecorded(&value).kind {
         ExprKind::Read(variable) => variable.class() == Some(Class::Character),
@@ -940,7 +943,11 @@ pub(crate) fn unboxed(value: Expr, class: Class, name: Option<String>) -> Expr {
     }
     let span = value.span;
     let value = Box::new(value);
-    let kind = ExprKind::Unbox { class, value, name };
+    let kind = ExprKind::Unbox {
+        class,
+        value,
+        source,
+    };
     Expr { kind, span }
 }
 

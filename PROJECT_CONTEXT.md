@@ -56,7 +56,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/` — the crates above; integration tests in `crates/*/tests`.
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 161 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 162 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -96,7 +96,9 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **phase 6, step 12 of 12**: the final comparison is done, and
 phase 6 stays open until the maintainer closes it. Everything up to `3cf0f0a` is
-pushed; the parser fixes of step 12 are committed locally, not pushed. All code runs as bytecode, and the tree walker is gone.
+pushed; the parser fixes of step 12 (`a8aa526`) and the fix of null in captured
+variables are committed locally, not pushed. All code runs as bytecode, and the
+tree walker is gone.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -154,14 +156,15 @@ results must not change, and no benchmark may get more than 5% slower:
     `objects` and `closures` should be at least 1.3× faster than `38d3e53`;
     if not, the rest of the move is reconsidered. They are 2.7× and 1.4× faster.
 11. The remaining expressions. The tree walker is removed. — done (`6d57e98`)
-12. Final comparison — done, not pushed. It found wrong results in the parser
-    (fixed) and with null in captured variables (open, see the known issues);
+12. Final comparison — done, not pushed. It found wrong results in the parser and
+    with null in captured variables (both fixed) and in `?:` (open, see the known
+    issues);
     closing phase 6 is up to the maintainer.
 
 Last verified on 2026-12-23 on Linux: fmt and clippy clean; `cargo test
 --workspace` 113 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 161 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 161 verified, 0 stale.
+`--always-collect`, and with the release build) 162 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 162 verified, 0 stale.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
 `errors/file_not_found` got the wording of Windows for a missing file. The CI
@@ -180,10 +183,10 @@ Verified on 2026-12-22:
   `@DelegatesTo`, `type`/`method`/`arguments` of a missing member's exception,
   and what `docs/compatibility.md` lists (for example `JsonGenerator`, script
   objects in `toJson`, `LocalDate.now()`, time zones, `Year`, `ChronoField`).
-- **Silently wrong: null in captured variables with a primitive type.** Groovy
-  keeps such a variable as an object, so it can be null. With `double d =
-  map.missing` and a closure that uses `d`, it is `NaN` here and null there; a
-  `boolean` is false here. Other types throw here. Not yet fixed.
+- **Silently wrong: arithmetic with primitive types in `?:`.** With an `int v`,
+  `true ? v + 1 : 1.5d` gives `4` here and `4.0` in Groovy, whose compiler knows
+  that `v + 1` is an `int` and widens it. `static_class` in `sema` does not know
+  that. `true ? -v : 1.5d` is widened here but not there. Not yet fixed.
 - **Accepted here, refused by Groovy:** `value.getProperty('name')` on objects of
   Java classes (`5.getProperty('class')`); Apache Groovy throws
   `MissingMethodException`. Not yet fixed.
@@ -318,7 +321,7 @@ Apache-2.0 and a provisional name (0006), move to register bytecode in parts
 ## Next steps
 
 - Check CI after every push.
-- Null in captured variables with a primitive type (see the known issues), then
+- Arithmetic with primitive types in `?:` (see the known issues), then
   the maintainer decides about closing phase 6.
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
@@ -326,6 +329,18 @@ Apache-2.0 and a provisional name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-23** — Null in captured variables with a primitive type. Groovy keeps a
+  variable such as `double d` as an object once a closure uses it, so it can be
+  null; here it became `NaN`, a `boolean` false, and other types threw. `sema` now
+  gives such a declaration the class of the object (`Resolver::declaration`),
+  except for a constant null and for a declaration without a value. Parameters,
+  loop variables, `def (int a, b) = ...` and fields stay primitive, as in Groovy.
+  Values convert to `Boolean` by their truth now, which was refused before. New
+  case `closures/captured_primitives`. About 770 small uses were compared with
+  Groovy 6.0.1; what still differs is not about this rule. Of 1,700 random
+  programs 1,350 printed the same, 18 differed in exceptions or hash codes, and
+  the others were refused or not compared. `cargo speed` is unchanged.
 
 - **2026-12-23** — Phase 6 step 12: final comparison with Groovy 6.0.1. Medians of
   3 runs with the start of the JVM, `d0b1434` (before phase 6) → `38d3e53` → now |

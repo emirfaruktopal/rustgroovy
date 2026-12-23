@@ -55,10 +55,13 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
   (`A(a, b = a + 1, c = b)`) works here as in a method. The compiler of Apache
   Groovy refuses it unless the value is just that parameter and its default is a
   constant.
-- A variable with a primitive type that a closure uses can hold null in Apache
-  Groovy (`double d = map.missing; def c = { d }`). Here it cannot: a `double`
-  becomes `NaN`, a `boolean` false, and other types throw
-  `GroovyCastException`.
+- `condition ? a : b` does not know the type of arithmetic with primitive types:
+  with an `int v`, `true ? v + 1 : 1.5d` is `4` here and `4.0` in Apache Groovy,
+  which converts both results to the wider type. `true ? -v : 1.5d` is the other
+  way round.
+- A default value of a primitive type that is null, and that another default
+  value captures in a closure, gives `NaN` or false instead of
+  `NullPointerException`.
 - `{ a, b = a -> }`, a default value right before the arrow, is refused, because
   it is read as a lambda.
 - Exceptions of a few operators have another class or wording: a number `%`, `**`
@@ -71,7 +74,7 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
   fit equally well. In Apache Groovy that order can also change between JVMs.
 - Some programs run here although the compiler of Apache Groovy 6.0.1 fails on
   them with an internal error or writes invalid bytecode, for example
-  `(Number) (a ? b : b)` with an `int b`.
+  `(Number) (a ? b : b)` with an `int b`, or `Boolean b = 5`.
 - `null.each { }` and `null.eachWithIndex { }` return null. In Apache Groovy
   the result looks like null too, but `getClass()` works on it.
 - Values without a hash code of their own, such as classes and closures, have

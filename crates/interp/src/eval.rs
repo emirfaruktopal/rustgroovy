@@ -34,8 +34,8 @@ impl Interpreter<'_> {
                 let is_instance = from.is_some_and(|from| from.extends(*class));
                 Ok(Value::Boolean(is_instance))
             }
-            ExprKind::Unbox { class, name, .. } => match value {
-                Value::Null => Err(null_unboxed(*class, name.as_deref())),
+            ExprKind::Unbox { class, source, .. } => match value {
+                Value::Null => Err(null_unboxed(*class, source.as_deref())),
                 _ => Ok(value),
             },
             ExprKind::ImmutableCopy(_) => immutable_copy(self, value),
@@ -432,13 +432,13 @@ fn compare_doubles(op: Comparison, left: f64, right: f64) -> bool {
 }
 
 /// The exception for null as a primitive type.
-fn null_unboxed(class: Class, name: Option<&str>) -> Box<Fault> {
-    let Some(name) = name else {
+fn null_unboxed(class: Class, source: Option<&str>) -> Box<Fault> {
+    let Some(source) = source else {
         return Fault::unsupported("null as the value of this expression");
     };
     let boxed = class.boxed().name();
     let method = format!("{boxed}.{}Value()", class.name());
     Fault::null_pointer(format!(
-        "Cannot invoke \"{method}\" because \"{name}\" is null"
+        "Cannot invoke \"{method}\" because {source} is null"
     ))
 }

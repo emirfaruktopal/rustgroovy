@@ -985,10 +985,10 @@ impl<'a> Interpreter<'a> {
     fn fits(&self, value: Value, class: Class) -> bool {
         match (value, class) {
             (_, Class::Object)
-            | (Value::Integer(_), Class::PrimitiveInt)
-            | (Value::Long(_), Class::PrimitiveLong)
-            | (Value::Double(_), Class::PrimitiveDouble)
-            | (Value::Boolean(_), Class::PrimitiveBoolean) => true,
+            | (Value::Integer(_), Class::PrimitiveInt | Class::Integer)
+            | (Value::Long(_), Class::PrimitiveLong | Class::Long)
+            | (Value::Double(_), Class::PrimitiveDouble | Class::Double)
+            | (Value::Boolean(_), Class::PrimitiveBoolean | Class::Boolean) => true,
             _ => {
                 let from = value.class(&self.state.heap);
                 from.is_some_and(|from| from.extends(class.boxed()))
