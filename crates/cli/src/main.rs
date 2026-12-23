@@ -12,7 +12,7 @@ use std::rc::Rc;
 use std::thread;
 
 use clap::{Parser, Subcommand};
-use rustgroovy_diagnostics::{Diagnostic, Ending, SourceFile};
+use rustgroovy_diagnostics::{Diagnostic, Ending, SourceFile, Span};
 use rustgroovy_interp::{Options, State};
 use rustgroovy_jvm::Jvm;
 
@@ -164,12 +164,16 @@ fn execute(
         Box::new(BufWriter::new(stdout))
     };
     let result = State::new(java.clone()).run(&program, options, &mut out);
-    if let (Ok(_), Some(java)) = (&result, java) {
-        java.finish(&mut out);
-    }
+    let failure = match (&result, java) {
+        (Ok(_), Some(java)) => java.finish(&mut out),
+        _ => None,
+    };
     // Java ignores errors when printing as well.
     let _ = out.flush();
-    Ok(result.map(drop))
+    Ok(match failure {
+        Some(failure) => Err(Diagnostic::unsupported(failure, Span::new(0, 0))),
+        None => result.map(drop),
+    })
 }
 
 /// The class that Groovy would compile the script to.

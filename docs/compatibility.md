@@ -30,10 +30,13 @@ Numbers, strings, booleans, classes and `null` are copied. Of `ArrayList`,
 of `ArrayList`, `HashMap` and `LinkedHashMap`, both sides have a copy, and each
 call passes on what changed. All other objects stay in the JVM.
 
+Java code can call closures, also through interfaces such as `Comparator` or
+`IntPredicate`, and those can call Java again.
+
 Refused with an error for now:
 
-- a `GString` that is not converted to a `String`, also in a list; closures, ranges,
-  `keySet()` and the like, parts of lists, files, and values of `java.time`
+- a `GString` that is not converted to a `String`, also in a list or as the result
+  of a closure; objects of script classes, ranges, `keySet()` and the like, parts of lists, files, and values of `java.time`
 - collections of other classes, such as `List.of(...)`, `LinkedList` or
   `ConcurrentHashMap`; a `TreeMap` with a comparator; a `LinkedHashMap` in the order
   of access; and a view from Java, such as `Collections.unmodifiableList(list)`, of a
@@ -48,6 +51,11 @@ Refused with an error for now:
   `ExecutionException`, whose message cannot be set from outside
 - going through the exceptions in a `SQLException`
 - methods and fields that are not public
+- closures that Java calls from another thread, or that and Java code calling each
+  other more than 500 times
+- Java code that handles an exception of a closure instead of passing it on, if the
+  class of that exception does not exist in Java
+- closures as objects of abstract classes
 - script classes that extend or implement Java types
 
 Differences to Apache Groovy:
@@ -62,6 +70,7 @@ Differences to Apache Groovy:
   not supported.
 - Strings and big numbers are copied, so `is()` does not recognize one that comes
   back from Java.
+- `getClass()` in Java code returns another class for a closure.
 - What a thread of Java changes in a collection is visible after the next call.
 - Objects that refer to each other on both sides stay until the end of the script.
 

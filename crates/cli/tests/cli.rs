@@ -163,8 +163,16 @@ fn faults_in_java_end_the_script_with_a_message() {
             "objects of java.util.LinkedList from Java",
         ),
         (
-            "Objects.hash([{ 1 }])",
-            "passing objects of groovy.lang.Closure to Java",
+            "Objects.hash([1..2])",
+            "passing objects of groovy.lang.IntRange to Java",
+        ),
+        (
+            "Optional.of(1).map { \"a$it\" }",
+            "passing objects of org.codehaus.groovy.runtime.GStringImpl to Java",
+        ),
+        (
+            "new Thread({ print 1 }).start()",
+            "closures that Java calls from another thread",
         ),
         (
             "def l = [1]; Collections.unmodifiableList(l)",

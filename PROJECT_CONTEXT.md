@@ -58,7 +58,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/` — the crates above; integration tests in `crates/*/tests`.
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 172 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 173 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `jvm`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -97,10 +97,11 @@ pushes happen only on their explicit request, and commits carry no
 ## Status
 
 Current stage: **phase 6 is done**; the maintainer closed it on 2026-12-23.
-**Phase 7 is in progress, steps 1 to 4 of 6 done**: the decision in
+**Phase 7 is in progress, steps 1 to 5 of 6 done**: the decision in
 `docs/adr/0008`, and `--classpath` with imports, objects, method calls, properties,
-collections, arrays and exceptions of Java classes. Everything up to `d8a6be9`
-(step 3) is pushed; step 4 is committed locally, not pushed. All code runs as
+collections, arrays, exceptions and callbacks of Java classes. Everything up to
+`af08569` (step 4) is pushed; step 5 is committed
+locally, not pushed. All code runs as
 bytecode, and the tree walker is gone.
 
 | Phase | Scope | State |
@@ -171,9 +172,10 @@ approves each step before it starts:
    (`7e836e7`)
 3. Fields, properties, conversion of lists, maps, arrays and strings — done
    (`d8a6be9`)
-4. Java exceptions in `try`/`catch` — done, committed locally, not pushed. The
+4. Java exceptions in `try`/`catch` — done (`af08569`). The
    release of unused Java objects came with step 3
-5. Closures as Java interfaces, called back by Java
+5. Closures as Java interfaces, called back by Java — done, committed
+   locally, not pushed
 6. Three scripts with real libraries compared with Groovy, CI, documents
 
 Out of scope: `@Grab`, extending Java classes, closures called from other
@@ -181,14 +183,14 @@ threads, Gradle and Jenkins.
 
 Last verified on 2026-12-23 on Linux: fmt and clippy clean; `cargo test
 --workspace` 115 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 172 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 172 verified, 0 stale. Step 4 has only run on Linux, with
-Java 17, 21 and 27; step 2 also passed on Windows in CI.
+`--always-collect`, and with the release build) 173 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 173 verified, 0 stale. Step 5 has only run on Linux, with
+Java 17, 21 and 27; steps 2 to 4 also passed on Windows in CI.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
 `errors/file_not_found` got the wording of Windows for a missing file. The CI
 runs since the fix (`7566a8c`, `d0b1434`, `b0673f6`, `439b187`, `8a7b2ff`, `141398d`,
-`9b114c8`, `38d3e53`, `2193d56`, `5261b08`, `9e55cd7`, `1276dde`, `aaf656b`, `6d57e98`, `3cf0f0a`, `dc87206`, `7e836e7`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
+`9b114c8`, `38d3e53`, `2193d56`, `5261b08`, `9e55cd7`, `1276dde`, `aaf656b`, `6d57e98`, `3cf0f0a`, `dc87206`, `7e836e7`, `af08569`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
 GitHub had no runner, so those runs count as failed.
 
 ## Known limitations and issues
@@ -206,8 +208,8 @@ Verified on 2026-12-22:
   choose `f(Comparable)` where Apache Groovy chooses `f(int)` or `f(char)`. Concerns
   classes of scripts and of Java. Older than the bridge. Not yet fixed.
 - **Bridge to Java:** `docs/compatibility.md` lists what is refused, for example `List.of(...)`,
-  which many newer libraries return. A call gets slower with the size of the
-  collections that both sides share.
+  which many newer libraries return. A call or callback gets slower with the size
+  of the collections that both sides share.
 - **Accepted here, refused by Groovy:** `value.getProperty('name')` on objects of
   Java classes (`5.getProperty('class')`); Apache Groovy throws
   `MissingMethodException`. Not yet fixed.
@@ -342,8 +344,7 @@ Apache-2.0 and a provisional name (0006), move to register bytecode in parts
 ## Next steps
 
 - Check CI after every push.
-- Phase 7 step 5, after the maintainer's approval.
-- Look at the CI result of `d8a6be9` on Windows; Linux and lint passed.
+- Phase 7 step 6, after the maintainer's approval.
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
@@ -351,6 +352,15 @@ Apache-2.0 and a provisional name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-23** — Phase 7 step 5: Java code can call closures, through any interface
+  with one abstract method, and closures can call Java again. New
+  `crates/jvm/src/closures.rs`. The JVM runs with `-Xss16m` for nested calls. 720
+  small scripts and 300 random programs that change the same collections inside of
+  callbacks: the only differences left are the class name of a closure in messages,
+  and results of the test setup. About 9 µs per callback: 200,000 take 1.8 s (Groovy
+  0.8 s). Sorting 20,000 items with a closure first took more than 40 s, because each
+  comparison sent the whole list; now only changed items are sent, and it takes 3.7 s
+  (Groovy 0.9 s). `cargo speed` is within 5 % of `dc87206`. One new case.
 - **2026-12-23** — Phase 7 step 4: scripts can catch what Java code throws, throw
   exceptions of Java classes, and pass exceptions in both directions. Exceptions that
   exist here are shared like collections, the others stay in the JVM. An error in

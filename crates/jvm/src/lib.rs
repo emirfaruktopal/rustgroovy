@@ -4,6 +4,7 @@
 //! one sends a request to the standard input of the JVM and reads its standard
 //! output until the answer arrives. What Java code prints comes in between.
 
+mod closures;
 mod shared;
 
 use std::cell::RefCell;
@@ -15,7 +16,10 @@ use std::io::{self, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::rc::Rc;
+use std::sync::OnceLock;
 
+use closures::Closures;
+pub use closures::{Callback, Reply, Returned};
 use num_bigint::BigInt;
 use rustgroovy_runtime::{
     BigDecimal, Class, ClassKind, Definition, Fault, Heap, Object, Result, Text, Value,
@@ -48,6 +52,13 @@ struct State {
     /// Whether a class in the JVM is above another one.
     above: HashMap<(Class, Class), bool>,
     objects: Objects,
+    closures: Closures,
+    /// Exceptions of closures that only pass through Java code, by the numbers
+    /// that it knows.
+    faults: HashMap<i32, Box<Fault>>,
+    next_fault: i32,
+    /// How many closures Java code is calling.
+    depth: usize,
 }
 
 #[derive(Debug)]
@@ -183,10 +194,17 @@ impl Jvm {
         self.state.borrow().objects.should_collect()
     }
 
-    /// The collections that must stay because the JVM does not know yet how the
-    /// script changed them.
+    /// What must stay because the JVM uses it, or does not know yet how the script
+    /// changed it.
     pub fn roots(&self, heap: &Heap) -> Vec<Value> {
-        self.state.borrow().objects.unsent(heap)
+        let state = self.state.borrow();
+        let mut roots = state.objects.unsent(heap);
+        roots.extend(state.closures.values());
+        roots.extend(state.faults.values().filter_map(|fault| match **fault {
+            Fault::Thrown(value, _) => Some(value),
+            _ => None,
+        }));
+        roots
     }
 
     /// Lets the JVM forget the objects that were collected.
@@ -196,7 +214,8 @@ impl Jvm {
 
     /// Calls a method. The arguments must fit its parameters. If `rest` is
     /// given, those from there on go into an array for the last parameter.
-    /// `out` receives what the method prints.
+    /// `out` receives what the method prints. It can call a closure first, whose
+    /// result [`answer`](Self::answer) takes.
     pub fn call(
         &self,
         heap: &mut Heap,
@@ -205,7 +224,7 @@ impl Jvm {
         args: &[Value],
         rest: Option<usize>,
         out: &mut dyn Write,
-    ) -> Result<Value> {
+    ) -> Result<Reply> {
         let mut state = self.state.borrow_mut();
         let mut changes = Changes::default();
         let request =
@@ -219,12 +238,7 @@ impl Jvm {
         };
         let mut message = self.changes_message(&mut state, heap, changes)?;
         message.extend(request);
-        let returned = state.invoke(heap, &message, out);
-        match state.checked(returned)? {
-            Ok(value) => Ok(value),
-            Err(Refused::Thrown(value)) => Err(Box::new(Fault::Thrown(value, None))),
-            Err(Refused::Unsupported(message)) => Err(Fault::unsupported(message)),
-        }
+        state.exchange(heap, &message, out)
     }
 
     #[allow(clippy::too_many_arguments, reason = "the first three are the state")]
@@ -262,14 +276,22 @@ impl Jvm {
     }
 
     /// Waits until the threads of the Java code end, and passes on what they
-    /// print.
-    pub fn finish(&self, out: &mut dyn Write) {
-        if let Some(mut process) = self.state.borrow_mut().process.take() {
-            // This ends the main thread of the JVM.
-            process.input = None;
-            while process.pass_on(out).is_ok() {}
-            let _ = process.child.wait();
+    /// print. Returns what they did that is unsupported.
+    pub fn finish(&self, out: &mut dyn Write) -> Option<String> {
+        let mut process = self.state.borrow_mut().process.take()?;
+        // This ends the main thread of the JVM.
+        process.input = None;
+        loop {
+            match process.pass_on(out) {
+                Ok(_) => {}
+                Err(error) if error.kind() == io::ErrorKind::Unsupported => {
+                    return Some(error.to_string());
+                }
+                Err(_) => break,
+            }
         }
+        let _ = process.child.wait();
+        None
     }
 
     /// The number of a class in the JVM.
@@ -330,6 +352,7 @@ impl Jvm {
                     };
                     put(out, b'o', &number.to_be_bytes());
                 }
+                Object::Closure(_) => self.put_closure(state, out, heap, value)?,
                 _ => {
                     let class = value.class(heap).map_or("null", Class::name);
                     return Err(cannot_pass(&format!("objects of {class}")));
@@ -338,14 +361,6 @@ impl Jvm {
         }
         Ok(())
     }
-}
-
-/// Why a call returned nothing.
-enum Refused {
-    /// Java code threw this.
-    Thrown(Value),
-    /// What this cannot do.
-    Unsupported(String),
 }
 
 fn cannot_pass(what: &str) -> Box<Fault> {
@@ -385,6 +400,11 @@ impl State {
     /// an earlier request.
     fn checked<T>(&mut self, result: io::Result<T>) -> Result<T> {
         result.map_err(|error| {
+            if error.kind() == io::ErrorKind::Unsupported {
+                self.process = None;
+                self.failure = Some(error.to_string());
+                return Fault::unsupported(error.to_string());
+            }
             if self.failure.is_none() {
                 self.failure = Some(match self.process.take() {
                     Some(mut process) => process.explain(&error),
@@ -424,6 +444,7 @@ impl State {
             _ => ClassKind::Interface,
         };
         let (above, element) = (process.int()?, process.int()?);
+        let functional = usize::try_from(process.int()?).ok();
         let interfaces = process.ints()?;
         let class = if element >= 0 {
             let element = self.numbered(element)?;
@@ -460,7 +481,7 @@ impl State {
                 is_java: true,
                 members: Vec::new(),
                 element: None,
-                functional: Default::default(),
+                functional: functional.map_or_else(OnceLock::new, OnceLock::from),
             }
             .define()
         };
@@ -480,7 +501,7 @@ impl State {
         );
         put_text(&mut request, name.encode_utf16());
         let process = self.running()?;
-        if let Err(message) = process.request(&request, b'M', &mut io::stdout())? {
+        if let Err(message) = process.request(&request, &mut io::stdout())? {
             return Ok(Err(message));
         }
         let mut found = Vec::new();
@@ -516,7 +537,7 @@ impl State {
         put_text(&mut request, name.encode_utf16());
         request.push(is_static.into());
         let process = self.running()?;
-        if let Err(message) = process.request(&request, b'Q', &mut io::stdout())? {
+        if let Err(message) = process.request(&request, &mut io::stdout())? {
             return Ok(Err(message));
         }
         let getter = match process.byte()? {
@@ -551,24 +572,6 @@ impl State {
         Ok(process.byte()? != 0)
     }
 
-    fn invoke(
-        &mut self,
-        heap: &mut Heap,
-        request: &[u8],
-        out: &mut dyn Write,
-    ) -> io::Result<std::result::Result<Value, Refused>> {
-        if let Err(message) = self.running()?.request(request, b'V', out)? {
-            return Ok(Err(Refused::Unsupported(message)));
-        }
-        let is_thrown = self.running()?.byte()? != 0;
-        let value = self.value(heap)?;
-        self.take_changes(heap)?;
-        Ok(match is_thrown {
-            true => Err(Refused::Thrown(value)),
-            false => Ok(value),
-        })
-    }
-
     fn value(&mut self, heap: &mut Heap) -> io::Result<Value> {
         let process = self.running()?;
         Ok(match process.byte()? {
@@ -595,6 +598,11 @@ impl State {
                 let (number, class) = (process.int()?, process.int()?);
                 let class = self.numbered(class)?;
                 self.object(heap, number, class)?
+            }
+            b'p' => {
+                let number = process.int()?;
+                let closure = self.closures.get(number);
+                closure.ok_or_else(|| invalid("unknown closure from Java"))?
             }
             _ => return Err(invalid("unknown value from Java")),
         })
@@ -632,6 +640,8 @@ impl Process {
             .arg("-XX:+DisplayVMOutputToStderr")
             // `Bridge.java` reads how collections are stored.
             .arg("--add-opens=java.base/java.util=ALL-UNNAMED")
+            // Closures and Java code can call each other many times.
+            .arg("-Xss16m")
             .arg("-cp")
             .arg(class_path)
             .arg("Bridge")
@@ -668,17 +678,15 @@ impl Process {
     fn request(
         &mut self,
         request: &[u8],
-        expected: u8,
         out: &mut dyn Write,
-    ) -> io::Result<std::result::Result<(), String>> {
+    ) -> io::Result<std::result::Result<u8, String>> {
         let input = self.input.as_mut().ok_or_else(|| invalid("no JVM"))?;
         input.write_all(request)?;
         self.receive(out)?;
-        match self.byte()? {
-            b'U' => Ok(Err(self.text()?.to_output())),
-            kind if kind == expected => Ok(Ok(())),
-            _ => Err(invalid("unknown answer from Java")),
-        }
+        Ok(match self.byte()? {
+            b'U' => Err(self.text()?.to_output()),
+            kind => Ok(kind),
+        })
     }
 
     /// Reads the next answer as a whole.
@@ -706,14 +714,20 @@ impl Process {
             let _ = out.write_all(&bytes);
             return Ok(false);
         }
+        if kind == b'X' {
+            let reason = String::from_utf8_lossy(&bytes).into_owned();
+            return Err(io::Error::new(io::ErrorKind::Unsupported, reason));
+        }
         self.answer = io::Cursor::new(bytes);
         Ok(true)
     }
 
     /// The same for requests that cannot throw.
     fn ask(&mut self, request: &[u8], expected: u8, out: &mut dyn Write) -> io::Result<()> {
-        self.request(request, expected, out)?
-            .map_err(io::Error::other)
+        match self.request(request, out)?.map_err(io::Error::other)? {
+            kind if kind == expected => Ok(()),
+            _ => Err(invalid("unknown answer from Java")),
+        }
     }
 
     /// What an error means for the JVM. Its output only ends together with it.

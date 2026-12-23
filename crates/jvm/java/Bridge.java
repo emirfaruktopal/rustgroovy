@@ -1,14 +1,18 @@
 import java.io.*;
+import java.lang.ref.*;
 import java.lang.reflect.*;
 import java.math.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.concurrent.Callable;
+import java.util.concurrent.locks.LockSupport;
 
 /**
- * Answers the requests that rustgroovy sends through standard input. It is also
- * the stream behind System.out, because rustgroovy only takes a single class.
+ * Answers the requests that rustgroovy sends through standard input. Its objects
+ * are the stream behind System.out and the closures of the script, because
+ * rustgroovy only takes a single class.
  */
-public final class Bridge extends OutputStream {
+public final class Bridge extends OutputStream implements InvocationHandler {
     private static final int INTERFACE = 2, ABSTRACT = 1;
     private static final int STATIC = 1, HIDDEN = 2;
 
@@ -42,12 +46,39 @@ public final class Bridge extends OutputStream {
     private static final List<Integer> fresh = new ArrayList<>();
     private static final Map<Integer, Object> freshContents = new HashMap<>();
     private static final Map<Integer, Integer> freshCounts = new HashMap<>();
+    private static final List<Runnable> undo = new ArrayList<>();
     private static String refusal;
 
     /** The exceptions that rustgroovy knows. Both sides have a copy of these too. */
     private static Set<String> exceptions;
     /** Why the other side has an exception that is different here. */
     private static String broken;
+
+    private static final Thread main = Thread.currentThread();
+    /** The objects for closures, as long as something uses them. */
+    private static final Map<Integer, Reference<?>> closures = new HashMap<>();
+    private static final Map<Reference<?>, Integer> closureNumbers = new IdentityHashMap<>();
+    private static final ReferenceQueue<Object> dropped = new ReferenceQueue<>();
+    /** Whether this uses the pipe or an answer, so that no closure can run. */
+    private static boolean isBusy = true;
+    /**
+     * What a closure threw, if Java code must not handle it because it is
+     * different here, and its number on the other side or -1.
+     */
+    private static Throwable passing;
+    private static int own;
+    /** Whether an UndeclaredThrowableException around it does not exist in Groovy. */
+    private static boolean isWrapped;
+
+    /** The number and hash code of a closure, and whether it has no interface of its own. */
+    private final int number, hash;
+    private final boolean isPlain;
+
+    private Bridge(int number, int hash, boolean isPlain) {
+        this.number = number;
+        this.hash = hash;
+        this.isPlain = isPlain;
+    }
 
     /** What Groovy treats in a special way and rustgroovy does not know. */
     private static final List<Class<?>> special = List.of(Iterable.class, Map.class, Map.Entry.class,
@@ -63,36 +94,163 @@ public final class Bridge extends OutputStream {
         InputStream closed = InputStream.nullInputStream();
         closed.close();
         System.setIn(closed);
-        System.setOut(new PrintStream(new Bridge(), true, StandardCharsets.UTF_8));
+        System.setOut(new PrintStream(new Bridge(-1, 0, false), true, StandardCharsets.UTF_8));
         out.writeByte('R');
         send();
+        serve();
+    }
+
+    /** Answers requests until one ends the call of a closure, and returns its kind. */
+    private static int serve() throws IOException {
         while (true) {
             int request = in.read();
-            if (request < 0) return;
+            if (request < 0 || request == 'V' || request == 'X' || request == 'Y') return request;
             if (request == 'S') {
                 takeChanges();
                 continue;
             }
-            boolean shares = request == 'I';
             try {
                 answer(request);
-                if (shares) putChanges();
+                if (request == 'I') putChanges();
             } catch (Throwable thrown) {
-                answer.reset();
-                out.writeByte('U');
-                putText(refusal != null ? refusal : describe(thrown));
-                for (Integer number : fresh) release(number);
-                freshContents.clear();
-                refusal = null;
+                refuseAnswer(thrown);
             }
-            contents.putAll(freshContents);
-            counts.putAll(freshCounts);
-            fresh.clear();
-            freshContents.clear();
-            freshCounts.clear();
-            System.out.flush();
-            send();
+            finishAnswer();
         }
+    }
+
+    private static void refuseAnswer(Throwable thrown) throws IOException {
+        answer.reset();
+        out.writeByte('U');
+        putText(refusal != null ? refusal : describe(thrown));
+        for (Integer number : fresh) release(number);
+        for (Runnable each : undo) each.run();
+        freshContents.clear();
+        refusal = null;
+    }
+
+    private static void finishAnswer() throws IOException {
+        contents.putAll(freshContents);
+        counts.putAll(freshCounts);
+        fresh.clear();
+        undo.clear();
+        freshContents.clear();
+        freshCounts.clear();
+        System.out.flush();
+        send();
+    }
+
+    /** Runs a closure of the script, which is the object of an interface here. */
+    @Override
+    public Object invoke(Object proxy, Method method, Object[] arguments) throws Throwable {
+        if (method.isDefault()) return InvocationHandler.invokeDefault(proxy, method, arguments);
+        String name = method.getName();
+        if (method.getDeclaringClass() == Object.class) {
+            if (name.equals("hashCode")) return hash;
+            if (name.equals("equals") && (arguments[0] == proxy || closure(arguments[0]) == null)) {
+                return arguments[0] == proxy;
+            }
+        }
+        if (Thread.currentThread() != main) {
+            byte[] reason = "closures that Java calls from another thread".getBytes(StandardCharsets.UTF_8);
+            frame('X', reason, 0, reason.length);
+            while (true) LockSupport.park();
+        }
+        if (isBusy) {
+            broken = "closures that Java calls while it passes on a collection";
+            throw refuse(broken);
+        }
+        Throwable outer = passing;
+        isBusy = true;
+        try {
+            out.writeByte('B');
+            out.writeInt(number);
+            putText(name);
+            Class<?> returned = method.getReturnType();
+            out.writeInt(returned == void.class ? -2 : isPlain ? -1 : number(returned));
+            out.writeInt(arguments == null ? 0 : arguments.length);
+            if (arguments != null) for (Object argument : arguments) putValue(argument);
+            putChanges();
+        } catch (Throwable thrown) {
+            refuseAnswer(thrown);
+        }
+        finishAnswer();
+        int kind = serve();
+        if (kind < 0) Runtime.getRuntime().halt(0);
+        Throwable thrown = null;
+        Object result = null;
+        passing = null;
+        if (kind == 'Y') {
+            own = in.readInt();
+            thrown = passing = exception(classes.get(in.readInt()), "");
+        } else {
+            result = value();
+        }
+        if (kind == 'X') {
+            thrown = (Throwable) result;
+            // Java only lets a proxy throw what its method declares, but not a closure.
+            if (isPlain && !(thrown instanceof RuntimeException) && !(thrown instanceof Error)) {
+                own = -1;
+                passing = thrown;
+            }
+        }
+        isBusy = false;
+        if (thrown != null) {
+            isWrapped = isPlain;
+            throw thrown;
+        }
+        passing = outer;
+        return result;
+    }
+
+    private static Bridge closure(Object value) {
+        if (value == null || !Proxy.isProxyClass(value.getClass())) return null;
+        return Proxy.getInvocationHandler(value) instanceof Bridge closure ? closure : null;
+    }
+
+    private static Object closure(int number, int type, int hash) {
+        Reference<?> known = closures.get(number);
+        Object proxy = known == null ? null : known.get();
+        if (proxy != null) return proxy;
+        Class<?>[] interfaces = {Runnable.class, Callable.class, Cloneable.class, Serializable.class};
+        if (type >= 0) interfaces = new Class<?>[] {classes.get(type)};
+        try {
+            ClassLoader loader = interfaces[0].getClassLoader();
+            proxy = Proxy.newProxyInstance(loader, interfaces, new Bridge(number, hash, type < 0));
+        } catch (IllegalArgumentException e) {
+            broken = "passing a closure to Java as " + interfaces[0].getName();
+            return null;
+        }
+        Reference<?> reference = new WeakReference<>(proxy, dropped);
+        closures.put(number, reference);
+        closureNumbers.put(reference, number);
+        return proxy;
+    }
+
+    /** Tells which closures the Java code does not use anymore. */
+    private static void putDropped() throws IOException {
+        List<Integer> numbers = new ArrayList<>();
+        for (Reference<?> at = dropped.poll(); at != null; at = dropped.poll()) {
+            Integer number = closureNumbers.remove(at);
+            if (closures.remove(number, at)) numbers.add(number);
+        }
+        out.writeInt(numbers.size());
+        for (int number : numbers) out.writeInt(number);
+    }
+
+    /** How many parameters the only abstract method has, found like Groovy does, or -1. */
+    private static int functional(Class<?> type) {
+        Method found = null;
+        for (Method method : type.getMethods()) {
+            if (!Modifier.isAbstract(method.getModifiers())) continue;
+            try {
+                Object.class.getMethod(method.getName(), method.getParameterTypes());
+            } catch (NoSuchMethodException e) {
+                if (found != null) return -1;
+                found = method;
+            }
+        }
+        return found == null ? -1 : found.getParameterCount();
     }
 
     private static RuntimeException refuse(String what) {
@@ -119,7 +277,9 @@ public final class Bridge extends OutputStream {
                 for (int i = 0; i < arguments.length; i++) arguments[i] = value();
                 if (broken != null) throw refuse(broken);
                 Object result;
-                boolean isThrown = false;
+                Throwable thrown = null;
+                passing = null;
+                isBusy = false;
                 try {
                     if (member instanceof Method method) {
                         result = method.invoke(receiver, arguments);
@@ -132,15 +292,24 @@ public final class Bridge extends OutputStream {
                         result = null;
                     }
                 } catch (InvocationTargetException e) {
-                    result = e.getCause();
-                    isThrown = true;
+                    result = thrown = e.getCause();
                 } catch (LinkageError e) {
-                    result = e;
-                    isThrown = true;
+                    result = thrown = e;
+                } finally {
+                    isBusy = true;
                 }
+                boolean isOwn = passing != null;
+                if (isOwn) {
+                    if (isWrapped && thrown instanceof UndeclaredThrowableException) thrown = thrown.getCause();
+                    if (thrown != passing) throw refuse("Java code that handles this exception of a closure");
+                    result = thrown;
+                    isOwn = own >= 0;
+                }
+                if (broken != null) throw refuse(broken);
                 out.writeByte('V');
-                out.writeBoolean(isThrown);
-                putValue(result);
+                out.writeByte(isOwn ? 2 : thrown != null ? 1 : 0);
+                if (isOwn) out.writeInt(own);
+                else putValue(result);
             }
             case 'A' -> {
                 Class<?> above = classes.get(in.readInt());
@@ -209,6 +378,7 @@ public final class Bridge extends OutputStream {
             : Modifier.isAbstract(type.getModifiers()) && element == null ? ABSTRACT : 0);
         out.writeInt(above == null ? -1 : number(above));
         out.writeInt(element == null ? -1 : number(element));
+        out.writeInt(functional(type));
         out.writeInt(interfaces.size());
         for (Class<?> each : interfaces) out.writeInt(number(each));
     }
@@ -386,6 +556,7 @@ public final class Bridge extends OutputStream {
                 return new BigDecimal(new BigInteger(text()), scale);
             case 'c': return classes.get(in.readInt());
             case 'o': return objects.get(in.readInt());
+            case 'p': return closure(in.readInt(), in.readInt(), in.readInt());
             case 'a':
                 Object array = Array.newInstance(classes.get(in.readInt()), in.readInt());
                 for (int i = 0; i < Array.getLength(array); i++) Array.set(array, i, value());
@@ -440,6 +611,9 @@ public final class Bridge extends OutputStream {
         } else if (value instanceof Class<?> type) {
             out.writeByte('c');
             out.writeInt(number(type));
+        } else if (closure(value) != null) {
+            out.writeByte('p');
+            out.writeInt(closure(value).number);
         } else {
             Integer number = objectNumbers.get(value);
             if (number == null) {
@@ -594,11 +768,14 @@ public final class Bridge extends OutputStream {
 
     /** Sends what changed since the other side last knew it. */
     private static void putChanges() throws IOException {
+        putDropped();
         // Contents can contain more of them.
         for (int i = 0; i < shared.size(); i++) {
             Integer number = shared.get(i);
-            Object value = objects.get(number), now = copy(value), before = contents.get(number);
+            Object value = objects.get(number), before = contents.get(number);
             int count = changes(value);
+            if (before != null && counts.get(number) == count && putItems(number, value, before)) continue;
+            Object now = copy(value);
             if (before != null && isSame(before, now) && counts.get(number) == count) continue;
             out.writeBoolean(true);
             out.writeInt(number);
@@ -611,12 +788,43 @@ public final class Bridge extends OutputStream {
         out.writeBoolean(false);
     }
 
+    /**
+     * Sends only the items that changed, which matters for closures that Java
+     * calls while it sorts a list. Returns false if this is another collection.
+     */
+    private static boolean putItems(Integer number, Object value, Object before) throws IOException {
+        Object items = value.getClass() == ArrayList.class ? peek(ArrayList.class, "elementData", value) : value;
+        if (!(items instanceof Object[] now)) return false;
+        Object[] known = (Object[]) before;
+        boolean isChanged = false;
+        for (int i = 0; i < known.length; i++) {
+            if (now[i] == known[i]) continue;
+            if (!isChanged) {
+                out.writeBoolean(true);
+                out.writeInt(number);
+                out.writeInt(number(value.getClass()));
+                out.writeBoolean(false);
+                out.writeBoolean(true);
+                isChanged = true;
+            }
+            Object old = known[i];
+            int at = i;
+            undo.add(() -> known[at] = old);
+            known[i] = now[i];
+            out.writeInt(i);
+            putValue(now[i]);
+        }
+        if (isChanged) out.writeInt(-1);
+        return true;
+    }
+
     private static void putContents(Object value, Object now, Object before) throws IOException {
         if (now instanceof String text) {
             putText(text);
             return;
         }
         if (value instanceof Throwable thrown) {
+            out.writeBoolean(false);
             out.writeInt(2);
             putValue(thrown.getMessage());
             putValue(thrown.getCause());
@@ -625,6 +833,7 @@ public final class Bridge extends OutputStream {
         boolean isMap = value instanceof Map<?, ?>;
         if (!isMap && !(value instanceof Set<?>)) {
             int length = Array.getLength(now);
+            out.writeBoolean(false);
             out.writeInt(length);
             for (int i = 0; i < length; i++) putValue(Array.get(now, i));
             return;
@@ -769,9 +978,13 @@ public final class Bridge extends OutputStream {
 
     @Override
     public void write(byte[] bytes, int from, int length) throws IOException {
+        frame('P', bytes, from, length);
+    }
+
+    private static void frame(char kind, byte[] bytes, int from, int length) throws IOException {
         synchronized (pipe) {
             DataOutputStream frame = new DataOutputStream(pipe);
-            frame.writeByte('P');
+            frame.writeByte(kind);
             frame.writeInt(length);
             frame.write(bytes, from, length);
             frame.flush();

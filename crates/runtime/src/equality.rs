@@ -246,6 +246,10 @@ pub fn java_hash(host: &mut dyn Host, value: Value) -> Result<i32> {
                 };
                 hash.wrapping_mul(31).wrapping_add(n.scale())
             }
+            Object::Closure(_) => {
+                let closure = value.as_proxy(host.heap());
+                identity(closure.map_or(value, |(_, closure)| closure))
+            }
             Object::GString(_) => 37_i32.wrapping_add(to_text(host, value)?.java_hash()),
             Object::Range(range) if range.class == Class::IntRange => {
                 let (low, high, _) = range.integers().unwrap_or((0, 0, false));

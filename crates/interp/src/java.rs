@@ -2,13 +2,14 @@
 
 use std::rc::Rc;
 
-use rustgroovy_jvm::{Jvm, Method};
+use rustgroovy_jvm::{Callback, Jvm, Method, Reply, Returned};
 use rustgroovy_runtime::{
-    Argument, Choice, Class, Fault, Object, Value, adds_method, cast, cast_argument, choose,
+    Argument, Choice, Class, Fault, Host, Object, Value, adds_method, cast, cast_argument, choose,
     collects, has_method, ordered_ids, to_text,
 };
 use rustgroovy_stdlib::{call_method, get_property};
 
+use crate::exec::is_unsupported;
 use crate::{Interpreter, Result};
 
 impl Interpreter<'_> {
@@ -39,9 +40,34 @@ impl Interpreter<'_> {
         name: &str,
         start: usize,
     ) -> Result<Option<Value>> {
-        let Some(class) = self.java_class(receiver) else {
+        match self.java_class(receiver) {
+            Some(class) => self.call_java_as(receiver, class, name, start),
+            None => Ok(None),
+        }
+    }
+
+    /// Calls a method of a Java interface on an object that was made from a
+    /// closure, or returns `None` if the interface does not have it.
+    pub(crate) fn call_java_proxy(
+        &mut self,
+        proxy: Value,
+        interface: Class,
+        name: &str,
+        start: usize,
+    ) -> Result<Option<Value>> {
+        if self.jvm().methods(interface, name)?.is_empty() {
             return Ok(None);
-        };
+        }
+        self.call_java_as(proxy, interface, name, start)
+    }
+
+    fn call_java_as(
+        &mut self,
+        receiver: Value,
+        class: Class,
+        name: &str,
+        start: usize,
+    ) -> Result<Option<Value>> {
         let is_static = matches!(receiver, Value::Class(_));
         let java = self.jvm();
         let methods = java.methods(class, name)?;
@@ -175,7 +201,38 @@ impl Interpreter<'_> {
         }
         let args = self.args(start);
         let heap = &mut self.state.heap;
-        java.call(heap, method, receiver, &args, rest, &mut *self.out)
+        let mut reply = java.call(heap, method, receiver, &args, rest, &mut *self.out)?;
+        loop {
+            let call = match reply {
+                Reply::Value(value) => return Ok(value),
+                Reply::Called(call) => call,
+            };
+            let top = self.stack.len();
+            let result = match self.call_from_java(&call) {
+                Err(fault) if is_unsupported(&fault) => return Err(fault),
+                Err(fault) => Err((self.exception(&fault)?, fault)),
+                Ok(value) => Ok(value),
+            };
+            reply = java.answer(&mut self.state.heap, result, &mut *self.out)?;
+            self.stack.truncate(top);
+        }
+    }
+
+    fn call_from_java(&mut self, call: &Callback) -> Result<Value> {
+        let closure = match (&call.name[..], &call.args[..]) {
+            ("equals", [_]) | ("toString", []) => {
+                return self.invoke(call.closure, &call.name, &call.args);
+            }
+            _ => call.closure.as_proxy(&self.state.heap),
+        };
+        let closure = closure.map_or(call.closure, |(_, closure)| closure);
+        let result = self.call(closure, &call.args)?;
+        self.keep(result);
+        match call.returns {
+            Returned::Void => Ok(Value::Null),
+            Returned::Any => Ok(result),
+            Returned::Converted(class) => cast(self, result, class),
+        }
     }
 
     /// Reads a property of a Java class or object.

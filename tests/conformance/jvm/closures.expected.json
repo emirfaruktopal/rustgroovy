@@ -1,0 +1,7 @@
+{
+  "script_hash": "72acdf14d4985126",
+  "stdout": "[6, 2, 4]\n[3, 2, 1]\n[1:[a], 2:[bb, cc]]\n30\nnone\neach 1\neach 2\n6\n2\n7\n97\n2\nCannot cast 'null' to class 'int'. Try 'java.lang.Integer' instead\n12\n4\nfalse\ntrue\ntrue\ncalled\n5\n[5, 1, 6]\ntrue\nmine\njava.lang.Exception: none\n",
+  "ending": {
+    "status": "completed"
+  }
+}

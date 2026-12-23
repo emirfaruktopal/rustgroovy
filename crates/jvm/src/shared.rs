@@ -375,6 +375,9 @@ impl State {
 
     /// Reads what Java code changed.
     pub(crate) fn take_changes(&mut self, heap: &mut Heap) -> io::Result<()> {
+        for number in self.running()?.ints()? {
+            self.closures.remove(number);
+        }
         while self.running()?.byte()? != 0 {
             let (number, class) = (self.running()?.int()?, self.running()?.int()?);
             let class = self.numbered(class)?;
@@ -408,6 +411,20 @@ impl State {
         }
         if heap.table(value).is_some() {
             return self.take_table(heap, value, class, is_resized);
+        }
+        if self.running()?.byte()? != 0 {
+            // Only the items that changed.
+            while let Ok(index) = usize::try_from(self.running()?.int()?) {
+                let item = self.value(heap)?;
+                let items = match heap.object_mut(value) {
+                    Some(Object::List(list)) => &mut list.items,
+                    Some(Object::Array(array)) => &mut array.items,
+                    _ => return Err(invalid("unknown collection from Java")),
+                };
+                let place = items.get_mut(index);
+                *place.ok_or_else(|| invalid("unknown item from Java"))? = item;
+            }
+            return Ok(());
         }
         let len = self.running()?.int()?;
         let mut items = Vec::new();

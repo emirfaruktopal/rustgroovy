@@ -138,3 +138,12 @@ are shared in the same way: their class, message and cause. Those of other class
 stay in the JVM like any object. What Java code throws becomes a `Fault::Thrown`,
 which `try` handles like a `throw` in the script. An error in the bridge itself is
 never one, so a script cannot catch it.
+
+A closure is a `java.lang.reflect.Proxy` in the JVM. When Java code calls it, the
+answer to the request is a callback (`jvm/src/closures.rs`). Then the two sides
+change roles: the interpreter runs the closure and can send requests as usual,
+until it answers the callback. The closure stays alive until the JVM reports that
+its proxy was collected. An exception that Java does not have, such as one of a
+script class, is replaced by one of the closest class above it that Java has. It
+must come back as it is; otherwise the call is refused, because Java code would
+have seen the wrong exception.

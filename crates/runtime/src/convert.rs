@@ -68,7 +68,7 @@ pub fn cast(host: &mut dyn Host, value: Value, class: Class) -> Result<Value> {
 
 /// Refuses the conversions to Java classes that are more than a check.
 fn check_java(host: &dyn Host, from: Class, class: Class) -> Result<()> {
-    let converts = from == Class::Closure
+    let converts = (from == Class::Closure && class.functional().is_none())
         || from.element().is_some()
         || [Class::Collection, Class::Map, Class::CharSequence]
             .iter()

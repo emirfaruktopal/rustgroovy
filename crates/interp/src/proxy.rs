@@ -2,7 +2,7 @@
 
 use rustgroovy_diagnostics::Kind;
 use rustgroovy_runtime::{
-    Argument, Choice, Class, Fault, Host, Result, Value, capitalized, cast, choose, identity,
+    Argument, Choice, Class, Fault, Host, Result, Value, capitalized, cast, choose, java_hash,
     to_text,
 };
 use rustgroovy_sema::hir::{Action, Returns};
@@ -129,6 +129,9 @@ impl Interpreter<'_> {
         name: &str,
         start: usize,
     ) -> Result<Option<Value>> {
+        if interface.is_java() {
+            return self.call_java_proxy(proxy, interface, name, start);
+        }
         let mut demands = self.demands(interface);
         demands.retain(|demand| demand.name == name);
         let params: Vec<&[Class]> = demands.iter().map(|demand| &demand.params[..]).collect();
@@ -208,7 +211,7 @@ impl Interpreter<'_> {
             ("equals", &[other]) => {
                 rustgroovy_runtime::java_equals(self, proxy, other).map(Value::Boolean)
             }
-            ("hashCode", []) => Ok(Value::Integer(identity(proxy))),
+            ("hashCode", []) => java_hash(self, proxy).map(Value::Integer),
             ("toString", []) => {
                 let text = to_text(self, proxy)?;
                 Ok(self.state.heap.string(text))
