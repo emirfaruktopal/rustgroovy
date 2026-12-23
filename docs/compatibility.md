@@ -55,10 +55,6 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
   (`A(a, b = a + 1, c = b)`) works here as in a method. The compiler of Apache
   Groovy refuses it unless the value is just that parameter and its default is a
   constant.
-- `condition ? a : b` does not know the type of arithmetic with primitive types:
-  with an `int v`, `true ? v + 1 : 1.5d` is `4` here and `4.0` in Apache Groovy,
-  which converts both results to the wider type. `true ? -v : 1.5d` is the other
-  way round.
 - A default value of a primitive type that is null, and that another default
   value captures in a closure, gives `NaN` or false instead of
   `NullPointerException`.

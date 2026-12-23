@@ -55,8 +55,12 @@ impl Resolver<'_> {
                 for variable in variables {
                     let class = self.class(variable.ty.as_ref())?;
                     let is_final = variable.is_final;
-                    let variable = self.declare(&variable.name, class, is_final, variable.span)?;
-                    declared.push((variable, true));
+                    let declared_variable =
+                        self.declare(&variable.name, class, is_final, variable.span)?;
+                    if self.scope.is_captured(&variable.name) {
+                        self.scope.mark_object();
+                    }
+                    declared.push((declared_variable, true));
                 }
                 Stmt::AssignMany {
                     variables: declared,

@@ -428,6 +428,7 @@ impl Resolver<'_> {
                 owner: Some(index),
                 visibility: Visibility::Public,
                 is_final: true,
+                is_property: false,
             });
         }
         self.classes[index].constants = statics.len();
@@ -460,9 +461,10 @@ impl Resolver<'_> {
                             None => Visibility::Private,
                         },
                         is_final: modifiers.is_final || is_interface,
+                        is_property: modifiers.visibility.is_none() && !is_interface,
                     };
                     let list = if is_static { &mut statics } else { &mut fields };
-                    if modifiers.visibility.is_none() && !is_interface {
+                    if field.is_property {
                         properties.push((list.len(), is_static, field.clone()));
                     }
                     list.push(field);
@@ -1241,6 +1243,42 @@ impl Resolver<'_> {
         Some((Variable::Field(slot, field.class), field.is_final))
     }
 
+    /// The type of the field that a name stands for in the code of a class.
+    /// Groovy does not know those of traits there.
+    pub(crate) fn member_class(&self, name: &str) -> Option<Class> {
+        if self.context.trait_method.is_some() {
+            return None;
+        }
+        let mut at = self.context.class;
+        while let Some(index) = at {
+            let class = self.classes[index].class;
+            if self.is_trait(class) {
+                return None;
+            }
+            if let Some((Variable::Field(_, class) | Variable::Static(_, _, class), _)) =
+                self.own_field(index, name)
+            {
+                return Some(class);
+            }
+            let mut above = Vec::new();
+            superclasses(class, &mut above);
+            let inherited = above.iter().filter_map(|class| {
+                let other = class.index()?;
+                let code = &self.classes[other];
+                code.fields.iter().chain(&code.statics).find(|field| {
+                    field.name == name
+                        && field.owner == Some(other)
+                        && (field.is_property || field.visibility != Visibility::Private)
+                })
+            });
+            if let Some(field) = inherited.map(|field| field.class).next() {
+                return Some(field);
+            }
+            at = self.infos[index].outer;
+        }
+        None
+    }
+
     /// Whether a class has a property with this name, its superclasses
     /// included.
     pub(crate) fn has_member(&self, index: usize, name: &str, only_static: bool) -> bool {
@@ -1307,6 +1345,7 @@ fn library_field(name: &str, class: Class) -> Field {
         owner: None,
         visibility: Visibility::Private,
         is_final: true,
+        is_property: false,
     }
 }
 

@@ -163,11 +163,11 @@ impl Resolver<'_> {
             E::Or(left, right) => ExprKind::Or(self.boxed(left)?, self.boxed(right)?),
             E::Ternary(condition, then, otherwise) => {
                 let condition = self.boxed(condition)?;
-                let (then, otherwise) = unify(self.boxed(then)?, self.boxed(otherwise)?);
+                let (then, otherwise) = self.unified(then, otherwise)?;
                 ExprKind::Ternary(condition, then, otherwise)
             }
             E::Elvis(value, otherwise) => {
-                let (value, otherwise) = unify(self.boxed(value)?, self.boxed(otherwise)?);
+                let (value, otherwise) = self.unified(value, otherwise)?;
                 ExprKind::Elvis(value, otherwise)
             }
             E::Assign { op, target, value } => self.assign(*op, target, value)?,
@@ -516,6 +516,120 @@ impl Resolver<'_> {
             params,
             args,
         })))
+    }
+
+    /// Resolves both results of a conditional expression, and converts them to
+    /// the wider type if their types are numbers and at least one is primitive.
+    fn unified(
+        &mut self,
+        then: &ast::Expr,
+        otherwise: &ast::Expr,
+    ) -> Result<(Box<Expr>, Box<Expr>)> {
+        let known = |this: &Self, source: &ast::Expr, expr: &Expr| {
+            let class = this.known_class(expr).filter(|_| !reads_this(source));
+            class.filter(|class| width(*class).is_some())
+        };
+        let first = self.boxed(then)?;
+        let a = known(self, then, &first);
+        let second = self.boxed(otherwise)?;
+        let b = known(self, otherwise, &second);
+        let (Some(a), Some(b)) = (a, b) else {
+            return Ok((first, second));
+        };
+        let Some(class) = common_class(a, b) else {
+            return Ok((first, second));
+        };
+        let widen = |from: Class, expr: Box<Expr>| {
+            // The value of an operation can have another class than its type.
+            let is_exact = !matches!(
+                unrecorded(&expr).kind,
+                ExprKind::Operate(..) | ExprKind::Update(..) | ExprKind::Compare { .. }
+            );
+            if is_exact && from.boxed() == class.boxed() {
+                return expr;
+            }
+            let span = expr.span;
+            let kind = ExprKind::Widen(class, expr);
+            Box::new(Expr { kind, span })
+        };
+        Ok((widen(a, first), widen(b, second)))
+    }
+
+    /// The type that Groovy's compiler knows for an expression. Only in the
+    /// classes of closures it looks at operators.
+    fn known_class(&self, expr: &Expr) -> Option<Class> {
+        let expr = unrecorded(expr);
+        if matches!(self.current, Parent::Closure(_)) {
+            match &expr.kind {
+                ExprKind::Operate(op, left, right) => {
+                    return operation_class(*op, self.known_class(left), self.known_class(right));
+                }
+                ExprKind::Compare {
+                    op: Comparison::Order,
+                    left,
+                    right,
+                    ..
+                } => {
+                    let op = Operator::Subtract;
+                    return operation_class(op, self.known_class(left), self.known_class(right));
+                }
+                ExprKind::Update(variable, op, value) => {
+                    let class = self.variable_class(*variable);
+                    return operation_class(*op, class, self.known_class(value));
+                }
+                ExprKind::Step { variable, .. } => {
+                    let class = self.variable_class(*variable);
+                    if class.is_some_and(Class::is_primitive) {
+                        return class;
+                    }
+                }
+                ExprKind::BitNot(_) => return None,
+                ExprKind::Negate(value) | ExprKind::PlusSign(value) if !is_literal(value) => {
+                    return None;
+                }
+                _ => {}
+            }
+        }
+        match &expr.kind {
+            ExprKind::Read(variable) => self.variable_class(*variable),
+            ExprKind::Unbox { value, .. } => self.known_class(value),
+            ExprKind::Constant(index) => match self.constants[*index] {
+                Literal::BigInteger(_) => Some(Class::BigInteger),
+                Literal::BigDecimal(_) => Some(Class::BigDecimal),
+                _ => None,
+            },
+            _ => inner_class(expr, &|expr| self.field_class(expr)),
+        }
+    }
+
+    fn variable_class(&self, variable: Variable) -> Option<Class> {
+        match variable {
+            Variable::Shared(slot, class) if self.scope.is_object(slot) => Some(class.boxed()),
+            Variable::Local(_, class) | Variable::Shared(_, class) => Some(class),
+            Variable::Field(..) | Variable::Static(..) if self.context.trait_method.is_some() => {
+                None
+            }
+            Variable::Field(_, class) | Variable::Static(_, _, class) => Some(class),
+            Variable::Global(index) => self.member_class(&self.globals[index]),
+        }
+    }
+
+    /// The type of a field that an expression reads or steps by its name.
+    fn field_class(&self, expr: &Expr) -> Option<Class> {
+        match &expr.kind {
+            ExprKind::Read(variable) | ExprKind::Step { variable, .. }
+                if variable.class().is_none() =>
+            {
+                self.variable_class(*variable)
+            }
+            ExprKind::Property { object, name, .. }
+                if matches!(object.kind, ExprKind::This)
+                    && !matches!(self.current, Parent::Closure(_)) =>
+            {
+                self.member_class(name)
+            }
+            _ => None,
+        }
     }
 
     fn binary(&mut self, op: BinaryOp, left: &ast::Expr, right: &ast::Expr) -> Result<ExprKind> {
@@ -951,24 +1065,41 @@ pub(crate) fn unboxed(value: Expr, class: Class, source: Option<String>) -> Expr
     Expr { kind, span }
 }
 
-/// Converts both results of a conditional expression to the wider type if their
-/// types are numbers and at least one is primitive.
-fn unify(then: Box<Expr>, otherwise: Box<Expr>) -> (Box<Expr>, Box<Expr>) {
-    let (Some(a), Some(b)) = (static_class(&then), static_class(&otherwise)) else {
-        return (then, otherwise);
+/// The type that Groovy's compiler gives an operation in the code of a closure.
+fn operation_class(op: Operator, left: Option<Class>, right: Option<Class>) -> Option<Class> {
+    let rank = |class| match class {
+        Class::PrimitiveByte
+        | Class::PrimitiveShort
+        | Class::PrimitiveChar
+        | Class::PrimitiveInt => Some(0),
+        Class::PrimitiveLong => Some(1),
+        Class::BigInteger | Class::BigDecimal => Some(2),
+        Class::PrimitiveFloat | Class::PrimitiveDouble => Some(3),
+        _ => None,
     };
-    let Some(class) = common_class(a, b) else {
-        return (then, otherwise);
-    };
-    let widen = |from: Class, expr: Box<Expr>| {
-        if from.boxed() == class.boxed() {
-            return expr;
+    match (op, rank(left?)?.max(rank(right?)?)) {
+        (Operator::Power, _) => None,
+        (Operator::Divide, 0 | 1) => Some(Class::BigDecimal),
+        (_, 0) => Some(Class::PrimitiveInt),
+        (_, 1) => Some(Class::PrimitiveLong),
+        (_, 3) => Some(Class::PrimitiveDouble),
+        _ => None,
+    }
+}
+
+/// Whether the type of an expression is that of `this.name`, which Groovy does
+/// not know, unlike that of the field `name`.
+fn reads_this(expr: &ast::Expr) -> bool {
+    use ast::ExprKind as E;
+    match &expr.kind {
+        E::Property { object, .. } | E::Attribute { object, .. } => object.kind == E::This,
+        E::Unary(_, value) => reads_this(value),
+        E::Step { target, .. } => reads_this(target),
+        E::Ternary(_, then, otherwise) | E::Elvis(then, otherwise) => {
+            reads_this(then) || reads_this(otherwise)
         }
-        let span = expr.span;
-        let kind = ExprKind::Widen(class, expr);
-        Box::new(Expr { kind, span })
-    };
-    (widen(a, then), widen(b, otherwise))
+        _ => false,
+    }
 }
 
 /// The type that both number types are converted to, if any.
@@ -1004,14 +1135,18 @@ fn static_class(expr: &Expr) -> Option<Class> {
     match &unrecorded(expr).kind {
         ExprKind::Read(variable) => variable.class().filter(|class| width(*class).is_some()),
         ExprKind::Unbox { value, .. } => static_class(value),
-        _ => inner_class(expr),
+        _ => inner_class(expr, &|_| None),
     }
 }
 
 /// The same for a part of another expression. There Groovy takes variables of
-/// primitive types for objects.
-fn inner_class(expr: &Expr) -> Option<Class> {
-    let class = match &unrecorded(expr).kind {
+/// primitive types for objects, but not fields, whose types `field` knows.
+fn inner_class(expr: &Expr, field: &dyn Fn(&Expr) -> Option<Class>) -> Option<Class> {
+    let expr = unrecorded(expr);
+    if let Some(class) = field(expr) {
+        return width(class).map(|_| class);
+    }
+    let class = match &expr.kind {
         ExprKind::Integer(_) => Class::PrimitiveInt,
         ExprKind::Long(_) => Class::PrimitiveLong,
         ExprKind::Float(_) => Class::PrimitiveFloat,
@@ -1022,13 +1157,21 @@ fn inner_class(expr: &Expr) -> Option<Class> {
         | ExprKind::Unbox { value, .. }
         | ExprKind::Negate(value)
         | ExprKind::PlusSign(value)
-        | ExprKind::BitNot(value) => return inner_class(value),
+        | ExprKind::BitNot(value) => return inner_class(value, field),
         ExprKind::Ternary(_, then, otherwise) | ExprKind::Elvis(then, otherwise) => {
-            return common_class(inner_class(then)?, inner_class(otherwise)?);
+            return common_class(inner_class(then, field)?, inner_class(otherwise, field)?);
         }
         _ => return None,
     };
     width(class).map(|_| class)
+}
+
+/// Whether an expression is a number that Groovy joins with a sign.
+fn is_literal(expr: &Expr) -> bool {
+    matches!(
+        expr.kind,
+        ExprKind::Integer(_) | ExprKind::Long(_) | ExprKind::Float(_) | ExprKind::Double(_)
+    )
 }
 
 /// The expression whose value an assertion records.
@@ -1051,14 +1194,7 @@ fn primitive_class(expr: &Expr) -> Option<Class> {
         | ExprKind::Cast(..)
         | ExprKind::As(..) => static_class(expr).filter(|class| class.is_primitive()),
         ExprKind::Unbox { value, .. } => primitive_class(value),
-        ExprKind::Negate(value)
-            if matches!(
-                value.kind,
-                ExprKind::Integer(_) | ExprKind::Long(_) | ExprKind::Float(_) | ExprKind::Double(_)
-            ) =>
-        {
-            static_class(value)
-        }
+        ExprKind::Negate(value) if is_literal(value) => static_class(value),
         ExprKind::Operate(
             op @ (Operator::Add | Operator::Subtract | Operator::Multiply | Operator::Divide),
             left,

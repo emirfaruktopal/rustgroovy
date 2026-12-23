@@ -1,0 +1,7 @@
+{
+  "script_hash": "1fe8ac9bc777e024",
+  "stdout": "4 Integer, -3.0 Double, 3.0 Double\n4.0 Double, 9.0 Double, 2 Long, 1.0 Double\n-3 Integer, -4 Integer, -1.0 Double\n6 Integer, 1.5 BigDecimal, 9 Integer\n6.0 Double, 1.0 Double, 4.0 Double\n4.0 Double, 9.0 Float, 3.0 Double\n12.0 Double, 6 Integer\n5 Integer, 4.0 Double\n2 Integer\n2.0 Double, -1 Integer\n2 Integer, 1.0 Double\n3.0 Double, 3 Integer, 4 Integer, -3.0 Double, 1.0 Double\n4.0 Double, 4 Integer, 5.0 Double, -3 Integer, 2.0 Double\n5 Integer, 6 Integer\n5.0 Double, 6.0 Double\n",
+  "ending": {
+    "status": "completed"
+  }
+}

@@ -56,7 +56,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/` — the crates above; integration tests in `crates/*/tests`.
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 162 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 163 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -96,9 +96,9 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **phase 6, step 12 of 12**: the final comparison is done, and
 phase 6 stays open until the maintainer closes it. Everything up to `3cf0f0a` is
-pushed; the parser fixes of step 12 (`a8aa526`) and the fix of null in captured
-variables are committed locally, not pushed. All code runs as bytecode, and the
-tree walker is gone.
+pushed; the parser fixes of step 12 (`a8aa526`), and the fixes of null in captured
+variables (`3a1c7c1`) and of `?:` are committed locally, not pushed. All code
+runs as bytecode, and the tree walker is gone.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -157,14 +157,13 @@ results must not change, and no benchmark may get more than 5% slower:
     if not, the rest of the move is reconsidered. They are 2.7× and 1.4× faster.
 11. The remaining expressions. The tree walker is removed. — done (`6d57e98`)
 12. Final comparison — done, not pushed. It found wrong results in the parser and
-    with null in captured variables (both fixed) and in `?:` (open, see the known
-    issues);
+    with null in captured variables and in `?:` (all fixed);
     closing phase 6 is up to the maintainer.
 
 Last verified on 2026-12-23 on Linux: fmt and clippy clean; `cargo test
 --workspace` 113 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 162 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 162 verified, 0 stale.
+`--always-collect`, and with the release build) 163 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 163 verified, 0 stale.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
 `errors/file_not_found` got the wording of Windows for a missing file. The CI
@@ -183,10 +182,6 @@ Verified on 2026-12-22:
   `@DelegatesTo`, `type`/`method`/`arguments` of a missing member's exception,
   and what `docs/compatibility.md` lists (for example `JsonGenerator`, script
   objects in `toJson`, `LocalDate.now()`, time zones, `Year`, `ChronoField`).
-- **Silently wrong: arithmetic with primitive types in `?:`.** With an `int v`,
-  `true ? v + 1 : 1.5d` gives `4` here and `4.0` in Groovy, whose compiler knows
-  that `v + 1` is an `int` and widens it. `static_class` in `sema` does not know
-  that. `true ? -v : 1.5d` is widened here but not there. Not yet fixed.
 - **Accepted here, refused by Groovy:** `value.getProperty('name')` on objects of
   Java classes (`5.getProperty('class')`); Apache Groovy throws
   `MissingMethodException`. Not yet fixed.
@@ -321,14 +316,26 @@ Apache-2.0 and a provisional name (0006), move to register bytecode in parts
 ## Next steps
 
 - Check CI after every push.
-- Arithmetic with primitive types in `?:` (see the known issues), then
-  the maintainer decides about closing phase 6.
+- The maintainer decides about closing phase 6.
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-23** — Types of both results of `?:`. Groovy converts them to a common
+  number type, but its compiler knows the types of operators only in the classes
+  of closures (`OptimizingStatementWriter.OptVisitor`): with an `int v`,
+  `true ? v + 1 : 1.5d` is `4.0` in a closure and `4` elsewhere, and
+  `true ? -v : 1.5d` the other way round. The entry below and the earlier known
+  issue missed that this depends on the closure. Fields were wrong too:
+  `true ? f : 1.5d` converts an `int f`, `this.f` does not. `Resolver::known_class`
+  in `sema` now follows these rules; `hir::Field::is_property` says which fields
+  subclasses see. New case `core/conditional_operations`. 2,731 of 2,749 small
+  expressions print the same as Groovy 6.0.1, the other 18 are refused; of 1,300
+  random programs 1,045 printed the same, 13 differed in exceptions or hash codes,
+  and the others were refused or not compared. `cargo speed` is unchanged.
 
 - **2026-12-23** — Null in captured variables with a primitive type. Groovy keeps a
   variable such as `double d` as an object once a closure uses it, so it can be

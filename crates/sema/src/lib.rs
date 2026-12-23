@@ -393,6 +393,9 @@ impl Resolver<'_> {
                 && let hir::Variable::Shared(slot, class) = local.variable
             {
                 scope.add(name, class, local.is_final, true);
+                if local.is_object {
+                    scope.mark_object();
+                }
                 captures.push(slot);
             }
         }

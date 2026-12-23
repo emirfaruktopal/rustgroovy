@@ -12,6 +12,8 @@ pub(crate) struct Local {
     pub(crate) variable: Variable,
     /// Whether it cannot be assigned again.
     pub(crate) is_final: bool,
+    /// Whether Groovy takes the value for an object despite a primitive type.
+    pub(crate) is_object: bool,
 }
 
 /// Something that `break` can leave.
@@ -117,9 +119,21 @@ impl Scope {
             name: name.to_owned(),
             variable,
             is_final,
+            is_object: false,
         });
         self.slots = self.slots.max(self.locals.len());
         variable
+    }
+
+    pub(crate) fn is_object(&self, slot: usize) -> bool {
+        self.locals[slot].is_object
+    }
+
+    /// Marks the newest variable as one whose value Groovy takes for an object.
+    pub(crate) fn mark_object(&mut self) {
+        if let Some(local) = self.locals.last_mut() {
+            local.is_object = true;
+        }
     }
 
     /// Whether closures inside of this code use the name.
