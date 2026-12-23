@@ -374,8 +374,8 @@ licenses and the name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
-- **2026-12-23** — Added `CODE_OF_CONDUCT.md` and `LICENSE-CC-BY-4.0`, both from the
-  maintainer's project `termate`, and `LICENSE-MIT`. The documentation is now under
+- **2026-12-23** — Added `CODE_OF_CONDUCT.md`, `LICENSE-CC-BY-4.0` and
+  `LICENSE-MIT`. The documentation is now under
   CC-BY-4.0, and the code under MIT or Apache-2.0, except for the files in `NOTICE`, which stay
   under Apache-2.0 only (0006). `NOTICE` now names `json.rs`, which was missing. Release
   archives will contain the new licenses; that line of the workflow has not run yet.
@@ -385,7 +385,7 @@ Newest first. Dates and hashes are from `git log`.
   The public files have the checksums of `SHA256SUMS`, and the Linux program runs. The
   Windows program has only run on the machines of GitHub.
 
-- **2026-12-23** — Rewrote `README.md` in the format of the maintainer's project `termate`:
+- **2026-12-23** — Rewrote `README.md`:
   installation by system, features, command line, a table of speeds and contributing. Its
   example gives the same output in Groovy, and the commands for the Linux archive and
   for `cargo install --git` were run. The speeds are medians measured on this computer the same day.
