@@ -378,6 +378,7 @@ Newest first. Dates and hashes are from `git log`.
   maintainer had it and the logo in it made with Gemini. The logo combines the logos of Rust
   and Apache Groovy, which are trademarks of others; no permission has been asked for. The
   release archives contain `README.md` but not the picture. No checks were run.
+  The picture was then enlarged from 1493x640 to 2986x1280 with Upscayl (digital-art-4x).
 
 - **2026-12-23** — `README.md` now says that the conformance cases cover supported
   features and do not measure how much of Groovy is supported. That share has never been
