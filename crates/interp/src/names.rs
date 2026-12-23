@@ -19,6 +19,15 @@ impl Interpreter<'_> {
         self.stack[self.base + slot] = value;
     }
 
+    /// The value of a local variable.
+    pub(crate) fn load(&self, slot: usize, shared: bool) -> Value {
+        let value = self.stack[self.base + slot];
+        match self.state.heap.object(value) {
+            Some(Object::Variable(value)) if shared => *value,
+            _ => value,
+        }
+    }
+
     /// Changes a local variable.
     pub(crate) fn store(&mut self, slot: usize, shared: bool, value: Value) {
         let place = &mut self.stack[self.base + slot];

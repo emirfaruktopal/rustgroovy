@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 
 use rustgroovy_runtime::Class;
@@ -36,6 +37,8 @@ pub(crate) struct Scope {
     depth: usize,
     /// How many of the first variables can be hidden by others.
     hidden: usize,
+    /// The slots of the variables that were found, while someone wants to know.
+    uses: Option<RefCell<Vec<usize>>>,
 }
 
 /// Marks where an inner scope starts.
@@ -124,8 +127,42 @@ impl Scope {
         self.captured.contains(name)
     }
 
+    /// The variable with this name, which is then used.
     pub(crate) fn find(&self, name: &str) -> Option<&Local> {
+        let slot = self.locals.iter().rposition(|local| local.name == name)?;
+        self.note(slot);
+        Some(&self.locals[slot])
+    }
+
+    /// The variable with this name, for a closure that may use it.
+    pub(crate) fn find_captured(&self, name: &str) -> Option<&Local> {
         self.locals.iter().rev().find(|local| local.name == name)
+    }
+
+    /// Notes that a variable is used if someone wants to know.
+    pub(crate) fn note(&self, slot: usize) {
+        if let Some(uses) = &self.uses {
+            let mut uses = uses.borrow_mut();
+            if !uses.contains(&slot) {
+                uses.push(slot);
+            }
+        }
+    }
+
+    /// Starts to note the used variables. Returns those noted for others.
+    pub(crate) fn watch(&mut self) -> Option<RefCell<Vec<usize>>> {
+        self.uses.replace(RefCell::default())
+    }
+
+    /// The slots of the variables that were used since `watch`, in the order of
+    /// their first uses. Goes on with what `watch` returned.
+    pub(crate) fn watched(&mut self, before: Option<RefCell<Vec<usize>>>) -> Vec<usize> {
+        let uses = std::mem::replace(&mut self.uses, before);
+        let uses = uses.unwrap_or_default().into_inner();
+        for slot in &uses {
+            self.note(*slot);
+        }
+        uses
     }
 
     /// The name of the variable that has this slot now.

@@ -176,8 +176,8 @@ pub struct Function {
 impl Function {
     fn number_bodies(&mut self, next: &mut usize) {
         for default in self.params.iter_mut().filter_map(|p| p.default.as_mut()) {
-            default.slots = self.body.slots;
-            default.set_number(next);
+            default.body.slots = self.body.slots;
+            default.body.set_number(next);
         }
         self.body.set_number(next);
     }
@@ -214,8 +214,17 @@ pub struct Param {
     /// The type, `Object` if none is given.
     pub class: Class,
     /// The value when the argument is left out. It can use the parameters
-    /// before it, and returns its value next to the variables of the method.
-    pub default: Option<Body>,
+    /// before it.
+    pub default: Option<Default>,
+}
+
+/// The default value of a parameter.
+#[derive(Debug, Clone)]
+pub struct Default {
+    /// Returns the value. Its variables are those of the method.
+    pub body: Body,
+    /// The slots of the parameters that it uses, in the order of their first uses.
+    pub uses: Vec<usize>,
 }
 
 /// A statement.

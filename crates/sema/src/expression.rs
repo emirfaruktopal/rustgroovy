@@ -448,10 +448,11 @@ impl Resolver<'_> {
                 access,
             });
         }
+        let local = self.scope.find(name).map(|local| local.variable);
         let args = self.expressions(args)?;
-        if let Some(local) = self.scope.find(name) {
+        if let Some(variable) = local {
             // `name(args)` calls the value of a local variable.
-            let kind = ExprKind::Read(local.variable);
+            let kind = ExprKind::Read(variable);
             return self.call_object(Box::new(Expr { kind, span }), args, Access::Plain, span);
         }
         if matches!(self.current, Parent::Closure(_)) && is_closure_method(name) {
@@ -635,6 +636,7 @@ impl Resolver<'_> {
                 safe: false,
             });
         }
+        self.use_target(target);
         let value = self.boxed(value)?;
         let Some(variable) = self.target_variable(target)? else {
             let (kind, span) = (ExprKind::This, target.span);
@@ -729,6 +731,14 @@ impl Resolver<'_> {
             )),
             _ => None,
         })
+    }
+
+    /// Notes the variable that an assignment changes, because Groovy looks at
+    /// it before the value.
+    pub(crate) fn use_target(&self, target: &ast::Expr) {
+        if let ast::ExprKind::Name(name) = &target.kind {
+            self.scope.find(name);
+        }
     }
 
     /// The variable that an assignment or `++` changes, or `None` for a

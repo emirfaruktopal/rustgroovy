@@ -64,6 +64,9 @@ impl Resolver<'_> {
                 }
             }
             StmtKind::AssignMany { targets, value } => {
+                for target in targets {
+                    self.use_target(target);
+                }
                 let value = self.expression(value)?;
                 let mut variables = Vec::new();
                 for target in targets {

@@ -318,8 +318,17 @@ impl Resolver<'_> {
             let class = self.class(param.ty.as_ref())?;
             let default = match &param.default {
                 Some(value) => {
-                    let value = self.expression(value)?;
-                    Some(self.converted(value, class))
+                    let before = self.scope.watch();
+                    let value = self.expression(value);
+                    let uses = self.scope.watched(before);
+                    let value = self.converted(value?, class);
+                    let statements = vec![hir::Stmt::Return(Some(value))];
+                    let body = hir::Body {
+                        number: 0,
+                        slots: 0,
+                        statements,
+                    };
+                    Some(hir::Default { body, uses })
                 }
                 None => None,
             };
@@ -380,13 +389,14 @@ impl Resolver<'_> {
         let mut scope = Scope::new(&closure.captured);
         let mut captures = Vec::new();
         for name in &closure.names {
-            if let Some(local) = self.scope.find(name)
+            if let Some(local) = self.scope.find_captured(name)
                 && let hir::Variable::Shared(slot, class) = local.variable
             {
                 scope.add(name, class, local.is_final, true);
                 captures.push(slot);
             }
         }
+        scope.watch();
         let outer = std::mem::replace(&mut self.scope, scope);
         let returns = std::mem::replace(&mut self.returns, hir::Returns::Value(Class::Object));
         let current = std::mem::replace(&mut self.current, Parent::Closure(index));
@@ -403,7 +413,12 @@ impl Resolver<'_> {
                 })
             }
         };
+        let uses = self.scope.watched(None);
         self.scope = outer;
+        // Its first variables are the captured ones.
+        for slot in uses.iter().filter_map(|&slot| captures.get(slot)) {
+            self.scope.note(*slot);
+        }
         self.returns = returns;
         self.current = current;
         self.closures[index].captures = captures;
@@ -480,7 +495,7 @@ impl Resolver<'_> {
     }
 }
 
-fn parameter(variable: hir::Variable, class: Class, default: Option<hir::Expr>) -> hir::Param {
+fn parameter(variable: hir::Variable, class: Class, default: Option<hir::Default>) -> hir::Param {
     let (slot, shared) = match variable {
         hir::Variable::Local(slot, _) => (slot, false),
         hir::Variable::Shared(slot, _) => (slot, true),
@@ -490,10 +505,7 @@ fn parameter(variable: hir::Variable, class: Class, default: Option<hir::Expr>) 
         slot,
         shared,
         class,
-        default: default.map(|value| hir::Body {
-            statements: vec![hir::Stmt::Return(Some(value))],
-            ..hir::Body::default()
-        }),
+        default,
     }
 }
 

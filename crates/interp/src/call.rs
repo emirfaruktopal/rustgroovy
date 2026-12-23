@@ -326,20 +326,7 @@ impl<'a> Interpreter<'a> {
                 };
                 this.declare(param.slot, param.shared, value);
             }
-            for (index, param) in function.params.iter().enumerate() {
-                if !used.contains(&index)
-                    && let Some(default) = &param.default
-                {
-                    let default = this.code_of(default)?;
-                    // Its temporary values are where those of the method will be.
-                    let slots = this.base + default.registers;
-                    this.stack.resize(slots, Value::Null);
-                    let returned = this.run_code(default)?;
-                    let (value, span) = returned.expect("a default value is returned");
-                    let value = cast(this, value, param.class).map_err(at(span))?;
-                    this.store(param.slot, param.shared, value);
-                }
-            }
+            this.add_defaults(function, used)?;
             this.stack.resize(this.base + code.registers, Value::Null);
             this.run_code(code)
         })?;
@@ -352,6 +339,64 @@ impl<'a> Interpreter<'a> {
             (hir::Returns::Value(Class::Object), Some((value, _))) => Ok(value),
             (returns, returned) => self.returned(returns, returned),
         }
+    }
+
+    /// Gives the parameters without an argument their default values.
+    ///
+    /// Groovy compiles a method for each number of arguments, which calls the
+    /// one with all parameters. So the default values share the variables of
+    /// that method, and the code gets copies of what it passes on.
+    fn add_defaults(&mut self, function: &'a hir::Function, used: &[usize]) -> Result<()> {
+        let params = &function.params;
+        let default_of = |index: usize| {
+            let default = params[index].default.as_ref();
+            default.filter(|_| !used.contains(&index))
+        };
+        if (0..params.len()).all(|index| default_of(index).is_none()) {
+            return Ok(());
+        }
+        let kept = self.kept.len();
+        // Those that other default values use are variables, and come first.
+        let mut known = Vec::new();
+        for default in (0..params.len()).filter_map(default_of) {
+            for slot in &default.uses {
+                let index = params.iter().position(|param| param.slot == *slot);
+                if let Some(index) = index
+                    && let Some(needed) = default_of(index)
+                    && !known.contains(&index)
+                {
+                    let param = &params[index];
+                    let value = self.default_value(needed, param.class)?;
+                    self.store(param.slot, param.shared, value);
+                    known.push(index);
+                }
+            }
+        }
+        let mut values = Vec::with_capacity(params.len());
+        for (index, param) in params.iter().enumerate() {
+            let value = match default_of(index) {
+                Some(default) if !known.contains(&index) => {
+                    self.default_value(default, param.class)?
+                }
+                _ => self.load(param.slot, param.shared),
+            };
+            self.kept.push(value);
+            values.push(value);
+        }
+        for (param, value) in params.iter().zip(values) {
+            self.declare(param.slot, param.shared, value);
+        }
+        self.kept.truncate(kept);
+        Ok(())
+    }
+
+    fn default_value(&mut self, default: &'a hir::Default, class: Class) -> Result<Value> {
+        let code = self.code_of(&default.body)?;
+        // Its temporary values are where those of the method will be.
+        self.stack.resize(self.base + code.registers, Value::Null);
+        let returned = self.run_code(code)?;
+        let (value, span) = returned.expect("a default value is returned");
+        cast(self, value, class).map_err(at(span))
     }
 
     /// Replaces the arguments for a parameter such as `Object... rest` by an

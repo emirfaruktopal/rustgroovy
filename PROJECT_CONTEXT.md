@@ -56,7 +56,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/` — the crates above; integration tests in `crates/*/tests`.
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 159 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 160 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -95,8 +95,8 @@ pushes happen only on their explicit request, and commits carry no
 ## Status
 
 Current stage: **phase 6, step 11 of 12 done**: the last part of the move to
-bytecode (`docs/adr/0007`). Everything up to `aaf656b` is pushed; step 11 is
-committed locally, not pushed. All code runs as bytecode, and the tree walker is gone.
+bytecode (`docs/adr/0007`). Everything up to `6d57e98` is pushed; the fix of
+default values is committed locally, not pushed. All code runs as bytecode, and the tree walker is gone.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -153,18 +153,18 @@ results must not change, and no benchmark may get more than 5% slower:
 10. Properties and `x[i]` — done (`aaf656b`). Afterwards
     `objects` and `closures` should be at least 1.3× faster than `38d3e53`;
     if not, the rest of the move is reconsidered. They are 2.7× and 1.4× faster.
-11. The remaining expressions. The tree walker is removed. — done, not pushed
+11. The remaining expressions. The tree walker is removed. — done (`6d57e98`)
 12. Final comparison, and phase 6 is closed.
 
-Last verified on 2026-12-22 on Linux: fmt and clippy clean; `cargo test
+Last verified on 2026-12-23 on Linux: fmt and clippy clean; `cargo test
 --workspace` 113 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 159 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 159 verified, 0 stale.
+`--always-collect`, and with the release build) 160 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 160 verified, 0 stale.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
 `errors/file_not_found` got the wording of Windows for a missing file. The CI
 runs since the fix (`7566a8c`, `d0b1434`, `b0673f6`, `439b187`, `8a7b2ff`, `141398d`,
-`9b114c8`, `38d3e53`, `2193d56`, `5261b08`, `9e55cd7`, `1276dde`, `aaf656b`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
+`9b114c8`, `38d3e53`, `2193d56`, `5261b08`, `9e55cd7`, `1276dde`, `aaf656b`, `6d57e98`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
 GitHub had no runner, so those runs count as failed.
 
 ## Known limitations and issues
@@ -181,12 +181,6 @@ Verified on 2026-12-22:
 - **Accepted here, refused by Groovy:** `value.getProperty('name')` on objects of
   Java classes (`5.getProperty('class')`); Apache Groovy throws
   `MissingMethodException`. Not yet fixed.
-- **Default values that change or capture a parameter:** Groovy compiles a method
-  of its own for each number of arguments, so `def f(a, b = (a = 5)) { a }` still
-  gives the argument for `f(1)`, and `def f(a, b = { a }) { a = 9; b() }` gives 1.
-  Here both see the changed variable (5 and 9). This is silently wrong and older
-  than the bytecode. The rule also depends on which defaults use which
-  parameters. Not yet fixed.
 - **Wrong error:** a property that starts with a capital letter by mistake
   (`file.Directory`) throws `MissingPropertyException`; Apache Groovy finds the
   getter.
@@ -320,8 +314,6 @@ Apache-2.0 and a provisional name (0006), move to register bytecode in parts
 ## Next steps
 
 - Check CI after every push.
-- Default values that change or capture a parameter (see the known issues), a fix
-  of its own.
 - Phase 6 step 12, the final comparison that closes the phase, after the
   maintainer approves it.
 - Rerun the macOS job when GitHub has runners.
@@ -330,6 +322,20 @@ Apache-2.0 and a provisional name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-23** — Default values that change or capture a parameter: `def f(a, b =
+  (a = 5)) { a }` gave 5 for `f(1)`, and Groovy gives 1. The rule comes from the
+  bytecode of Groovy's `Verifier`: the method for fewer arguments evaluates the
+  default values and calls the one with all parameters, so default values share
+  variables that the code gets copies of. Defaults that other defaults use become
+  variables and are evaluated first, in the order of their first uses in the
+  source. `sema` notes these uses (`hir::Default::uses`, `Scope::watch`), and
+  `Interpreter::add_defaults` follows the rule for methods, closures and
+  constructors. New case `core/default_values`. 185 calls printed the same as Groovy
+  6.0.1, also with `--always-collect`. Speed: `cargo speed` is unchanged; a loop of
+  a million calls that use a default value takes 258 ms instead of 221. CI for
+  `6d57e98`: lint, Linux and Windows passed (159 cases, also with
+  `--always-collect`); the macOS job was cancelled without a machine.
 
 - **2026-12-22** — Phase 6 step 11: the remaining expressions run as bytecode
   (literals of lists, maps and GStrings, ranges, conversions, regex operators,
