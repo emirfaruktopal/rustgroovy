@@ -1,0 +1,7 @@
+{
+  "script_hash": "0dc3dfb7f3214288",
+  "stdout": "0 true yes Serializable\n1 true yes Serializable\n2 true yes Serializable\n3 true yes Serializable\n4 true yes Serializable\n5 true yes Serializable\n6 false no Iterable\n7 true yes Serializable\n8 false no Iterable\n9 true yes Serializable\n10 false no Iterable\n11 true yes Serializable\n12 true yes Serializable\n13 true yes Serializable\n14 true yes Serializable\n15 true yes Serializable\n16 true yes Serializable\n17 true yes Serializable\nObject Serializable\ntext\nGroovyCastException\nComparable\nSerializable\n",
+  "ending": {
+    "status": "completed"
+  }
+}

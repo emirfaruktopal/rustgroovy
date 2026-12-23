@@ -583,7 +583,59 @@ impl Class {
             _ => {
                 self.superclass().is_some_and(|class| class.extends(other))
                     || self.interfaces().iter().any(|i| i.extends(other))
+                    || (other.is_serializable() && self.serializable().is_some())
             }
         }
+    }
+
+    /// Whether this is `java.io.Serializable` itself.
+    pub(crate) fn is_serializable(self) -> bool {
+        matches!(self, Self::Defined(definition) if definition.name == "java.io.Serializable")
+    }
+
+    /// For a class of Java or Groovy that is `Serializable`, how many classes
+    /// and interfaces up that is.
+    pub(crate) fn serializable(self) -> Option<u64> {
+        Some(match self {
+            Self::Boolean
+            | Self::Character
+            | Self::Number
+            | Self::String
+            | Self::GString
+            | Self::StringBuffer
+            | Self::StringBuilder
+            | Self::Class
+            | Self::ArrayList
+            | Self::GroupList
+            | Self::ArraysList
+            | Self::HashMap
+            | Self::TreeMap
+            | Self::UnmodifiableMap
+            | Self::HashSet
+            | Self::IntRange
+            | Self::NumberRange
+            | Self::BitSet
+            | Self::Pattern
+            | Self::File
+            | Self::LocalDate
+            | Self::LocalTime
+            | Self::LocalDateTime
+            | Self::Duration
+            | Self::Period
+            | Self::Locale => 1,
+            Self::GStringImpl
+            | Self::Tuple2
+            | Self::LinkedHashMap
+            | Self::LinkedHashSet
+            | Self::DayOfWeek
+            | Self::Month
+            | Self::ChronoUnit
+            | Self::RoundingMode
+            | Self::Closure => 2,
+            Self::UnmodifiableList => 3,
+            _ if self.superclass() == Some(Self::Number) => 2,
+            _ if self.element().is_some() => 1,
+            _ => return None,
+        })
     }
 }

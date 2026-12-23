@@ -134,6 +134,7 @@ impl State {
             closure: Value::Null,
             this: Value::Script,
             class: None,
+            casts: Vec::new(),
             kept: Vec::new(),
             records: Vec::new(),
             categories: Vec::new(),
@@ -208,6 +209,8 @@ struct Interpreter<'a> {
     this: Value,
     /// The class whose code runs, or `None` for the script.
     class: Option<usize>,
+    /// The arguments on the stack that are written as casts, by their places.
+    casts: Vec<(usize, Class)>,
     /// Values that library methods still need.
     kept: Vec<Value>,
     /// The values of the parts of the running assertions, and the columns

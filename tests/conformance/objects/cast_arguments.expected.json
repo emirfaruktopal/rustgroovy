@@ -1,0 +1,7 @@
+{
+  "script_hash": "a0fa1fdc40b825f9",
+  "stdout": "[byte, byte, Comparable, Exception, IOException]\n[byte, Comparable, byte]\n[String, IOException]\n[Exception, IOException]\nbyte\n[byte, Comparable]\n[byte, byte, byte, Comparable]\n[byte, Round byte]\n[byte, Exception, byte]\nonly\nMissingMethodException\nfixed\nfixed\nMissingMethodException\n[byte, Object, Object]\nclosure\nMissingMethodException\n",
+  "ending": {
+    "status": "completed"
+  }
+}

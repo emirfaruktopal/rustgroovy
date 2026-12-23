@@ -359,11 +359,15 @@ pub(crate) enum Op {
     },
 }
 
+/// The arguments that are written as casts, with the classes of those.
+pub(crate) type Casts = Vec<(usize, Class)>;
+
 /// A call of a method by its name.
 pub(crate) struct Site<'a> {
     pub(crate) name: &'a str,
     pub(crate) functions: &'a [usize],
-    pub(crate) args: &'a [Expr],
+    pub(crate) args: usize,
+    pub(crate) casts: Casts,
     /// The only method that can be meant, if the registers of the arguments can
     /// become its parameters.
     pub(crate) direct: Option<&'a hir::Function>,
@@ -409,6 +413,7 @@ pub(crate) struct Special<'a> {
     pub(crate) head: usize,
     pub(crate) args: usize,
     pub(crate) is_spread: bool,
+    pub(crate) casts: Casts,
 }
 
 /// A `new Type(args)`.
@@ -808,7 +813,7 @@ impl<'a> Compiler<'a, '_> {
                 name,
                 args,
                 access,
-            } if is_plain(args) => {
+            } if is_simple(args) || (is_plain(args) && *access != Access::Spread) => {
                 let start = self.temporary();
                 self.value_in(object, start);
                 let end = self.label();
@@ -824,7 +829,7 @@ impl<'a> Compiler<'a, '_> {
                 self.emit(op, span);
                 self.place(end);
             }
-            ExprKind::CallSuper(name, args) if is_plain(args) => {
+            ExprKind::CallSuper(name, args) if is_simple(args) => {
                 let start = self.values(args);
                 let site = self.site(name, &[], args);
                 self.emit(Op::CallSuper { site, dst, start }, span);
@@ -834,7 +839,7 @@ impl<'a> Compiler<'a, '_> {
                 args,
                 outer,
                 constant,
-            } if is_plain(args) => {
+            } if is_simple(args) => {
                 let start = self.free as Register;
                 if let Some(outer) = outer {
                     let register = self.temporary();
@@ -850,7 +855,7 @@ impl<'a> Compiler<'a, '_> {
                 let new = self.code.news.len() as u32 - 1;
                 self.emit(Op::New { new, dst, start }, span);
             }
-            ExprKind::CallConstructor { is_super, args } if is_plain(args) => {
+            ExprKind::CallConstructor { is_super, args } if is_simple(args) => {
                 let op = Op::Construct {
                     is_super: *is_super,
                     args: args.len() as u16,
@@ -1168,6 +1173,10 @@ impl<'a> Compiler<'a, '_> {
             head,
             args: args.len(),
             is_spread,
+            casts: match is_spread {
+                true => Vec::new(),
+                false => casts(args),
+            },
         });
         let call = self.code.specials.len() as u32 - 1;
         self.emit(Op::CallSpecial { call, dst, start }, expr.span);
@@ -1289,7 +1298,8 @@ impl<'a> Compiler<'a, '_> {
         self.code.sites.push(Site {
             name,
             functions,
-            args,
+            args: args.len(),
+            casts: casts(args),
             direct: self.direct(name, functions, args.len()),
             found: Cell::new(None),
         });
@@ -1858,6 +1868,20 @@ pub(crate) fn message_of(assertion: &Stmt) -> Option<&Expr> {
         }
         _ => None,
     }
+}
+
+/// Whether the classes of the arguments are all that matters for a call.
+fn is_simple(args: &[Expr]) -> bool {
+    is_plain(args) && casts(args).is_empty()
+}
+
+fn casts(args: &[Expr]) -> Casts {
+    let args = args.iter().enumerate();
+    args.filter_map(|(index, arg)| match arg.kind {
+        ExprKind::Cast(class, _) | ExprKind::As(class, _) => Some((index, class)),
+        _ => None,
+    })
+    .collect()
 }
 
 fn is_plain(args: &[Expr]) -> bool {

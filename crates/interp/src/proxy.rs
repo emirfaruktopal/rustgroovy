@@ -39,6 +39,83 @@ impl Interpreter<'_> {
         self.call_value(object, name, start)
     }
 
+    /// What the choice of a method depends on in the arguments from `start` on.
+    pub(crate) fn arguments(&self, start: usize) -> Vec<Argument> {
+        let args = self.stack[start..].iter().enumerate();
+        args.map(|(index, arg)| {
+            let casts = self.casts.iter();
+            let mut casts =
+                casts.filter(|(at, class)| *at == start + index && !class.is_abstract());
+            match casts.next() {
+                Some((_, class)) => Some(*class).into(),
+                None => self.argument(*arg),
+            }
+        })
+        .collect()
+    }
+
+    /// Chooses among methods with these parameters for the arguments from
+    /// `start` on.
+    pub(crate) fn choose(&self, params: &[&[Class]], start: usize) -> Result<Choice> {
+        let mut casts = self.casts.iter().filter(|(at, _)| *at >= start);
+        if params.len() > 1 && casts.any(|(_, class)| class.is_abstract()) {
+            return self.refuse("a cast that chooses between several methods");
+        }
+        let choice = choose(params, &self.arguments(start));
+        if let Choice::Method(index) = choice
+            && self.has_casts(start)
+        {
+            let mut given = params[index].iter().zip(&self.stack[start..]);
+            if given.any(|(param, arg)| param.is_primitive() && *arg == Value::Null) {
+                return self.refuse("a cast of null for a parameter of a primitive type");
+            }
+        }
+        Ok(choice)
+    }
+
+    /// Makes a call with arguments from `start` on, some of which are written as
+    /// casts.
+    #[inline(always)]
+    pub(crate) fn with_casts(
+        &mut self,
+        casts: &[(usize, Class)],
+        start: usize,
+        call: impl FnOnce(&mut Self) -> Result<Value>,
+    ) -> Result<Value> {
+        if casts.is_empty() {
+            return call(self);
+        }
+        let count = self.casts.len();
+        let casts = casts.iter().map(|&(index, class)| (start + index, class));
+        self.casts.extend(casts);
+        let result = call(self);
+        self.casts.truncate(count);
+        result
+    }
+
+    /// Whether an argument from `start` on is written as a cast.
+    pub(crate) fn has_casts(&self, start: usize) -> bool {
+        self.casts.iter().any(|(at, _)| *at >= start)
+    }
+
+    /// Makes the values of the arguments from `start` on decide instead of
+    /// their casts. Returns whether that changes anything.
+    pub(crate) fn drop_casts(&mut self, start: usize) -> bool {
+        let count = self.casts.len();
+        self.casts.retain(|(at, _)| *at < start);
+        self.casts.len() < count
+    }
+
+    /// Keeps the casts of arguments that were copied to another place.
+    pub(crate) fn copy_casts(&mut self, from: usize, to: usize) {
+        for index in 0..self.casts.len() {
+            let (at, class) = self.casts[index];
+            if (from..to).contains(&at) {
+                self.casts.push((to + at - from, class));
+            }
+        }
+    }
+
     /// What the choice of a method depends on in an argument.
     pub(crate) fn argument(&self, value: Value) -> Argument {
         let heap = &self.state.heap;

@@ -19,7 +19,8 @@ pub enum Choice {
 /// What the choice of a method depends on in an argument.
 #[derive(Debug, Clone, Copy)]
 pub struct Argument {
-    /// The class, or `None` for `null`.
+    /// The class, or `None` for `null`. For an argument that is written as a
+    /// cast, this is the class of the cast, which can be a primitive type.
     pub class: Option<Class>,
     /// For a closure, the number of its parameters if there is only one.
     pub params: Option<usize>,
@@ -55,6 +56,13 @@ pub fn choose(methods: &[&[Class]], args: &[Argument]) -> Choice {
             _ => Choice::Ambiguous,
         };
     }
+    let is_assignable = |param: Class, arg: Option<Class>| match arg {
+        // Groovy does not look at the interfaces of a primitive type.
+        Some(arg) if arg.is_primitive() => {
+            !param.is_interface() && is_assignable(param, Some(arg.boxed()))
+        }
+        _ => is_assignable(param, arg),
+    };
     let accepts = |params: &[Class]| {
         if collects(params, args) {
             let (last, fixed) = params.split_last().unwrap_or((&Class::Object, &[]));
@@ -201,7 +209,7 @@ fn distance(param: Class, arg: Argument) -> u64 {
         return match param {
             _ if param.is_interface() => 2,
             Class::Object => 1,
-            _ => (2 * superclasses(param)) << OBJECT_SHIFT,
+            _ => (2 * superclasses_of_type(param)) << OBJECT_SHIFT,
         };
     };
     let is_closure = arg == Class::Closure && !arg.extends(param);
@@ -218,7 +226,10 @@ fn distance(param: Class, arg: Argument) -> u64 {
     if param.is_interface() {
         return interface_distance(arg, param);
     }
-    if let Some((_, row)) = DISTANCES.iter().find(|(class, _)| *class == arg)
+    if arg.is_primitive() && param == arg.boxed() {
+        return 1 << PRIMITIVE_SHIFT;
+    }
+    if let Some((_, row)) = DISTANCES.iter().find(|(class, _)| *class == arg.boxed())
         && let Some(column) = CLASSES.iter().position(|class| *class == param)
     {
         return row[column] << PRIMITIVE_SHIFT;
@@ -226,7 +237,7 @@ fn distance(param: Class, arg: Argument) -> u64 {
     let steps = match (arg, param) {
         (Class::GStringImpl, Class::String) => 3 + 2,
         (_, Class::Object) if arg.element().is_some() => 3 + 4,
-        _ => 3 * (superclasses(arg) - superclasses(param)),
+        _ => 3 * (superclasses(arg) - superclasses_of_type(param)),
     };
     (CLASSES.len() as u64 + 1 + steps) << OBJECT_SHIFT
 }
@@ -247,22 +258,30 @@ fn longest_way(class: Class, interface: Class) -> Option<u64> {
 /// The length of the longest way from a class to an interface that it implements.
 fn interface_distance(class: Class, interface: Class) -> u64 {
     use Class::{
-        ArrayList, CharSequence, Collection, EmptyRange, EntrySet, GStringImpl, HashMap, HashSet,
-        IntRange, Iterable, KeySet, LinkedHashMap, LinkedHashSet, List, Map, MapEntry, NumberRange,
-        ObjectRange, Range, Set, StringBuffer, StringBuilder, SubList, TreeMap, Values,
+        ArrayList, ArraysList, CharSequence, Collection, EmptyRange, EntrySet, GStringImpl,
+        GroupList, HashMap, HashSet, IntRange, Iterable, KeySet, LinkedHashMap, LinkedHashSet,
+        List, Map, MapEntry, NumberRange, ObjectRange, Range, Set, StringBuffer, StringBuilder,
+        SubList, TreeMap, Tuple2, UnmodifiableList, Values,
     };
+    if interface.is_serializable()
+        && let Some(steps) = class.serializable()
+    {
+        return steps;
+    }
     if let Class::Defined(_) = class {
         return longest_way(class, interface).unwrap_or(1);
     }
     match (class, interface) {
-        (ArrayList | SubList | IntRange | NumberRange | ObjectRange | EmptyRange, _) => {
-            match interface {
-                Iterable => 5,
-                Collection => 4,
-                List => 2,
-                _ => 1,
-            }
-        }
+        (
+            ArrayList | GroupList | ArraysList | UnmodifiableList | Tuple2 | SubList | IntRange
+            | NumberRange | ObjectRange | EmptyRange,
+            _,
+        ) => match interface {
+            Iterable => 5,
+            Collection => 4,
+            List => 2,
+            _ => 1,
+        },
         (LinkedHashSet, Iterable) => 5,
         (LinkedHashSet, Collection) => 4,
         (LinkedHashSet, Set) => 3,
@@ -277,12 +296,20 @@ fn interface_distance(class: Class, interface: Class) -> u64 {
         (MapEntry, _) | (GStringImpl, _) => 2,
         (StringBuffer | StringBuilder, CharSequence) => 2,
         (_, Range) => 1,
-        (Class::Closure, _) if interface.name() == "java.util.concurrent.Callable" => 2,
+        (Class::LocalDate | Class::LocalDateTime, Class::Comparable) => 2,
+        (_, Class::Comparable) if class.is_enum() => 2,
+        (Class::Closure, _) if interface.name() == "java.util.concurrent.Callable" => 3,
+        (Class::Closure, _) => 2,
         _ => 1,
     }
 }
 
-/// How many classes are above this one.
+/// The same for the type of a parameter, which can be `Closure` itself.
+fn superclasses_of_type(class: Class) -> u64 {
+    superclasses(class) - u64::from(class == Class::Closure)
+}
+
+/// How many classes are above the class of a value.
 fn superclasses(class: Class) -> u64 {
     match class.boxed() {
         Class::Object => 0,
@@ -296,7 +323,7 @@ fn superclasses(class: Class) -> u64 {
         // Every closure has a class of its own.
         Class::Closure => 3,
         class if class.is_number() && class != Class::Number => 2,
-        class if class.is_java() => 1 + class.superclass().map_or(0, superclasses),
+        Class::Defined(_) => 1 + class.superclass().map_or(0, superclasses),
         _ => 1,
     }
 }

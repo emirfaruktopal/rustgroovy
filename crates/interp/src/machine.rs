@@ -369,7 +369,7 @@ impl<'a> Interpreter<'a> {
                         let this = self.this;
                         if let Some((function, callee)) = self.method_at(site, this, from) {
                             let scope = (Value::Null, this, function.class);
-                            enter!(function, callee, scope, dst, from, site.args.len());
+                            enter!(function, callee, scope, dst, from, site.args);
                         }
                     } else if let Some(function) = site.direct
                         && (self.closure == Value::Null || self.has_plain_scope(self.closure))
@@ -377,11 +377,19 @@ impl<'a> Interpreter<'a> {
                         && let Ok(callee) = self.code_of(&function.body)
                     {
                         let scope = (Value::Null, Value::Script, None);
-                        enter!(function, callee, scope, dst, from, site.args.len());
+                        enter!(function, callee, scope, dst, from, site.args);
                     }
                     let top = self.stack.len();
-                    self.stack.extend_from_within(from..from + site.args.len());
-                    let result = self.call_name(site.name, site.functions, site.args, top);
+                    self.stack.extend_from_within(from..from + site.args);
+                    let result = self.with_casts(&site.casts, top, |this| {
+                        if is_method
+                            && !site.casts.is_empty()
+                            && let Some(class) = this.static_only(site.name)
+                        {
+                            return this.call_value(class, site.name, top);
+                        }
+                        this.call_name(site.name, site.functions, top)
+                    });
                     let value = check!(result);
                     clean!();
                     register!(dst) = value;
@@ -390,12 +398,13 @@ impl<'a> Interpreter<'a> {
                     let site = &code.sites[site as usize];
                     let receiver = register!(start);
                     let from = base + usize::from(start) + 1;
-                    let count = site.args.len();
+                    let count = site.args;
                     if let Some((function, callee)) = self.method_at(site, receiver, from) {
                         let scope = (Value::Null, receiver, function.class);
                         enter!(function, callee, scope, dst, from, count);
                     }
                     if site.name == "call"
+                        && site.casts.is_empty()
                         && let Some((function, shared)) = self.closure_at(receiver, from, count)
                         && let Ok(callee) = self.code_of(&function.body)
                     {
@@ -412,14 +421,17 @@ impl<'a> Interpreter<'a> {
                     }
                     let top = self.stack.len();
                     self.stack.extend_from_within(from..from + count);
-                    let value = check!(self.call_value(receiver, site.name, top));
+                    let result = self.with_casts(&site.casts, top, |this| {
+                        this.call_value(receiver, site.name, top)
+                    });
+                    let value = check!(result);
                     clean!();
                     register!(dst) = value;
                 }
                 Op::CallEach { site, dst, start } => {
                     let site = &code.sites[site as usize];
                     let from = base + usize::from(start) + 1;
-                    let args = self.stack[from..from + site.args.len()].to_vec();
+                    let args = self.stack[from..from + site.args].to_vec();
                     let result = self.spread(register!(start), |this, item| {
                         this.invoke(item, site.name, &args)
                     });
@@ -431,7 +443,7 @@ impl<'a> Interpreter<'a> {
                     let site = &code.sites[site as usize];
                     let from = base + usize::from(start);
                     let top = self.stack.len();
-                    self.stack.extend_from_within(from..from + site.args.len());
+                    self.stack.extend_from_within(from..from + site.args);
                     let value = check!(self.call_super(site.name, top));
                     clean!();
                     register!(dst) = value;
@@ -876,7 +888,7 @@ impl<'a> Interpreter<'a> {
         let method = match site.found.get() {
             Some(found) if found.key == key => found.method,
             _ => {
-                let method = self.find_method(index, site.name, site.args.len());
+                let method = self.find_method(index, site.name, site.args);
                 site.found.set(Some(Found { key, method }));
                 method
             }
@@ -972,6 +984,7 @@ impl<'a> Interpreter<'a> {
         });
         let start = self.stack.len();
         self.stack.extend_from_within(from..from + new.args);
+        self.copy_casts(from, start);
         self.construct(new.class, start, outer, constant)
     }
 

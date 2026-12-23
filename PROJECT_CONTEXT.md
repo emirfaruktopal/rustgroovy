@@ -58,7 +58,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/` — the crates above; integration tests in `crates/*/tests`.
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 175 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 177 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `jvm`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -98,8 +98,8 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `dfa41ac` (phase 7 step 5) is pushed; step 6 is
-committed locally, not pushed. All code runs as bytecode, and the tree walker is gone.
+Groovy. Everything up to `669e1ed` (phase 7 step 6) is pushed; the fix for casts in
+arguments is committed locally, not pushed. All code runs as bytecode, and the tree walker is gone.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -172,22 +172,22 @@ approves each step before it starts:
 4. Java exceptions in `try`/`catch` — done (`af08569`). The
    release of unused Java objects came with step 3
 5. Closures as Java interfaces, called back by Java — done (`dfa41ac`)
-6. Three scripts with real libraries compared with Groovy, CI, documents — done,
-   committed locally, not pushed
+6. Three scripts with real libraries compared with Groovy, CI, documents — done
+   (`669e1ed`)
 
 Out of scope: `@Grab`, extending Java classes, closures called from other
 threads, Gradle and Jenkins.
 
 Last verified on 2026-12-23 on Linux: fmt and clippy clean; `cargo test
 --workspace` 116 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 175 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 175 verified, 0 stale. Step 6 has only run on Linux, with
-Java 17, 21 and 27; steps 2 to 5 also passed on Windows in CI.
+`--always-collect`, and with the release build) 177 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 177 verified, 0 stale. The fix for casts has only run on Linux, with
+Java 17, 21 and 27; steps 2 to 6 also passed on Windows in CI.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
 `errors/file_not_found` got the wording of Windows for a missing file. The CI
 runs since the fix (`7566a8c`, `d0b1434`, `b0673f6`, `439b187`, `8a7b2ff`, `141398d`,
-`9b114c8`, `38d3e53`, `2193d56`, `5261b08`, `9e55cd7`, `1276dde`, `aaf656b`, `6d57e98`, `3cf0f0a`, `dc87206`, `7e836e7`, `af08569`, `dfa41ac`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
+`9b114c8`, `38d3e53`, `2193d56`, `5261b08`, `9e55cd7`, `1276dde`, `aaf656b`, `6d57e98`, `3cf0f0a`, `dc87206`, `7e836e7`, `af08569`, `dfa41ac`, `669e1ed`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
 GitHub had no runner, so those runs count as failed.
 
 ## Known limitations and issues
@@ -201,9 +201,11 @@ Verified on 2026-12-22:
   `@DelegatesTo`, `type`/`method`/`arguments` of a missing member's exception,
   and what `docs/compatibility.md` lists (for example `JsonGenerator`, script
   objects in `toJson`, `LocalDate.now()`, time zones, `Year`, `ChronoField`).
-- **Wrong method for a cast argument:** `x.f((byte) 1)` or `x.f('a' as char)` can
-  choose `f(Comparable)` where Apache Groovy chooses `f(int)` or `f(char)`. Concerns
-  classes of scripts and of Java. Older than the bridge. Not yet fixed.
+- **Null for `Float` or `BigDecimal`:** `f(null)` chooses `f(BigDecimal)` over
+  `f(Float)`; Apache Groovy chooses `Float`, and throws for `Float` and `BigInteger`.
+  Not yet fixed.
+- **`String.valueOf((Integer) null)`** returns null; Apache Groovy throws
+  `NullPointerException`. Not yet fixed.
 - **Bridge to Java:** `docs/compatibility.md` lists what is refused, for example
   a GString that a closure returns to Java. A call or callback gets slower with the size
   of the collections that both sides share.
@@ -349,6 +351,18 @@ Apache-2.0 and a provisional name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-23** — Fixed the choice of methods for arguments that are written as
+  casts. Groovy looks at the class of the cast, not of the value: this concerns
+  `(byte) 1`, but also `(String) null` and `(Exception) error`, in calls of methods,
+  closures, constructors, `super` and Java classes. Only calls on objects of script
+  classes and of script methods try again with the value. The interpreter keeps the
+  casts of running calls in `casts`, by their place on the stack. Library classes are
+  `Serializable` now; before, `'a' instanceof Serializable` was false and a method
+  with such a parameter was not found. Checked against the compiled
+  `MetaClassHelper` of Groovy, with 3,289 pairs of parameter types and 8,064 random
+  calls; the only differences left are two with null, listed under known
+  limitations. `cargo speed` is within 4 % of `669e1ed`. New cases:
+  `objects/cast_arguments`, `objects/serializable`.
 - **2026-12-23** — Phase 7 step 6, and the end of the phase. Three scripts were
   written for libraries that come with Groovy: file checksums (`commons-codec`), a
   configuration as YAML and JSON (`snakeyaml`, `gson`) and command line options

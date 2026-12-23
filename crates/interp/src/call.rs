@@ -5,10 +5,10 @@
 
 use rustgroovy_runtime::{
     Choice, Class, ClosureKind, Fault, Heap, Host, Json, Object, Result, Signature, Value, cast,
-    cast_argument, choose, collects, has_method, is_assignable, map_get, map_put, missing_call,
+    cast_argument, collects, has_method, is_assignable, map_get, map_put, missing_call,
     missing_function, missing_method, script_accepts_call, script_has_method, to_text,
 };
-use rustgroovy_sema::hir::{self, Expr, ExprKind};
+use rustgroovy_sema::hir;
 use rustgroovy_sema::is_closure_method;
 use rustgroovy_stdlib::{call_method, sprintf};
 
@@ -27,8 +27,10 @@ impl<'a> Interpreter<'a> {
     ) -> Result<T> {
         let start = self.stack.len();
         let kept = self.kept.len();
+        let casts = self.casts.len();
         self.stack.extend_from_slice(args);
         let result = call(self, start)?;
+        self.casts.truncate(casts);
         self.stack.truncate(start);
         self.kept.truncate(kept);
         Ok(result)
@@ -44,7 +46,6 @@ impl<'a> Interpreter<'a> {
         &mut self,
         name: &str,
         functions: &[usize],
-        arg_exprs: &[Expr],
         start: usize,
     ) -> Result<Value> {
         let closure = self.closure;
@@ -59,7 +60,7 @@ impl<'a> Interpreter<'a> {
             functions
         };
         let result = if self.has_plain_scope(closure) {
-            self.call_script(name, functions, arg_exprs, start)?
+            self.call_script(name, functions, start)?
         } else {
             self.call_in_closure(closure, name, start)?
         };
@@ -70,12 +71,7 @@ impl<'a> Interpreter<'a> {
     }
 
     /// `"$name"(args)`
-    pub(crate) fn call_computed_name(
-        &mut self,
-        name: &str,
-        arg_exprs: &[Expr],
-        start: usize,
-    ) -> Result<Value> {
+    pub(crate) fn call_computed_name(&mut self, name: &str, start: usize) -> Result<Value> {
         if self.closure != Value::Null && is_closure_method(name) {
             return self.call_value(self.closure, name, start);
         }
@@ -83,7 +79,7 @@ impl<'a> Interpreter<'a> {
             Some(_) => Vec::new(),
             None => self.functions_named(name),
         };
-        self.call_name(name, &functions, arg_exprs, start)
+        self.call_name(name, &functions, start)
     }
 
     /// Calls a method of the script, or a closure in one of its variables.
@@ -92,11 +88,10 @@ impl<'a> Interpreter<'a> {
         &mut self,
         name: &str,
         functions: &[usize],
-        arg_exprs: &[Expr],
         start: usize,
     ) -> Result<Option<Value>> {
         if !functions.is_empty()
-            && let Some((function, used)) = self.choose_function(functions, arg_exprs, start)?
+            && let Some((function, used)) = self.choose_function(functions, start)?
         {
             let args = &self.stack[start..];
             if *self.built_in[functions[0]].get_or_init(|| script_has_method(name))
@@ -120,7 +115,7 @@ impl<'a> Interpreter<'a> {
             // The items of a single list can be the arguments.
             let items = rustgroovy_runtime::items_of(self, list)?;
             let found = self.with_args(&items, |this, start| {
-                let Some((function, used)) = this.choose_function(functions, &[], start)? else {
+                let Some((function, used)) = this.choose_function(functions, start)? else {
                     return Ok(None);
                 };
                 this.check_unpacked(function, used, start)?;
@@ -217,6 +212,9 @@ impl<'a> Interpreter<'a> {
         let [used] = &function.overloads[..] else {
             return None;
         };
+        if self.has_casts(start) {
+            return None;
+        }
         let args = &self.stack[start..];
         let accepts = |(&param, arg): (&usize, &Value)| {
             let param = function.params[param].class;
@@ -228,14 +226,8 @@ impl<'a> Interpreter<'a> {
     }
 
     /// Finds the method for a call without a receiver.
-    fn choose_function(
-        &mut self,
-        functions: &[usize],
-        arg_exprs: &[Expr],
-        start: usize,
-    ) -> Result<Option<Target<'a>>> {
+    fn choose_function(&mut self, functions: &[usize], start: usize) -> Result<Option<Target<'a>>> {
         let program = self.program;
-        let args = self.stack.len() - start;
         if let [index] = functions
             && let function = &program.functions[*index]
             && let Some(used) = self.only_variant(function, start)
@@ -254,39 +246,11 @@ impl<'a> Interpreter<'a> {
             .collect();
         let params: Vec<_> = overloads.iter().map(param_classes).collect();
         let params: Vec<&[Class]> = params.iter().map(|params| &params[..]).collect();
-        let is_spread = |arg: &Expr| matches!(arg.kind, ExprKind::Spread(_));
-        let arg_exprs = match arg_exprs.iter().any(is_spread) {
-            true => &[],
-            false => arg_exprs,
-        };
-        let mut classes = Vec::with_capacity(args);
-        for (index, arg) in self.stack[start..].iter().enumerate() {
-            let class = arg.class(&self.state.heap);
-            let Some(cast) = arg_exprs.get(index).and_then(cast_class) else {
-                classes.push(self.argument(*arg));
-                continue;
-            };
-            // Groovy looks for a method for the class of the cast.
-            let accepts = |class| {
-                params
-                    .iter()
-                    .any(|params| params.get(index) == Some(&class))
-            };
-            let decides = if cast.is_primitive() {
-                accepts(cast) && accepts(cast.boxed())
-            } else {
-                cast.is_abstract() && params.len() > 1
-            };
-            if decides {
-                return self.refuse("a cast that chooses between several methods");
-            }
-            classes.push(
-                class
-                    .or(Some(cast).filter(|cast| !cast.is_abstract()))
-                    .into(),
-            );
+        let mut choice = self.choose(&params, start)?;
+        if choice == Choice::None && self.drop_casts(start) {
+            choice = self.choose(&params, start)?;
         }
-        match choose(&params, &classes) {
+        match choice {
             Choice::Method(index) => Ok(Some(overloads[index])),
             Choice::None => Ok(None),
             Choice::Ambiguous => self.refuse("calls that several methods accept equally well"),
@@ -477,7 +441,9 @@ impl<'a> Interpreter<'a> {
         };
         if let ClosureKind::Code { index, .. } = closure.kind {
             let args = self.stack.len() - start;
-            if let Some((function, shared)) = self.closure_at(value, start, args) {
+            if !self.has_casts(start)
+                && let Some((function, shared)) = self.closure_at(value, start, args)
+            {
                 return self.run_closure(value, function, start, shared);
             }
             let function = &self.program.closures[index].function;
@@ -637,7 +603,7 @@ impl<'a> Interpreter<'a> {
             }
             self.stack.truncate(start);
         }
-        if self.stack[start..] == [Value::Null] {
+        if self.stack[start..] == [Value::Null] && !self.has_casts(start) {
             return Err(Fault::bare("java.lang.NullPointerException"));
         }
         let own: Vec<_> = signatures(function).collect();
@@ -685,9 +651,7 @@ impl<'a> Interpreter<'a> {
             .collect();
         let params: Vec<_> = overloads.iter().map(param_classes).collect();
         let params: Vec<&[Class]> = params.iter().map(|params| &params[..]).collect();
-        let args = self.stack[start..].iter();
-        let classes: Vec<_> = args.map(|arg| self.argument(*arg)).collect();
-        match choose(&params, &classes) {
+        match self.choose(&params, start)? {
             Choice::Method(index) => Ok(Some(overloads[index].1)),
             Choice::None => Ok(None),
             Choice::Ambiguous => self.refuse("calls that several closures accept equally well"),
@@ -720,7 +684,7 @@ impl<'a> Interpreter<'a> {
                     return Ok(Value::Boolean(other == Value::Script));
                 }
                 let functions = self.functions_named(name);
-                return match self.call_script(name, &functions, &[], start)? {
+                return match self.call_script(name, &functions, start)? {
                     Some(value) => Ok(value),
                     None => Err(self.missing_name(Value::Null, name, start)),
                 };
@@ -820,7 +784,7 @@ impl<'a> Interpreter<'a> {
     ) -> Result<Option<Value>> {
         if closure == Value::Null {
             let functions = self.functions_named(name);
-            return self.call_script(name, &functions, &[], start);
+            return self.call_script(name, &functions, start);
         }
         self.check_stack()?;
         let args = self.args(start);
@@ -830,8 +794,9 @@ impl<'a> Interpreter<'a> {
             if target == Value::Null || target == closure {
                 continue;
             }
-            let found = self.with_args(&args, |this, start| {
-                this.try_call(target, name, start, only_delegate)
+            let found = self.with_args(&args, |this, to| {
+                this.copy_casts(start, to);
+                this.try_call(target, name, to, only_delegate)
             })?;
             if found.is_some() {
                 return Ok(found);
@@ -851,7 +816,7 @@ impl<'a> Interpreter<'a> {
     ) -> Result<Option<Value>> {
         if target == Value::Script {
             let functions = self.functions_named(name);
-            if let Some(value) = self.call_script(name, &functions, &[], start)? {
+            if let Some(value) = self.call_script(name, &functions, start)? {
                 return Ok(Some(value));
             }
             if script_accepts_call(&self.state.heap, name, &self.stack[start..]) {
@@ -947,14 +912,6 @@ pub(crate) fn signatures(function: &hir::Function) -> impl Iterator<Item = Signa
             .map(|&param| function.params[param].class.name())
             .collect(),
     })
-}
-
-/// The class of an argument that is written as a cast.
-fn cast_class(arg: &Expr) -> Option<Class> {
-    match &arg.kind {
-        ExprKind::Cast(class, _) | ExprKind::As(class, _) => Some(*class),
-        _ => None,
-    }
 }
 
 /// Whether Java itself accepts the argument for a parameter of this class.

@@ -109,6 +109,8 @@ impl Interpreter<'_> {
         let top = self.stack.len();
         self.stack.push(receiver);
         self.stack.extend_from_within(start..top);
+        let casts = self.casts.len();
+        self.copy_casts(start, top + 1);
         let program = self.program;
         let functions = methods
             .iter()
@@ -129,6 +131,7 @@ impl Interpreter<'_> {
             }
             other => other.map(|_| None),
         };
+        self.casts.truncate(casts);
         self.stack.truncate(top);
         result
     }

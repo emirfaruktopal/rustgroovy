@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use rustgroovy_jvm::{Callback, Jvm, Method, Reply, Returned};
 use rustgroovy_runtime::{
-    Argument, Choice, Class, Fault, Host, Object, Value, added_overloads, adds_method, cast,
-    cast_argument, choose, collects, has_method, ordered_ids, to_text,
+    Choice, Class, Fault, Host, Object, Value, added_overloads, adds_method, cast, cast_argument,
+    collects, has_method, ordered_ids, to_text,
 };
 use rustgroovy_stdlib::{call_method, get_property};
 
@@ -116,7 +116,7 @@ impl Interpreter<'_> {
                 .chain(&added)
                 .map(|params| &params[..])
                 .collect();
-            return match choose(&params, &self.java_arguments(start)) {
+            return match self.choose(&params, start)? {
                 Choice::Method(0) => self.run_java(&java, method, receiver, start),
                 Choice::Method(_) => self.call_on_collection(receiver, kind, name, &args),
                 _ => self.refuse(&format!("{class}.{name}(), which Groovy has as well")),
@@ -229,14 +229,9 @@ impl Interpreter<'_> {
         Rc::clone(java.expect("only a JVM finds Java classes"))
     }
 
-    fn java_arguments(&self, start: usize) -> Vec<Argument> {
-        let args = self.stack[start..].iter();
-        args.map(|arg| self.argument(*arg)).collect()
-    }
-
     fn choose_java<'m>(&self, methods: &[&'m Method], start: usize) -> Result<Option<&'m Method>> {
         let mut params: Vec<_> = methods.iter().map(|method| method.params.clone()).collect();
-        let args = self.java_arguments(start);
+        let args = self.arguments(start);
         let java = self.jvm();
         for (index, arg) in args.iter().enumerate() {
             let Some(class) = arg.class else { continue };
@@ -253,7 +248,7 @@ impl Interpreter<'_> {
             }
         }
         let params: Vec<&[Class]> = params.iter().map(|params| &params[..]).collect();
-        match choose(&params, &args) {
+        match self.choose(&params, start)? {
             Choice::None => Ok(None),
             Choice::Ambiguous => self.refuse("calls that several methods accept equally well"),
             Choice::Method(index) if methods[index].is_hidden => {
@@ -272,7 +267,7 @@ impl Interpreter<'_> {
     ) -> Result<Value> {
         let params = &method.params;
         let fixed = params.len().saturating_sub(1);
-        let rest = collects(params, &self.java_arguments(start)).then_some(fixed);
+        let rest = collects(params, &self.arguments(start)).then_some(fixed);
         // A single parameter receives null if the argument is missing.
         while rest.is_none() && self.stack.len() - start < params.len() {
             self.stack.push(Value::Null);

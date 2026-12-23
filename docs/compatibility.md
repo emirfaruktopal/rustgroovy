@@ -121,9 +121,12 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
 
 ## Known differences
 
-- For an argument that the call itself casts to a primitive type, such as
-  `x.f((byte) 1)`, Apache Groovy prefers parameters of primitive types. Here the
-  call can choose a method for `Comparable` or another interface instead.
+- The class of an argument that is written as a cast decides which method a call
+  means, as in Apache Groovy. Refused are casts to interfaces, `Object` or `Number`
+  if there are several methods, and a cast of null for a primitive parameter, as in
+  `f((Integer) null)` for `f(int x)`.
+- If only null is given, a method for `BigInteger` or `BigDecimal` wins over one for
+  `Float`. Apache Groovy finds the first ambiguous and chooses `Float` in the second.
 - A constructor whose default value uses another parameter with a default value
   (`A(a, b = a + 1, c = b)`) works here as in a method. The compiler of Apache
   Groovy refuses it unless the value is just that parameter and its default is a

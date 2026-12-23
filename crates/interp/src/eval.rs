@@ -89,12 +89,16 @@ impl Interpreter<'_> {
         } else {
             self.stack.extend_from_within(first..first + call.args);
         }
+        self.with_casts(&call.casts, start, |this| {
+            this.run_special(call, top, start)
+        })
+    }
+
+    fn run_special(&mut self, call: &Special, top: usize, start: usize) -> Result<Value> {
         match &call.expr.kind {
             ExprKind::Call {
-                name,
-                functions,
-                args,
-            } => self.call_name(name, functions, args, start),
+                name, functions, ..
+            } => self.call_name(name, functions, start),
             ExprKind::CallMethod { name, access, .. } => {
                 self.call_on(self.stack[top], name, *access, start)
             }
@@ -118,12 +122,13 @@ impl Interpreter<'_> {
                 self.create(&new, top)
             }
             ExprKind::CallFunctional(call) => {
+                self.drop_casts(start);
                 self.call_functional(self.stack[top], &call.name, &call.params, start)
             }
             ExprKind::Computed(member) => {
                 let name = self.name_of(self.stack[top + 1]);
                 match (&member.object, &member.args) {
-                    (None, Some(args)) => self.call_computed_name(&name, args, start),
+                    (None, Some(_)) => self.call_computed_name(&name, start),
                     _ => self.call_on(self.stack[top], &name, member.access, start),
                 }
             }
@@ -142,7 +147,16 @@ impl Interpreter<'_> {
             return self.call_value(object, name, start);
         }
         let args = self.args(start);
-        self.spread(object, |this, item| this.invoke(item, name, &args))
+        // Groovy forgets the casts after the first call.
+        let mut from = Some(start);
+        self.spread(object, |this, item| {
+            this.with_args(&args, |this, start| {
+                if let Some(from) = from.take() {
+                    this.copy_casts(from, start);
+                }
+                this.call_value(item, name, start)
+            })
+        })
     }
 
     /// Adds the items of `*value` to a list.

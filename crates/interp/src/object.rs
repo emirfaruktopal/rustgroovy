@@ -6,7 +6,7 @@ use std::rc::Rc;
 use rustgroovy_ast::Visibility;
 use rustgroovy_runtime::{
     Array, Choice, Class, ClassKind, Fault, Instance, Object, Result, Value, capitalized, cast,
-    cast_argument, choose, decapitalized, entry_value, has_library_method, has_method, items_of,
+    cast_argument, decapitalized, entry_value, has_library_method, has_method, items_of,
     library_overloads, missing_in_class, missing_in_object, to_text, type_list,
 };
 use rustgroovy_sema::hir::{self, Action, OUTER_FIELD};
@@ -325,11 +325,7 @@ impl<'a> Interpreter<'a> {
             }
         }
         let params: Vec<&[Class]> = variants.iter().map(|(_, _, params)| &params[..]).collect();
-        let classes: Vec<_> = self.stack[start..]
-            .iter()
-            .map(|arg| self.argument(*arg))
-            .collect();
-        match choose(&params, &classes) {
+        match self.choose(&params, start)? {
             Choice::Method(chosen) => {
                 let (number, used, _) = variants.swap_remove(chosen);
                 Ok(Some((number, used)))
@@ -481,6 +477,14 @@ impl<'a> Interpreter<'a> {
         {
             return Ok(Some(value));
         }
+        // Groovy only tries again without the casts for objects.
+        if !is_class
+            && self.drop_casts(start)
+            && let Some(value) =
+                self.call_candidates(receiver, candidates, library, name, start, false)?
+        {
+            return Ok(Some(value));
+        }
         let args = self.args(start);
         if !is_class
             && let [list] = args[..]
@@ -506,6 +510,7 @@ impl<'a> Interpreter<'a> {
             let value = self.read_property(receiver, name)?;
             if value.is(&self.state.heap, Class::Closure) {
                 self.kept.push(value);
+                self.drop_casts(start);
                 // If the closure does not take the arguments, the method is missing.
                 return match self.call_closure(value, start, "doCall") {
                     Err(fault) if is_unplaced_missing_method(&fault) => Ok(None),
@@ -522,8 +527,9 @@ impl<'a> Interpreter<'a> {
             }
         }
         match self.outer(receiver, index) {
-            Some(outer) => self.with_args(&args, |this, start| {
-                this.try_call(outer, name, start, false)
+            Some(outer) => self.with_args(&args, |this, to| {
+                this.copy_casts(start, to);
+                this.try_call(outer, name, to, false)
             }),
             None => Ok(None),
         }
@@ -730,6 +736,16 @@ impl<'a> Interpreter<'a> {
             }
         }
         self.call_library(receiver, name, start)
+    }
+
+    /// The class of `this` if all its methods with this name are static. Groovy
+    /// calls those without the object if there is no receiver.
+    pub(crate) fn static_only(&self, name: &str) -> Option<Value> {
+        let (index, _) = self.own_class(self.this)?;
+        let own = &self.methods(index, name, false).own;
+        let mut own = own.iter().map(|&(c, m)| &self.code(c).methods[m]);
+        let class = Value::Class(self.code(index).class);
+        (own.len() > 0 && own.all(|method| method.is_static)).then_some(class)
     }
 
     /// The object or class that one of an inner class falls back on.
