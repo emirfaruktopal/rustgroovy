@@ -374,6 +374,10 @@ licenses and the name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-23** — `README.md` now says that the conformance cases cover supported
+  features and do not measure how much of Groovy is supported. That share has never been
+  measured. Documents only, no checks were run.
+
 - **2026-12-23** — Added `CODE_OF_CONDUCT.md`, `LICENSE-CC-BY-4.0` and
   `LICENSE-MIT`. The documentation is now under
   CC-BY-4.0, and the code under MIT or Apache-2.0, except for the files in `NOTICE`, which stay
