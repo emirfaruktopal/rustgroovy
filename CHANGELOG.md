@@ -1,6 +1,8 @@
 # Changes
 
-## Unreleased
+## 0.1.1 (2026-12-23)
+
+More of the syntax of Groovy:
 
 - Static imports: `import static java.lang.Math.max`, also with `*` and `as`.
 - `switch` as a value, with `->` or `yield`, and arrows and lists of values in

@@ -101,11 +101,11 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `6cf726f` (methods for null) is pushed. The first
+Groovy. Everything up to `a9257f9` is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
 Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
 as a value, records and annotations such as `@CompileStatic` came after it; they are
-committed locally, not pushed.
+pushed (`a9257f9`). Version `0.1.1` with them is being released: `v0.1.1` makes a draft first.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -187,13 +187,13 @@ threads, Gradle and Jenkins.
 Last verified on 2026-12-23 on Linux: fmt and clippy clean; `cargo test
 --workspace` 120 passed, 0 failed; `cargo conformance check` (also with
 `--always-collect`, and with the release build) 185 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 185 verified, 0 stale. Everything up to `f7f79cb` also
+`cargo conformance verify` 185 verified, 0 stale. Everything up to `a9257f9` also
 passed on Windows in CI.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
 `errors/file_not_found` got the wording of Windows for a missing file. The CI
 runs since the fix (`7566a8c`, `d0b1434`, `b0673f6`, `439b187`, `8a7b2ff`, `141398d`,
-`9b114c8`, `38d3e53`, `2193d56`, `5261b08`, `9e55cd7`, `1276dde`, `aaf656b`, `6d57e98`, `3cf0f0a`, `dc87206`, `7e836e7`, `af08569`, `dfa41ac`, `669e1ed`, `925ac4d`, `e5e781e`, `6cf726f`, `0626850`, `7d68e1e`, `f7f79cb`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
+`9b114c8`, `38d3e53`, `2193d56`, `5261b08`, `9e55cd7`, `1276dde`, `aaf656b`, `6d57e98`, `3cf0f0a`, `dc87206`, `7e836e7`, `af08569`, `dfa41ac`, `669e1ed`, `925ac4d`, `e5e781e`, `6cf726f`, `0626850`, `7d68e1e`, `f7f79cb`, `a9257f9`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
 GitHub had no runner, so those runs count as failed.
 
 ## Known limitations and issues
@@ -366,12 +366,18 @@ Apache-2.0 and the name (0006), move to register bytecode in parts
   3. Release notes and a download section in the README — done. Published
      as `v0.1.0`.
   4. crates.io, only after a separate decision — planned
+- Release `0.1.1`: commit, tag `v0.1.1`, try the files of the draft, publish. Each step
+  needs the approval of the maintainer.
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-23** — Prepared version `0.1.1`: the version number and the release notes. No
+  code changed. The syntax it adds (`a9257f9`) passed on Linux and Windows in CI, 185 of
+  185 cases, also with `--always-collect`.
 
 - **2026-12-23** — Added the syntax that scripts miss most: static imports, `switch` as a
   value and with arrows, records, and annotations without an effect here, including
