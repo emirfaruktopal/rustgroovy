@@ -4,8 +4,8 @@ use rustgroovy_ast::Access;
 use rustgroovy_diagnostics::Span;
 use rustgroovy_runtime::{
     Array, Class, Closure, ClosureKind, Fault, Host, Object, Operator, Value, binary, bit_not,
-    compare, convert_as, entry_value, equal, is_in, items_of, map_put, method_params, negate,
-    plus_sign, to_double, to_int, to_text,
+    compare, convert_as, entry_value, equal, is_in, items_of, java_equals, map_put, method_params,
+    negate, plus_sign, to_double, to_int, to_text,
 };
 use rustgroovy_sema::hir::{Comparison, Expr, ExprKind};
 use rustgroovy_stdlib::{
@@ -41,6 +41,7 @@ impl Interpreter<'_> {
                 Value::Null => Err(null_unboxed(*class, source.as_deref())),
                 _ => Ok(value),
             },
+            ExprKind::JavaEquals(..) => java_equals(self, left, right).map(Value::Boolean),
             ExprKind::ImmutableCopy(_) => immutable_copy(self, value),
             ExprKind::NewArray(class, _) => self.new_array(value, *class),
             ExprKind::Negate(_) if value == Value::Null => self.refuse("`-null`"),

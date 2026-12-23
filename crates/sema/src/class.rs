@@ -16,7 +16,7 @@ pub(crate) struct Info {
     name: String,
     full_name: String,
     kind: ClassKind,
-    outer: Option<usize>,
+    pub(crate) outer: Option<usize>,
     /// Whether its objects belong to no object of the class around it.
     is_static: bool,
     is_final: bool,

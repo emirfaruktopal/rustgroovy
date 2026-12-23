@@ -188,6 +188,7 @@ impl Resolver<'_> {
                 }
                 out
             }
+            E::Name(_) if self.imported_target(expr).is_some() => return None,
             E::Name(name) => match self.class_name(expr) {
                 Some(class) => class.to_owned(),
                 None => name.clone(),
@@ -244,6 +245,9 @@ impl Resolver<'_> {
                 ..
             } => match self.scope.find(name) {
                 Some(_) => format!("{name}.call({})", list(args)?),
+                None if self.imported_method(name, args.len(), expr.span).is_some() => {
+                    return None;
+                }
                 None => match self.static_owner(name) {
                     Some(class) => format!("{}.{name}({})", class.name(), list(args)?),
                     None => format!("this.{name}({})", list(args)?),

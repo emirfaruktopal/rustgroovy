@@ -171,6 +171,15 @@ impl Resolver<'_> {
             StmtKind::Continue(label) => {
                 Stmt::Continue(self.jump(label.as_deref(), true, statement.span)?)
             }
+            StmtKind::Return(_) if self.scope.value_level().is_some() => {
+                let message = "switch expression does not support `return`";
+                return Err(Diagnostic::invalid(message, statement.span));
+            }
+            StmtKind::Yield(value) => {
+                let level = self.scope.value_level();
+                let level = level.expect("the parser only takes it in a switch expression");
+                Stmt::Yield(level, self.expression(value)?)
+            }
             StmtKind::Return(value) => {
                 let is_null = |value: &ast::Expr| {
                     matches!(value.kind, ast::ExprKind::Literal(ast::Literal::Null))
@@ -401,6 +410,61 @@ impl Resolver<'_> {
     ) -> Result<Stmt> {
         let subject = self.expression(subject)?;
         self.scope.enter(label.map(str::to_owned), false);
+        let cases = self.cases(cases)?;
+        self.scope.leave();
+        Ok(Stmt::Switch { subject, cases })
+    }
+
+    /// Resolves a `switch` that is a value.
+    pub(crate) fn switch_value(
+        &mut self,
+        subject: &ast::Expr,
+        cases: &[ast::Case],
+    ) -> Result<Vec<Stmt>> {
+        let span = subject.span;
+        let mark = self.scope.open();
+        let value = self.expression(subject)?;
+        let variable = self.scope.add(SUBJECT, Class::Object, false, false);
+        let expr = |kind| hir::Expr { kind, span };
+        self.scope.enter_value();
+        let mut resolved = self.cases(cases)?;
+        self.scope.leave();
+        if cases.iter().all(|case| case.value.is_some()) {
+            let ast_expr = |kind| ast::Expr { kind, span };
+            let text = "the switch expression does not cover the value ".to_owned();
+            let message = ast::ExprKind::Binary(
+                ast::BinaryOp::Add,
+                Box::new(ast_expr(ast::ExprKind::Literal(ast::Literal::String(text)))),
+                Box::new(ast_expr(ast::ExprKind::Name(SUBJECT.to_owned()))),
+            );
+            let error = ast::ExprKind::New {
+                ty: ast::TypeRef {
+                    name: "java.lang.IllegalStateException".to_owned(),
+                    span,
+                },
+                args: vec![ast_expr(message)],
+                body: None,
+            };
+            let error = self.expression(&ast_expr(error))?;
+            resolved.push(hir::Case {
+                value: None,
+                body: vec![Stmt::Throw(error)],
+            });
+        }
+        self.scope.close(&mark);
+        Ok(vec![
+            Stmt::Expr(expr(hir::ExprKind::Declare(
+                variable,
+                Some(Box::new(value)),
+            ))),
+            Stmt::Switch {
+                subject: expr(hir::ExprKind::Read(variable)),
+                cases: resolved,
+            },
+        ])
+    }
+
+    fn cases(&mut self, cases: &[ast::Case]) -> Result<Vec<hir::Case>> {
         let mut resolved = Vec::new();
         for case in cases {
             let value = match &case.value {
@@ -412,13 +476,13 @@ impl Resolver<'_> {
             self.scope.close(&mark);
             resolved.push(hir::Case { value, body });
         }
-        self.scope.leave();
-        Ok(Stmt::Switch {
-            subject,
-            cases: resolved,
-        })
+        Ok(resolved)
     }
 }
+
+/// The variable with the value that a switch expression matches. No variable
+/// of a script can have this name.
+const SUBJECT: &str = "switch";
 
 /// Makes a method return the value of its last expression.
 pub(crate) fn return_last_value(statements: &mut Vec<Stmt>, class: Class) {

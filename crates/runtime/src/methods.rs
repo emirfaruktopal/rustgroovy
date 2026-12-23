@@ -80,6 +80,33 @@ fn read(text: &'static str) -> HashMap<&'static str, Members> {
     classes
 }
 
+/// The static members of a library class, as `statics.txt` describes them.
+fn statics(class: Class) -> impl Iterator<Item = &'static str> {
+    let mut lines = include_str!("../data/statics.txt").lines();
+    let line = lines.find(|line| line.split(' ').next() == Some(class.name()));
+    line.unwrap_or_default().split(' ').skip(1)
+}
+
+/// Whether a library class has a static field with this name.
+pub fn static_member(class: Class, name: &str) -> bool {
+    statics(class).any(|member| member == name)
+}
+
+/// Whether a library class has a static method with this name that could take
+/// this many arguments.
+pub fn static_method(class: Class, name: &str, args: usize) -> bool {
+    statics(class).any(|member| {
+        let Some((own, params)) = member.split_once('/') else {
+            return false;
+        };
+        own == name
+            && match params.strip_suffix('+') {
+                Some(least) => least.parse().is_ok_and(|least: usize| args >= least),
+                None => params.parse() == Ok(args),
+            }
+    })
+}
+
 /// The members of a class, or those that it inherits from a library.
 fn members(class: Class) -> Option<&'static Members> {
     let found = MEMBERS.get(class.name());

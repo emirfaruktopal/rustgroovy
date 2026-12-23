@@ -58,8 +58,9 @@ the `Host` trait (`docs/architecture.md`).
 
 - `crates/` — the crates above; integration tests in `crates/*/tests`.
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
-  Apache Groovy by `classes.groovy` and `methods.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 181 cases
+  Apache Groovy by `classes.groovy` and `methods.groovy`, and `statics.txt`, the
+  static members for static imports, by `statics.groovy`.
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 185 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `jvm`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -102,7 +103,9 @@ Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
 Groovy. Everything up to `6cf726f` (methods for null) is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
-Windows. All code runs as bytecode, and the tree walker is gone.
+Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
+as a value, records and annotations such as `@CompileStatic` came after it; they are
+committed locally, not pushed.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -182,9 +185,9 @@ Out of scope: `@Grab`, extending Java classes, closures called from other
 threads, Gradle and Jenkins.
 
 Last verified on 2026-12-23 on Linux: fmt and clippy clean; `cargo test
---workspace` 118 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 181 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 181 verified, 0 stale. Everything up to `6cf726f` also
+--workspace` 120 passed, 0 failed; `cargo conformance check` (also with
+`--always-collect`, and with the release build) 185 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 185 verified, 0 stale. Everything up to `f7f79cb` also
 passed on Windows in CI.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -197,12 +200,14 @@ GitHub had no runner, so those runs count as failed.
 
 Verified on 2026-12-22:
 
-- **Refused as unsupported:** static imports, `?=`, most Java classes (for example `Date`),
+- **Refused as unsupported:** `?=`, most Java classes (for example `Date`),
   `setProperty()` on objects of script classes, `inspect()` on lists,
-  annotations other than `@Override`, `@Canonical`, `@Immutable` and the ignored
-  `@DelegatesTo`, `type`/`method`/`arguments` of a missing member's exception,
+  annotations that generate code other than `@Canonical` and `@Immutable` (for example
+  `@ToString`, `@Field`), `type`/`method`/`arguments` of a missing member's exception,
   and what `docs/compatibility.md` lists (for example `JsonGenerator`, script
   objects in `toJson`, `LocalDate.now()`, time zones, `Year`, `ChronoField`).
+- **Static code runs like dynamic code.** `docs/compatibility.md` lists what can differ in
+  code with `@CompileStatic` and in records, for example `NaN == NaN`.
 - **Bridge to Java:** `docs/compatibility.md` lists what is refused, for example
   a GString that a closure returns to Java. A call or callback gets slower with the size
   of the collections that both sides share.
@@ -245,6 +250,12 @@ Apache-2.0 and the name (0006), move to register bytecode in parts
   reproduced, the feature is refused (for example Java-rejected format flags,
   constructing format exceptions, packages whose classes could hide default
   imports).
+- **Static code is checked, not compiled.** Of 54 conformance scripts that Groovy also
+  compiles statically, about ten printed something else then. Overloads and `?:` with
+  numbers matter most, so scripts with static code are refused there
+  (`check_static_code`, `unified`); the rest is documented.
+- **Records become classes** in `transform.rs`, like `@Canonical`. Their components are public
+  final fields, because records have no getters; only an own accessor adds one.
 - **Every case must pass** unless listed in `pending.txt`, so a case cannot
   fall back to "unsupported" unnoticed (`docs/roadmap.md`).
 - **One JVM records all cases**; it resets metaclasses, locale and time zone
@@ -361,6 +372,18 @@ Apache-2.0 and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-23** — Added the syntax that scripts miss most: static imports, `switch` as a
+  value and with arrows, records, and annotations without an effect here, including
+  `@CompileStatic`. A static import is replaced by the member of its class while names are
+  resolved, if nothing closer has it; `statics.txt` says which members library classes
+  have. A `switch` as a value is a block whose `yield` leaves it. Also fixed:
+  `new AssertionError('text')` was refused, and `A.superclass` threw an exception of the
+  script instead of being refused. Checked with 523 small scripts: 431 give
+  the result of Groovy and 70 are refused. The other 22 are code that Groovy does not
+  compile, other messages, and the differences of static code. The snippets give the same
+  results with `--always-collect`. `cargo speed` is within 5 % of `003e97c`. Not run on
+  Windows and macOS.
 
 - **2026-12-23** — Published `v0.1.0` on GitHub, after the maintainer approved it. The
   public files have the checksums of `SHA256SUMS`, and the Linux program runs. The

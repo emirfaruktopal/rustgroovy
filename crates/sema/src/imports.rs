@@ -30,7 +30,14 @@ const PACKAGES: &[&str] = &[
 ];
 
 /// The annotations that an import may bring in.
-const ANNOTATIONS: &[&str] = &["groovy.transform.Canonical", "groovy.transform.Immutable"];
+const ANNOTATIONS: &[&str] = &[
+    "groovy.transform.Canonical",
+    "groovy.transform.CompileDynamic",
+    "groovy.transform.CompileStatic",
+    "groovy.transform.Immutable",
+    "groovy.transform.TypeChecked",
+    "groovy.transform.TypeCheckingMode",
+];
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Imports {
@@ -39,8 +46,19 @@ pub(crate) struct Imports {
     packages: Vec<String>,
     /// The names of the imports, for annotations.
     pub(crate) names: Vec<String>,
+    pub(crate) statics: Vec<StaticImport>,
     /// Where to look for the classes of Java libraries.
     java: Option<Rc<Jvm>>,
+}
+
+/// An import of one static member, or of all that a class has.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct StaticImport {
+    /// The class as it is written.
+    pub(crate) class: String,
+    /// The member, and the name that the script uses for it.
+    pub(crate) member: Option<(String, String)>,
+    pub(crate) span: Span,
 }
 
 /// The packages of Java whose classes need no import.
@@ -76,6 +94,10 @@ impl Imports {
     /// Adds imports, which may not hide a class of the script.
     pub(crate) fn add(&mut self, imports: &[ast::Import], own: &[(&str, Span)]) -> Result<()> {
         for import in imports {
+            if import.is_static {
+                self.add_static(import)?;
+                continue;
+            }
             self.names.push(import.name.clone());
             if let Some(package) = import.name.strip_suffix(".*") {
                 if !PACKAGES.contains(&package) && self.java.is_none() {
@@ -113,6 +135,31 @@ impl Imports {
             }
         }
         Ok(())
+    }
+
+    fn add_static(&mut self, import: &ast::Import) -> Result<()> {
+        let (class, member) = import.name.rsplit_once('.').unwrap_or_default();
+        let name = import.alias.as_deref().unwrap_or(member);
+        let new = StaticImport {
+            class: class.to_owned(),
+            member: (member != "*").then(|| (member.to_owned(), name.to_owned())),
+            span: import.span,
+        };
+        let mut others = self.statics.iter().filter_map(|other| {
+            let (member, name) = other.member.as_ref()?;
+            Some((&other.class, member, name))
+        });
+        if others.any(|(c, m, n)| n == name && (c != class || m != member)) {
+            let message = format!("The name {name} is already declared");
+            return Err(Diagnostic::invalid(message, import.span));
+        }
+        self.statics.push(new);
+        Ok(())
+    }
+
+    /// The JVM with the classes of Java libraries.
+    pub(crate) fn java(&self) -> Option<&Jvm> {
+        self.java.as_deref()
     }
 
     /// The class that a name stands for through an import.

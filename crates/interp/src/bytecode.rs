@@ -472,6 +472,7 @@ pub(crate) fn compile<'a>(
         free: body.slots,
         labels: Vec::new(),
         scopes: Vec::new(),
+        yields: Vec::new(),
     };
     compiler.block(&body.statements);
     compiler.emit(Op::End, NOWHERE);
@@ -547,6 +548,8 @@ struct Compiler<'a, 'c> {
     labels: Vec<usize>,
     /// The closest one last.
     scopes: Vec<Scope>,
+    /// Where the switch expressions around the code put their values.
+    yields: Vec<Register>,
 }
 
 impl<'a> Compiler<'a, '_> {
@@ -1101,6 +1104,7 @@ impl<'a> Compiler<'a, '_> {
             }
             ExprKind::Find(left, right)
             | ExprKind::Match(left, right)
+            | ExprKind::JavaEquals(left, right)
             | ExprKind::In(left, right) => {
                 let left = self.operand(left, changes_locals(right));
                 let right = self.value(right);
@@ -1119,6 +1123,14 @@ impl<'a> Compiler<'a, '_> {
             | ExprKind::InstanceOf(_, value) => {
                 let value = self.value(value);
                 self.apply(expr, dst, value, value);
+            }
+            ExprKind::Switch(statements) => {
+                // `dst` can be a variable that the statements still use.
+                let src = self.temporary();
+                self.yields.push(src);
+                self.block(statements);
+                self.yields.pop();
+                self.emit(Op::Move { dst, src }, span);
             }
             ExprKind::Outer(_) | ExprKind::SuperProperty(_) | ExprKind::ThisClosure => {
                 self.apply(expr, dst, dst, dst);
@@ -1554,6 +1566,12 @@ impl<'a> Compiler<'a, '_> {
                 self.place(end);
             }
             Stmt::Break(level) => self.exit(Exit::Break(self.scope_of(*level))),
+            Stmt::Yield(level, value) => {
+                let src = self.value(value);
+                let dst = *self.yields.last().expect("the resolver checked this");
+                self.emit(Op::Move { dst, src }, value.span);
+                self.exit(Exit::Break(self.scope_of(*level)));
+            }
             Stmt::Continue(level) => self.exit(Exit::Continue(self.scope_of(*level))),
             Stmt::Return(Some(expr)) => {
                 let src = self.value(expr);

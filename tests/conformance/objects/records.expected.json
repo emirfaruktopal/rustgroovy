@@ -1,0 +1,7 @@
+{
+  "script_hash": "3ca0b7d7aa38c4c8",
+  "stdout": "Point[x=1, y=2]\n1 2 2 1\nPoint[x=8, y=3]\nPoint[x=6, y=7]\nPoint[x=0, y=0]\ntrue\nfalse\n33\n[1, 2,  , [x:1, y:2],  , 2]\n3\nfound\n3\n[Person[name=Adam, tags=[]], Person[name=Zoe, tags=[a]]]\n[Adam, Zoe]\nADAM!\nno name\nAny[value={a=[1, null]}]\nfalse\nfalse\ntrue\nEmpty[]\ntrue\nReadOnlyPropertyException: Cannot set read-only property: x for class: Point\nAssertionError: Unrecognized namedArgKey: z. Expression: [x, y].contains(namedArgKey)\nAssertionError: Missing required named argument 'x'. Keys found: [y]. Expression: __namedArgs.containsKey(x)\nIllegalArgumentException: No record component with index: 5\nUnsupportedOperationException: null\nMissingPropertyException: No such property: nope for class: Point\n13\ncalled 1\n",
+  "ending": {
+    "status": "completed"
+  }
+}

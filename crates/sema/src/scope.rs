@@ -21,6 +21,8 @@ pub(crate) struct Local {
 struct Breakable {
     label: Option<String>,
     is_loop: bool,
+    /// Whether this is a switch expression, which only `yield` can leave.
+    is_value: bool,
 }
 
 /// The local variables and loops around the code that is being resolved.
@@ -185,7 +187,26 @@ impl Scope {
     }
 
     pub(crate) fn enter(&mut self, label: Option<String>, is_loop: bool) {
-        self.breakables.push(Breakable { label, is_loop });
+        self.breakables.push(Breakable {
+            label,
+            is_loop,
+            is_value: false,
+        });
+    }
+
+    /// Enters a switch expression.
+    pub(crate) fn enter_value(&mut self) {
+        self.breakables.push(Breakable {
+            label: None,
+            is_loop: false,
+            is_value: true,
+        });
+    }
+
+    /// How many levels out the closest switch expression is.
+    pub(crate) fn value_level(&self) -> Option<usize> {
+        let mut breakables = self.breakables.iter().rev();
+        breakables.position(|breakable| breakable.is_value)
     }
 
     pub(crate) fn leave(&mut self) {
@@ -194,7 +215,11 @@ impl Scope {
 
     /// How many levels out the target of a `break` or `continue` is.
     pub(crate) fn level(&self, label: Option<&str>, needs_loop: bool) -> Option<usize> {
-        self.breakables.iter().rev().position(|breakable| {
+        let mut breakables = self.breakables.iter().rev();
+        let inside = breakables
+            .by_ref()
+            .take_while(|breakable| !breakable.is_value);
+        inside.into_iter().position(|breakable| {
             (breakable.is_loop || !needs_loop)
                 && label.is_none_or(|label| breakable.label.as_deref() == Some(label))
         })

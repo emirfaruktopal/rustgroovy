@@ -123,6 +123,14 @@ impl Resolver<'_> {
             }
             E::Spread(value) => ExprKind::Spread(self.boxed(value)?),
             E::Closure(closure) => ExprKind::Closure(self.closure(closure)?),
+            E::Switch { subject, cases } => {
+                // The message of an assertion shows no values of its parts.
+                let assertion = self.assertion.take();
+                let statements = self.switch_value(subject, cases);
+                self.assertion = assertion;
+                ExprKind::Switch(statements?)
+            }
+            E::JavaEquals(a, b) => ExprKind::JavaEquals(self.boxed(a)?, self.boxed(b)?),
             E::ImmutableCopy(value) => ExprKind::ImmutableCopy(self.boxed(value)?),
             E::This => ExprKind::This,
             E::Super => return Err(Diagnostic::unsupported("`super` without a member", span)),
@@ -294,6 +302,9 @@ impl Resolver<'_> {
         }
         if let Some(class) = self.find_class(name) {
             return Ok(ExprKind::Class(class));
+        }
+        if let Some(property) = self.imported_property(name, span) {
+            return Ok(self.expression(&property)?.kind);
         }
         if let Some(object) = self.implicit_object(name, span)? {
             return Ok(ExprKind::Property {
@@ -468,6 +479,11 @@ impl Resolver<'_> {
             });
         }
         let local = self.scope.find(name).map(|local| local.variable);
+        if local.is_none()
+            && let Some((class, name)) = self.imported_method(name, args.len(), span)
+        {
+            return self.call(Some(&class), &name, args, access, span);
+        }
         let args = self.expressions(args)?;
         if let Some(variable) = local {
             // `name(args)` calls the value of a local variable.
@@ -542,13 +558,31 @@ impl Resolver<'_> {
         otherwise: &ast::Expr,
     ) -> Result<(Box<Expr>, Box<Expr>)> {
         let known = |this: &Self, source: &ast::Expr, expr: &Expr| {
-            let class = this.known_class(expr).filter(|_| !reads_this(source));
+            let class = this.known_class(expr, matches!(this.current, Parent::Closure(_)));
+            let class = class.filter(|_| !reads_this(source));
             class.filter(|class| width(*class).is_some())
         };
         let first = self.boxed(then)?;
         let a = known(self, then, &first);
         let second = self.boxed(otherwise)?;
         let b = known(self, otherwise, &second);
+        if self.has_static_code {
+            // A static compiler also knows the types of operations and calls.
+            let all = [&first, &second].map(|expr| {
+                let class = self.known_class(expr, true);
+                class.filter(|class| width(*class).is_some())
+            });
+            let differs = match all {
+                [Some(x), Some(y)] => x.boxed() != y.boxed() && [a, b] != all,
+                [None, Some(_)] => !is_no_number(&first),
+                [Some(_), None] => !is_no_number(&second),
+                [None, None] => false,
+            };
+            if differs {
+                let feature = "a condition with these two results in a script with static code";
+                return Err(Diagnostic::unsupported(feature, first.span));
+            }
+        }
         let (Some(a), Some(b)) = (a, b) else {
             return Ok((first, second));
         };
@@ -572,13 +606,14 @@ impl Resolver<'_> {
     }
 
     /// The type that Groovy's compiler knows for an expression. Only in the
-    /// classes of closures it looks at operators.
-    fn known_class(&self, expr: &Expr) -> Option<Class> {
+    /// classes of closures it looks at `operators`.
+    fn known_class(&self, expr: &Expr, operators: bool) -> Option<Class> {
         let expr = unrecorded(expr);
-        if matches!(self.current, Parent::Closure(_)) {
+        if operators {
             match &expr.kind {
                 ExprKind::Operate(op, left, right) => {
-                    return operation_class(*op, self.known_class(left), self.known_class(right));
+                    let left = self.known_class(left, operators);
+                    return operation_class(*op, left, self.known_class(right, operators));
                 }
                 ExprKind::Compare {
                     op: Comparison::Order,
@@ -587,11 +622,12 @@ impl Resolver<'_> {
                     ..
                 } => {
                     let op = Operator::Subtract;
-                    return operation_class(op, self.known_class(left), self.known_class(right));
+                    let left = self.known_class(left, operators);
+                    return operation_class(op, left, self.known_class(right, operators));
                 }
                 ExprKind::Update(variable, op, value) => {
                     let class = self.variable_class(*variable);
-                    return operation_class(*op, class, self.known_class(value));
+                    return operation_class(*op, class, self.known_class(value, operators));
                 }
                 ExprKind::Step { variable, .. } => {
                     let class = self.variable_class(*variable);
@@ -608,7 +644,7 @@ impl Resolver<'_> {
         }
         match &expr.kind {
             ExprKind::Read(variable) => self.variable_class(*variable),
-            ExprKind::Unbox { value, .. } => self.known_class(value),
+            ExprKind::Unbox { value, .. } => self.known_class(value, operators),
             ExprKind::Constant(index) => match self.constants[*index] {
                 Literal::BigInteger(_) => Some(Class::BigInteger),
                 Literal::BigDecimal(_) => Some(Class::BigDecimal),
@@ -692,6 +728,7 @@ impl Resolver<'_> {
     ) -> Result<ExprKind> {
         use ast::ExprKind as E;
 
+        let imported = self.imported_target(target);
         if let Some(op) = op.and_then(operator) {
             let target = self.target(target)?;
             let value = self.boxed(value)?;
@@ -700,6 +737,7 @@ impl Resolver<'_> {
                 Target::Variable(variable) => ExprKind::Update(variable, op, value),
             });
         }
+        let target = imported.as_ref().unwrap_or(target);
         if let E::Computed {
             target: Some(object),
             name,
@@ -790,8 +828,25 @@ impl Resolver<'_> {
         Ok(ExprKind::Assign(variable, value))
     }
 
+    /// `Class.name` if an assignment changes what a static import brings in.
+    pub(crate) fn imported_target(&self, target: &ast::Expr) -> Option<ast::Expr> {
+        match &target.kind {
+            ast::ExprKind::Name(name)
+                if self.scope.find_captured(name).is_none() && self.find_class(name).is_none() =>
+            {
+                self.imported_property(name, target.span)
+            }
+            _ => None,
+        }
+    }
+
     /// What an operator such as `+=` or `++` changes.
     fn target(&mut self, target: &ast::Expr) -> Result<Target> {
+        if self.imported_target(target).is_some() {
+            // Groovy loses the new value or fails to load the class.
+            let feature = "changing what a static import brings in";
+            return Err(Diagnostic::unsupported(feature, target.span));
+        }
         if let Some(field) = self.this_field(target) {
             self.check_final(field, target.span)?;
             return Ok(Target::Variable(field.0));
@@ -883,6 +938,10 @@ impl Resolver<'_> {
                 target.span,
             ));
         };
+        if self.imported_target(target).is_some() {
+            let feature = "multiple assignment to this";
+            return Err(Diagnostic::unsupported(feature, target.span));
+        }
         if let Some(local) = self.scope.find(name) {
             if local.is_final {
                 let message = format!("the final variable {name} cannot be changed");
@@ -1116,6 +1175,21 @@ fn reads_this(expr: &ast::Expr) -> bool {
         }
         _ => false,
     }
+}
+
+/// Whether an expression is no number for sure.
+fn is_no_number(expr: &Expr) -> bool {
+    matches!(
+        &unrecorded(expr).kind,
+        ExprKind::Null
+            | ExprKind::Boolean(_)
+            | ExprKind::GString { .. }
+            | ExprKind::Constant(_)
+            | ExprKind::List(_)
+            | ExprKind::Map(_)
+            | ExprKind::Closure(_)
+            | ExprKind::Class(_)
+    )
 }
 
 /// The type that both number types are converted to, if any.

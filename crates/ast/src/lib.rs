@@ -19,6 +19,9 @@ pub struct Script {
     pub captured: BTreeSet<String>,
     /// The imports, wherever they are.
     pub imports: Vec<Import>,
+    /// The annotations that only change how code is compiled, such as
+    /// `@CompileStatic`, wherever they are.
+    pub compilation: Vec<TypeRef>,
 }
 
 /// A class, interface or enum, or the body of an anonymous class.
@@ -46,6 +49,18 @@ pub struct Class {
     pub names: BTreeSet<String>,
     /// The annotations in front of it, such as `@Canonical`.
     pub annotations: Vec<TypeRef>,
+    /// What only a record has.
+    pub record: Option<Record>,
+}
+
+/// The parts of `record Name(components) { Name { ... } }`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Record {
+    /// The components.
+    pub components: Vec<Param>,
+    /// The body of the constructor without parameters of its own, and the
+    /// names that closures in it use.
+    pub compact: Option<(Vec<Stmt>, BTreeSet<String>)>,
 }
 
 /// The words that declare a class.
@@ -186,8 +201,11 @@ pub struct Param {
 /// An import such as `import java.util.regex.*` or `import a.B as C`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Import {
-    /// The full name, which ends in `.*` for a whole package.
+    /// The full name, which ends in `.*` for a whole package or all static
+    /// members of a class.
     pub name: String,
+    /// Whether it is for static members.
+    pub is_static: bool,
     /// The name after `as`.
     pub alias: Option<String>,
     /// Where it is.
@@ -283,7 +301,7 @@ pub enum StmtKind {
         /// The loop body.
         body: Box<Stmt>,
     },
-    /// `switch (subject) { ... }` with colons
+    /// `switch (subject) { ... }`. After an arrow, the body ends with a jump.
     Switch {
         /// The value to match.
         subject: Expr,
@@ -320,6 +338,8 @@ pub enum StmtKind {
     },
     /// `throw value`
     Throw(Expr),
+    /// `yield value`, the result of the closest [`ExprKind::Switch`]
+    Yield(Expr),
     /// `;`
     Empty,
 }
@@ -359,7 +379,7 @@ pub struct Variable {
     pub value: Option<Expr>,
 }
 
-/// One `case` or `default` of a switch statement.
+/// One `case` or `default` of a switch.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Case {
     /// The value to match, or `None` for `default`.
@@ -451,6 +471,8 @@ pub enum ExprKind {
     Closure(Closure),
     /// The immutable copy of a list or map that an `@Immutable` class keeps.
     ImmutableCopy(Box<Expr>),
+    /// What `a.equals(b)` returns in Java. Only the members of records have it.
+    JavaEquals(Box<Expr>, Box<Expr>),
     /// `this`
     This,
     /// `super`, which is only allowed in front of a member.
@@ -497,6 +519,13 @@ pub enum ExprKind {
     And(Box<Expr>, Box<Expr>),
     /// `a || b`
     Or(Box<Expr>, Box<Expr>),
+    /// `switch (subject) { ... }` as a value. No body goes on after its end.
+    Switch {
+        /// The value to match.
+        subject: Box<Expr>,
+        /// The cases in order. Only the last one may be the default.
+        cases: Vec<Case>,
+    },
     /// `condition ? then : otherwise`
     Ternary(Box<Expr>, Box<Expr>, Box<Expr>),
     /// `value ?: otherwise`

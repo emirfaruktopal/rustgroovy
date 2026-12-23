@@ -136,7 +136,8 @@ impl Parser<'_> {
         }
         match &self.token().kind {
             TokenKind::Keyword(k) => {
-                matches!(k, False | New | Null | Super | This | True) || self.at_primitive(0)
+                matches!(k, False | New | Null | Super | Switch | This | True)
+                    || self.at_primitive(0)
             }
             TokenKind::Symbol(s) => matches!(s, Symbol::Not | Symbol::BitNot | Symbol::Increment),
             TokenKind::GStringMiddle(_) | TokenKind::GStringEnd(_) | TokenKind::End => false,
@@ -1059,7 +1060,9 @@ impl Parser<'_> {
                 self.advance();
                 return self.gstring(text, token.span);
             }
-            TokenKind::Name(_) if self.is_symbol_ahead(1, Symbol::Arrow) => {
+            TokenKind::Name(_)
+                if self.is_symbol_ahead(1, Symbol::Arrow) && self.at + 1 != self.case_arrow =>
+            {
                 let kind = ExprKind::Closure(self.lambda()?);
                 let span = self.span_since(token.span);
                 return Ok(Expr { kind, span });
@@ -1110,7 +1113,13 @@ impl Parser<'_> {
                         span: token.span,
                     });
                 }
-                Keyword::Switch => return self.unsupported("switch expressions"),
+                Keyword::Switch => {
+                    let (subject, cases) = self.switch(true)?;
+                    let subject = Box::new(subject);
+                    let kind = ExprKind::Switch { subject, cases };
+                    let span = self.span_since(token.span);
+                    return Ok(Expr { kind, span });
+                }
                 Keyword::As | Keyword::In => return self.unsupported("`as` and `in` as names"),
                 _ if self.at_primitive(0) && self.after_dimensions(1) > 1 => {
                     let ty = self.type_ref()?;
@@ -1147,10 +1156,9 @@ impl Parser<'_> {
 
     fn parenthesized(&mut self) -> Result<Expr> {
         let start = self.span();
-        if self
-            .closing(0)
-            .is_some_and(|end| self.is_symbol_ahead(end + 1, Symbol::Arrow))
-        {
+        if self.closing(0).is_some_and(|end| {
+            self.is_symbol_ahead(end + 1, Symbol::Arrow) && self.at + end + 1 != self.case_arrow
+        }) {
             let kind = ExprKind::Closure(self.lambda()?);
             let span = self.span_since(start);
             return Ok(Expr { kind, span });

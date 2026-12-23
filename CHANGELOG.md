@@ -1,5 +1,17 @@
 # Changes
 
+## Unreleased
+
+- Static imports: `import static java.lang.Math.max`, also with `*` and `as`.
+- `switch` as a value, with `->` or `yield`, and arrows and lists of values in
+  `switch` statements.
+- Records.
+- `@CompileStatic`, `@TypeChecked`, `@CompileDynamic`, `@Deprecated`,
+  `@SuppressWarnings`, `@FunctionalInterface` and `@SafeVarargs`.
+  [docs/compatibility.md](https://github.com/emirfaruktopal/rustgroovy/blob/main/docs/compatibility.md)
+  says where static code can still behave differently.
+- `new AssertionError('text')`.
+
 ## 0.1.0 (2026-12-23)
 
 The first version. It runs a subset of Groovy without a JVM and is checked

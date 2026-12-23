@@ -251,7 +251,10 @@ impl<'a> Interpreter<'a> {
             [Value::Null] if accepts(&["java.lang.Throwable"]) => {
                 return self.refuse(&format!("{} for null", class.name()));
             }
-            [message] if is_text(message) && accepts(&["java.lang.String"]) => {
+            [message]
+                if is_text(message)
+                    && (accepts(&["java.lang.String"]) || accepts(&["java.lang.Object"])) =>
+            {
                 Some((message, Value::Null))
             }
             [Value::Integer(index)] if accepts(&["int"]) && class.name().contains("Index") => {
@@ -974,6 +977,7 @@ impl<'a> Interpreter<'a> {
             "name" | "simpleName" | "class" if is_class => {
                 return get_property(self, receiver, name).map(Some);
             }
+            "superclass" if is_class => return self.refuse("the superclass of a class"),
             "class" => return Ok(Some(Value::Class(code.class))),
             _ if !is_class
                 && rustgroovy_runtime::has_property(code.class.library_class(), name) =>

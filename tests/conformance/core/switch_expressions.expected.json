@@ -1,0 +1,7 @@
+{
+  "script_hash": "60591654878e46e1",
+  "stdout": "[none, few, few, some5, many]\nno number: x\nb\nletter\n11\n[in a list, in a string]\n[small, small, large]\n[one, two, two]\nthe switch expression does not cover the value 7\nfinally\n10\nnested\n42\nfirst\nafter 1\nthird\nafter 3\nafter 4\n5\n",
+  "ending": {
+    "status": "completed"
+  }
+}

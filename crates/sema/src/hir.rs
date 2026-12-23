@@ -285,6 +285,9 @@ pub enum Stmt {
     },
     /// Leaves the loop or switch this many levels out, where 0 is the closest.
     Break(usize),
+    /// Leaves the switch this many levels out, which is that of the closest
+    /// [`ExprKind::Switch`], with its value.
+    Yield(usize, Expr),
     /// Goes on with the next round of the loop this many levels out. Switches
     /// count as levels too.
     Continue(usize),
@@ -505,8 +508,12 @@ pub enum ExprKind {
     Range(Box<Range>),
     /// A closure, as an index into [`Program::closures`].
     Closure(usize),
+    /// The value that these statements give with [`Stmt::Yield`].
+    Switch(Vec<Stmt>),
     /// The immutable copy of a list or map that an `@Immutable` class keeps.
     ImmutableCopy(Box<Expr>),
+    /// What `a.equals(b)` returns in Java.
+    JavaEquals(Box<Expr>, Box<Expr>),
     /// `this`
     This,
     /// The closest object around `this`, itself included, that has this class.

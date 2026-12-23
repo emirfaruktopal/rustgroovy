@@ -1,7 +1,7 @@
 //! Classes, interfaces and enums.
 
 use rustgroovy_ast::{
-    Class, ClassKind, EnumConstant, Expr, Function, Member, Modifiers, TypeParam, TypeRef,
+    Class, ClassKind, EnumConstant, Expr, Function, Member, Modifiers, Record, TypeParam, TypeRef,
     Variable, Visibility,
 };
 use rustgroovy_diagnostics::{Diagnostic, Span};
@@ -24,10 +24,14 @@ impl Parser<'_> {
             while self.is_symbol_ahead(at, Symbol::Dot) && self.name_ahead(at + 1).is_some() {
                 at += 2;
             }
+            if self.is_symbol_ahead(at, Symbol::ParenOpen) {
+                at = self.closing(at).map_or(at, |end| end + 1);
+            }
         }
         loop {
             match self.ahead(at).kind {
                 TokenKind::Keyword(Class | Interface | Enum) => return true,
+                TokenKind::Name(ref name) if name == "record" => return self.record_starts(at),
                 TokenKind::Name(ref name) if name == "trait" => {
                     return matches!(self.ahead(at + 1).kind, TokenKind::Name(_));
                 }
@@ -37,6 +41,59 @@ impl Parser<'_> {
                 _ => return false,
             }
         }
+    }
+
+    /// Whether the name at `offset` declares a record.
+    fn record_starts(&self, offset: usize) -> bool {
+        self.name_ahead(offset) == Some("record")
+            && self.name_ahead(offset + 1).is_some()
+            && (self.is_symbol_ahead(offset + 2, Symbol::ParenOpen)
+                || self.is_symbol_ahead(offset + 2, Symbol::Less))
+    }
+
+    /// Takes annotations that do not change what the code does. Others are
+    /// not supported here.
+    pub(crate) fn harmless_annotations(&mut self) -> Result<()> {
+        while self.is_symbol(Symbol::At) {
+            let start = self.at;
+            if self.annotation()?.is_some() {
+                self.at = start;
+                return self.unsupported("annotations");
+            }
+        }
+        Ok(())
+    }
+
+    /// Takes an annotation. Returns it if it could change its class.
+    fn annotation(&mut self) -> Result<Option<TypeRef>> {
+        self.expect(Symbol::At)?;
+        let ty = self.type_ref()?;
+        let name = ty.name.strip_prefix("java.lang.").unwrap_or(&ty.name);
+        let name = name.strip_prefix("groovy.transform.").unwrap_or(name);
+        let is_compilation = matches!(name, "CompileStatic" | "CompileDynamic" | "TypeChecked");
+        let is_harmless = matches!(
+            name,
+            "DelegatesTo"
+                | "Deprecated"
+                | "FunctionalInterface"
+                | "SafeVarargs"
+                | "SuppressWarnings"
+        );
+        if !is_compilation && !is_harmless {
+            if self.is_symbol(Symbol::ParenOpen) {
+                return self.unsupported("the arguments of this annotation");
+            }
+            return Ok(Some(ty));
+        }
+        if self.is_symbol(Symbol::ParenOpen)
+            && let Some(end) = self.closing(0)
+        {
+            self.at += end + 1;
+        }
+        if is_compilation {
+            self.compilation.push(ty);
+        }
+        Ok(None)
     }
 
     /// Takes the modifiers in front of a class or member.
@@ -51,7 +108,8 @@ impl Parser<'_> {
                     continue;
                 }
                 TokenKind::Symbol(Symbol::At) if !self.is_keyword_ahead(1, Keyword::Interface) => {
-                    return self.unsupported("annotations");
+                    self.harmless_annotations()?;
+                    continue;
                 }
                 TokenKind::Keyword(Keyword::Public) => Visibility::Public,
                 TokenKind::Keyword(Keyword::Protected) => Visibility::Protected,
@@ -94,8 +152,8 @@ impl Parser<'_> {
     /// Parses a class with its annotations and modifiers.
     pub(crate) fn class(&mut self) -> Result<Class> {
         let mut annotations = Vec::new();
-        while self.eat(Symbol::At) {
-            annotations.push(self.type_ref()?);
+        while self.is_symbol(Symbol::At) && !self.is_keyword_ahead(1, Keyword::Interface) {
+            annotations.extend(self.annotation()?);
         }
         let modifiers = self.modifiers()?;
         let mut class = self.class_after(modifiers)?;
@@ -104,14 +162,46 @@ impl Parser<'_> {
     }
 
     fn class_after(&mut self, modifiers: Modifiers) -> Result<Class> {
+        let is_record = self.record_starts(0);
         let kind = match self.advance().kind {
+            TokenKind::Name(_) if is_record => ClassKind::Class,
             TokenKind::Keyword(Keyword::Interface) => ClassKind::Interface,
             TokenKind::Keyword(Keyword::Enum) => ClassKind::Enum,
             TokenKind::Name(_) => ClassKind::Trait,
             _ => ClassKind::Class,
         };
         let (name, name_span) = self.expect_name()?;
-        let (type_params, superclass, interfaces) = self.class_header(kind)?;
+        let mut early_params = Vec::new();
+        let mut record = None;
+        if is_record {
+            if modifiers.is_abstract {
+                let message = format!("Record '{name}' must not be abstract");
+                return Err(Diagnostic::invalid(message, name_span));
+            }
+            early_params = self.type_params()?;
+            let mut components = Vec::new();
+            self.names.push(Names::default());
+            self.expect(Symbol::ParenOpen)?;
+            while !self.eat(Symbol::ParenClose) {
+                if !components.is_empty() {
+                    self.expect(Symbol::Comma)?;
+                }
+                components.push(self.param()?);
+            }
+            self.leave_code();
+            record = Some(Record {
+                components,
+                compact: None,
+            });
+        }
+        let (mut type_params, superclass, interfaces) = self.class_header(kind)?;
+        if is_record {
+            type_params = early_params;
+            if let Some(ty) = superclass {
+                let message = "No extends clause allowed for record declaration";
+                return Err(Diagnostic::invalid(message, ty.span));
+            }
+        }
         let class = Class {
             kind,
             modifiers,
@@ -124,6 +214,7 @@ impl Parser<'_> {
             members: Vec::new(),
             names: Default::default(),
             annotations: Vec::new(),
+            record,
         };
         self.class_body(class)
     }
@@ -202,6 +293,7 @@ impl Parser<'_> {
             members: Vec::new(),
             names: Default::default(),
             annotations: Vec::new(),
+            record: None,
         })?;
         // It shares the variables around it like a closure.
         if let Some(outer) = self.names.last_mut() {
@@ -224,10 +316,33 @@ impl Parser<'_> {
             if self.eat(Symbol::BraceClose) {
                 break;
             }
+            if let Some(record) = &mut class.record
+                && self.name_ahead(0) == Some(&class.name)
+                && self.is_symbol_ahead(1, Symbol::BraceOpen)
+            {
+                self.advance();
+                let end = self.closing(0).map_or(self.at, |end| self.at + end);
+                let code = &self.tokens[self.at..end];
+                if code
+                    .iter()
+                    .any(|t| t.kind == TokenKind::Keyword(Keyword::Return))
+                {
+                    return self.unsupported("`return` in this kind of constructor");
+                }
+                if record.compact.is_some() {
+                    return Err(self.unexpected());
+                }
+                self.names.push(Names::default());
+                let body = self.block()?;
+                record.compact = Some((body, self.leave_code()));
+                continue;
+            }
             self.class_member(&class.name, &mut class.members)?;
         }
         self.anonymous.pop();
-        let Names { mut used, captured } = self.names.pop().unwrap_or_default();
+        let Names {
+            mut used, captured, ..
+        } = self.names.pop().unwrap_or_default();
         used.extend(captured);
         class.names = used;
         self.depth = depth;
@@ -237,9 +352,7 @@ impl Parser<'_> {
     fn enum_constants(&mut self) -> Result<Vec<EnumConstant>> {
         let mut constants = Vec::new();
         loop {
-            if self.is_symbol(Symbol::At) {
-                return self.unsupported("annotations");
-            }
+            self.harmless_annotations()?;
             let next_ends = matches!(
                 self.ahead(1).kind,
                 TokenKind::Symbol(
@@ -303,6 +416,11 @@ impl Parser<'_> {
                 return self.end_statement();
             }
             TokenKind::Symbol(Symbol::At) => return self.unsupported("annotations"),
+            TokenKind::Name(_) if self.record_starts(0) => {
+                let inner = self.class_after(modifiers)?;
+                members.push(Member::Class(inner));
+                return self.end_statement();
+            }
             TokenKind::Name(name)
                 if matches!(name.as_str(), "record" | "trait" | "sealed")
                     && self.name_ahead(1).is_some() =>
@@ -419,7 +537,7 @@ impl Parser<'_> {
     /// Leaves the code of a method. Returns the names that its closures use,
     /// and passes all names on to the class around it.
     fn leave_code(&mut self) -> std::collections::BTreeSet<String> {
-        let Names { used, captured } = self.names.pop().unwrap_or_default();
+        let Names { used, captured, .. } = self.names.pop().unwrap_or_default();
         if let Some(outer) = self.names.last_mut() {
             outer.used.extend(used);
             outer.used.extend(captured.iter().cloned());

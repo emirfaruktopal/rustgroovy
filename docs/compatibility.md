@@ -11,9 +11,31 @@ change, because even patch releases change behavior.
 - AST transformations written by users
 - Java reflection beyond the classes implemented here
 
-Rejected with an error until implemented: threads, `async`/`await`, and
-`@CompileStatic`, which cannot simply be ignored because it can change which
-method is called.
+Rejected with an error until implemented: threads and `async`/`await`.
+
+## Static code
+
+Apache Groovy compiles code with `@CompileStatic`, and always the code in records,
+by the types in the source. rustgroovy runs it like all other code, by the values.
+Most code gives the same results. Where it could not, a script with static code is
+refused if it has
+
+- two methods or constructors in a class, or two functions, with the same name for
+  the same number of arguments but other types, or
+- a `?:` with a number and something that static code gives another type, such as
+  `b ? x + 1 : 1.5d`.
+
+These differences remain and are not reported:
+
+- Mistakes in types, such as an unknown method, are found when the code runs, if at
+  all, and not before the script starts. The same is true for `@TypeChecked`.
+- `NaN` equals itself, `a <=> b` of strings is -1 or 1 instead of any number with
+  that sign, and `case 1` also matches `1L`.
+- `f as double` of a `float` gives `0.1` instead of `0.10000000149011612`.
+- Methods of the library are chosen by the values: `list.remove(o)` with an `Object`
+  that is a number removes by the index.
+- Some mistakes throw another exception or work, such as null for a number, `a[-1]++`
+  of an array, and `printf('%s', null)`.
 
 ## Java classes with `--classpath`
 
@@ -169,6 +191,10 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
 - Properties whose name starts with a capital letter by mistake, as in
   `file.Directory`, throw `MissingPropertyException`. Apache Groovy finds the
   getter.
+- `switch (x) { ... }.method()` and `case 1 -> x -> x + 1` are accepted. Apache Groovy
+  finds a syntax error there.
+- `new P(null)` for a record with one component throws a `NullPointerException` with
+  another message.
 - `Boolean[] a = [1]` stores `true`. Apache Groovy throws a
   `WrongMethodTypeException` for numbers and characters there, but accepts
   `a[0] = 1`.
@@ -182,6 +208,11 @@ until they behave the same:
 - a cast to `Object`, `Number` or an interface where it decides which method is
   called, as in `1 + (Object) 2`
 
+- changing what a static import brings in with `n++` or `n += 1`. Apache Groovy
+  loses the new value or fails to load the class. `n = 1` works.
+- in records: components with the names of their methods, such as `size`; own
+  `getX()` for a component `x`; a constructor for a map; `return` in a constructor
+  without parameters; and annotations that generate code
 - closures with parameters inside strings, as in `"${out -> out << 1}"`
 - parts of ranges such as `'d'..'a'`, where Apache Groovy returns other items
   than one would expect. For `4..1` the same surprising result is returned.

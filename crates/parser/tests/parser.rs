@@ -129,6 +129,10 @@ fn expr(e: &Expr) -> String {
             format!("({not}instanceof {} {})", expr(value), ty.name)
         }
         ExprKind::Range { from, to, .. } => format!("(range {} {})", expr(from), expr(to)),
+        ExprKind::Switch { subject, cases } => {
+            format!("(switch {} {})", expr(subject), cases.len())
+        }
+        ExprKind::JavaEquals(..) => unreachable!("only sema creates these"),
         ExprKind::ImmutableCopy(value) => format!("(immutable {})", expr(value)),
         ExprKind::Super => "super".into(),
         ExprKind::OuterThis(ty) => format!("{}.this", ty.name),
@@ -312,6 +316,17 @@ fn loops_and_switches() {
         (1, 0)
     );
     invalid("switch (a) { default: 1; case 1: 2 }");
+    assert_eq!(
+        one("x = switch (a) { case b, c -> 2; default -> 3 }"),
+        "(= x (switch a 3))"
+    );
+    assert_eq!(
+        counts("switch (a) { case b -> { yield 1 }; default -> d }"),
+        (1, 0)
+    );
+    invalid("x = switch (a) { case 1 -> { b; c }; default -> 3 }");
+    invalid("x = switch (a) { case 1: 2; default -> 3 }");
+    invalid("x = switch (a) { }");
     invalid("while (a");
 }
 
@@ -439,11 +454,9 @@ fn classes_and_exceptions() {
 #[test]
 fn later_features_are_not_syntax_errors() {
     for source in [
-        "import static java.lang.Math.max",
         "@Canonical(includes = 'a') class A { }",
         "@Field x = 1",
         "x = (List<?>) y",
-        "def x = switch (a) { case 1 -> 2 }",
         "static f() { }",
         "x instanceof String s",
         "for (int i, var v in x) { }",

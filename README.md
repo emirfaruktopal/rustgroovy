@@ -14,9 +14,10 @@ Apache Groovy.
 > failed `assert` shows the values of its condition like Groovy's power
 > assertions. Small DSLs work with `methodMissing` and the other hooks of
 > objects, `metaClass`, categories with `use`, `@Canonical` and `@Immutable`.
+> Records, `switch` as a value and static imports work as well.
 > Of the libraries, `File`, `groovy.json`, most of `java.time` without time
 > zones, `printf` and `String.format`, and `RoundingMode` are there, with
-> `import` where Groovy needs it. Static imports, other annotations, threads and
+> `import` where Groovy needs it. Most annotations that generate code, threads and
 > most of the Java library do not work yet and are refused with a "not
 > supported yet" message. The [roadmap](docs/roadmap.md) shows what was built so
 > far.

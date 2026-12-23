@@ -1,11 +1,11 @@
 use rustgroovy_ast::{
-    Case, Catch, Closure, Declaration, Expr, ExprKind, Function, Import, Param, Script, Stmt,
-    StmtKind, TypeRef, Variable,
+    Case, Catch, Closure, Declaration, Expr, ExprKind, Function, Import, Literal, Param, Script,
+    Stmt, StmtKind, TypeRef, Variable,
 };
 use rustgroovy_diagnostics::Diagnostic;
 use rustgroovy_lexer::{Keyword, Symbol, TokenKind};
 
-use crate::{Names, Parser, RECURSION, Result};
+use crate::{Names, Parser, RECURSION, Result, Yields};
 
 /// What can be declared with a type, `def` or a modifier.
 enum Declared {
@@ -21,6 +21,7 @@ impl Parser<'_> {
             classes: Vec::new(),
             captured: Default::default(),
             imports: Vec::new(),
+            compilation: Vec::new(),
         };
         while self.token().kind != TokenKind::End {
             if self.eat(Symbol::Semicolon) {
@@ -47,6 +48,7 @@ impl Parser<'_> {
             }
             self.end_statement()?;
         }
+        script.compilation = std::mem::take(&mut self.compilation);
         script.captured = self.names.pop().unwrap_or_default().captured;
         Ok(script)
     }
@@ -55,9 +57,7 @@ impl Parser<'_> {
     fn import(&mut self) -> Result<Import> {
         let start = self.span();
         self.advance();
-        if self.is_keyword(Keyword::Static) {
-            return Err(Diagnostic::unsupported("static imports", start));
-        }
+        let is_static = self.eat_keyword(Keyword::Static);
         let mut name = String::new();
         while let Some(part) = self.name_ahead(0) {
             name += part;
@@ -75,8 +75,12 @@ impl Parser<'_> {
         if !name.ends_with('*') && self.eat_keyword(Keyword::As) {
             alias = Some(self.expect_name()?.0);
         }
+        if is_static && !name.contains('.') {
+            return Err(self.unexpected());
+        }
         Ok(Import {
             name,
+            is_static,
             alias,
             span: self.span_since(start),
         })
@@ -138,6 +142,9 @@ impl Parser<'_> {
 
     fn statement_kind(&mut self) -> Result<StmtKind> {
         let start = self.span();
+        if let Some(kind) = self.yield_statement()? {
+            return Ok(kind);
+        }
         match self.declaration()? {
             Some(Declared::Variables(kind)) => return Ok(kind),
             Some(Declared::Function(function)) => {
@@ -192,7 +199,10 @@ impl Parser<'_> {
                 Ok(StmtKind::DoWhile { body, condition })
             }
             Keyword::For => self.for_statement(),
-            Keyword::Switch => self.switch_statement(),
+            Keyword::Switch => {
+                let (subject, cases) = self.switch(false)?;
+                Ok(StmtKind::Switch { subject, cases })
+            }
             Keyword::Break => {
                 self.advance();
                 Ok(StmtKind::Break(self.label()))
@@ -450,7 +460,9 @@ impl Parser<'_> {
 
     /// Passes the names of a closure on to the code around it.
     fn finish_closure(&mut self, params: Option<Vec<Param>>, body: Vec<Stmt>) -> Closure {
-        let Names { mut used, captured } = self.names.pop().unwrap_or_default();
+        let Names {
+            mut used, captured, ..
+        } = self.names.pop().unwrap_or_default();
         used.extend(captured.iter().cloned());
         if params.is_none() {
             // This is always the closure's own parameter.
@@ -616,12 +628,17 @@ impl Parser<'_> {
         Ok(None)
     }
 
-    fn switch_statement(&mut self) -> Result<StmtKind> {
+    /// Parses a `switch` as a value or as a statement.
+    pub(crate) fn switch(&mut self, is_value: bool) -> Result<(Expr, Vec<Case>)> {
+        let depth = self.depth;
+        self.deepen(RECURSION)?;
         self.advance();
         let subject = self.condition()?;
+        let open = self.span();
         self.expect(Symbol::BraceOpen)?;
-        let mut cases = Vec::new();
+        let mut cases: Vec<Case> = Vec::new();
         let mut default = None;
+        let mut has_arrows = None;
         while !self.eat(Symbol::BraceClose) {
             let start = self.span();
             if let Some(span) = default {
@@ -629,40 +646,177 @@ impl Parser<'_> {
                 let span = if second { start } else { span };
                 return Err(Diagnostic::invalid("`default` must be the last case", span));
             }
-            let value = if self.eat_keyword(Keyword::Case) {
-                if self.case_has_arrow() {
-                    return self.unsupported("switch with arrows");
+            let mut values = Vec::new();
+            if self.eat_keyword(Keyword::Case) {
+                let arrow = self.arrow_of_case();
+                let outer = std::mem::replace(&mut self.case_arrow, arrow);
+                values.push(self.expression()?);
+                while self.eat(Symbol::Comma) {
+                    values.push(self.expression()?);
                 }
-                Some(self.expression()?)
+                self.case_arrow = outer;
             } else if self.eat_keyword(Keyword::Default) {
                 default = Some(start);
-                None
             } else {
                 return Err(self.unexpected().with_help("expected `case`"));
-            };
-            if self.is_symbol(Symbol::Arrow) || self.is_symbol(Symbol::Comma) {
-                return self.unsupported("switch with arrows");
             }
-            self.expect(Symbol::Colon)?;
-            let body = self.statements()?;
-            cases.push(Case { value, body });
+            let is_arrow = self.is_symbol(Symbol::Arrow);
+            if *has_arrows.get_or_insert(is_arrow) != is_arrow {
+                let message = "`->` and `:` cannot be used together";
+                return Err(Diagnostic::invalid(message, self.span()));
+            }
+            let body = if is_arrow {
+                self.advance();
+                self.switch_arm(is_value)?
+            } else {
+                self.expect(Symbol::Colon)?;
+                match is_value {
+                    true => self.yielding(Yields::Value, Self::statements)?,
+                    false => self.statements()?,
+                }
+            };
+            if is_value && is_arrow && !completes(&body) {
+                return Err(Diagnostic::invalid("`yield` or `throw` is expected", start));
+            }
+            // All values but the last have no body and go on with the next one.
+            let mut values: Vec<_> = values.into_iter().map(Some).collect();
+            let last = values.pop().flatten();
+            cases.extend(values.into_iter().map(|value| Case {
+                value,
+                body: Vec::new(),
+            }));
+            cases.push(Case { value: last, body });
         }
-        Ok(StmtKind::Switch { subject, cases })
+        if is_value && !cases.last().is_some_and(|case| completes(&case.body)) {
+            let message = match cases.is_empty() {
+                true => "`case` or `default` branches are expected",
+                false => "`yield` or `throw` is expected",
+            };
+            return Err(Diagnostic::invalid(message, open));
+        }
+        self.depth = depth;
+        Ok((subject, cases))
     }
 
-    /// Whether `->` instead of `:` follows the value of a `case`.
-    fn case_has_arrow(&self) -> bool {
+    /// Parses what follows `->` in a `switch`.
+    fn switch_arm(&mut self, is_value: bool) -> Result<Vec<Stmt>> {
+        let yields = match is_value {
+            true => Yields::Value,
+            false => Yields::Last(self.depth + RECURSION),
+        };
+        let mut body = if self.is_symbol(Symbol::BraceOpen) && !self.is_closure() {
+            self.yielding(yields, Self::block)?
+        } else if is_value && self.is_keyword(Keyword::Switch) {
+            let value = self.expression()?;
+            let span = value.span;
+            let kind = StmtKind::Expr(value);
+            self.end_statement()?;
+            vec![Stmt { kind, span }]
+        } else {
+            let statement = self.yielding(yields, Self::statement)?;
+            self.end_statement()?;
+            vec![statement]
+        };
+        while self.eat(Symbol::Semicolon) {}
+        if is_value {
+            if let [Stmt { kind, .. }] = &mut body[..]
+                && let StmtKind::Expr(value) = kind
+            {
+                *kind = StmtKind::Yield(value.clone());
+            }
+            return Ok(body);
+        }
+        let ends = body.last().is_some_and(|last| {
+            matches!(
+                last.kind,
+                StmtKind::Break(_)
+                    | StmtKind::Continue(_)
+                    | StmtKind::Return(_)
+                    | StmtKind::Throw(_)
+            )
+        });
+        if !ends {
+            let kind = StmtKind::Break(None);
+            let span = self.span();
+            body.push(Stmt { kind, span });
+        }
+        Ok(body)
+    }
+
+    /// Parses code in which `yield` has this meaning.
+    fn yielding<T>(
+        &mut self,
+        yields: Yields,
+        parse: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<T> {
+        let swap = |parser: &mut Self, yields| {
+            let names = parser.names.last_mut();
+            names.map_or(yields, |names| std::mem::replace(&mut names.yields, yields))
+        };
+        let outer = swap(self, yields);
+        let parsed = parse(self);
+        swap(self, outer);
+        parsed
+    }
+
+    /// Parses `yield value`, or takes nothing if `yield` is a name here.
+    fn yield_statement(&mut self) -> Result<Option<StmtKind>> {
+        let yields = self.names.last().map(|names| names.yields);
+        let yields = yields.unwrap_or_default();
+        let next = self.ahead(1);
+        let has_value = !next.newline_before
+            && match next.kind {
+                TokenKind::Symbol(symbol) => matches!(
+                    symbol,
+                    Symbol::ParenOpen
+                        | Symbol::BracketOpen
+                        | Symbol::BraceOpen
+                        | Symbol::Minus
+                        | Symbol::Plus
+                        | Symbol::Not
+                        | Symbol::BitNot
+                ),
+                TokenKind::Keyword(Keyword::In | Keyword::As | Keyword::Instanceof)
+                | TokenKind::End => false,
+                _ => true,
+            };
+        if matches!(yields, Yields::Nothing) || self.name_ahead(0) != Some("yield") || !has_value {
+            return Ok(None);
+        }
+        if let Yields::Last(depth) = yields
+            && depth != self.depth
+        {
+            return self.unsupported("`yield` at this place in a switch statement");
+        }
+        self.advance();
+        let value = self.expression()?;
+        if let Yields::Last(_) = yields {
+            let mut after = 0;
+            while self.is_symbol_ahead(after, Symbol::Semicolon) {
+                after += 1;
+            }
+            if !self.is_symbol_ahead(after, Symbol::BraceClose) && !self.token().newline_before {
+                return self.unsupported("code after `yield` in a switch statement");
+            }
+            return Ok(Some(StmtKind::Expr(value)));
+        }
+        Ok(Some(StmtKind::Yield(value)))
+    }
+
+    /// The token `->` that follows the values of a `case`, or 0.
+    fn arrow_of_case(&self) -> usize {
         let mut at = 0;
+        let mut conditions = 0;
         loop {
             match self.ahead(at).kind {
-                TokenKind::Symbol(Symbol::Arrow) => return true,
-                TokenKind::End | TokenKind::Symbol(Symbol::Colon | Symbol::Semicolon) => {
-                    return false;
-                }
+                TokenKind::Symbol(Symbol::Arrow) => return self.at + at,
+                TokenKind::Symbol(Symbol::Question) => conditions += 1,
+                TokenKind::Symbol(Symbol::Colon) if conditions > 0 => conditions -= 1,
+                TokenKind::End | TokenKind::Symbol(Symbol::Colon | Symbol::Semicolon) => return 0,
                 TokenKind::Symbol(Symbol::ParenOpen | Symbol::BracketOpen | Symbol::BraceOpen) => {
                     match self.closing(at) {
                         Some(end) => at = end,
-                        None => return false,
+                        None => return 0,
                     }
                 }
                 _ => {}
@@ -673,9 +827,10 @@ impl Parser<'_> {
 
     /// Parses a declaration, or takes nothing if none starts here.
     fn declaration(&mut self) -> Result<Option<Declared>> {
+        let start = self.at;
+        self.harmless_annotations()?;
         self.reject_unsupported_declarations()?;
 
-        let start = self.at;
         let mut is_final = false;
         let mut has_visibility = false;
         loop {
@@ -916,22 +1071,7 @@ impl Parser<'_> {
     }
 
     pub(crate) fn param(&mut self) -> Result<Param> {
-        while self.is_symbol(Symbol::At) {
-            // This only helps tools to check the closure.
-            let is_hint = matches!(self.name_ahead(1), Some("DelegatesTo"));
-            if !is_hint {
-                return self.unsupported("annotations");
-            }
-            self.advance();
-            self.type_ref()?;
-            if self.is_symbol(Symbol::ParenOpen)
-                && let Some(end) = self.closing(0)
-            {
-                for _ in 0..=end {
-                    self.advance();
-                }
-            }
-        }
+        self.harmless_annotations()?;
         let mut is_final = false;
         while self.is_keyword(Keyword::Final) || self.is_keyword(Keyword::Def) {
             is_final |= self.is_keyword(Keyword::Final);
@@ -977,5 +1117,38 @@ impl Parser<'_> {
             span,
             default,
         })
+    }
+}
+
+/// Whether a body of a switch expression always ends with a value or an
+/// exception.
+fn completes(body: &[Stmt]) -> bool {
+    let Some(last) = body.last() else {
+        return false;
+    };
+    match &last.kind {
+        StmtKind::Yield(_) | StmtKind::Throw(_) => true,
+        StmtKind::Block(body) => completes(body),
+        StmtKind::If {
+            then,
+            otherwise: Some(otherwise),
+            ..
+        } => completes(std::slice::from_ref(then)) && completes(std::slice::from_ref(otherwise)),
+        StmtKind::While { condition, .. } => {
+            condition.kind == ExprKind::Literal(Literal::Boolean(true))
+        }
+        StmtKind::Switch { cases, .. } => cases
+            .last()
+            .is_some_and(|case| case.value.is_none() && completes(&case.body)),
+        StmtKind::Try {
+            body,
+            catches,
+            finally,
+            ..
+        } => {
+            finally.as_deref().is_some_and(completes)
+                || completes(body) && catches.iter().all(|catch| completes(&catch.body))
+        }
+        _ => false,
     }
 }

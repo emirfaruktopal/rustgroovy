@@ -45,6 +45,8 @@ pub fn parse_from(source: &str, start: usize) -> Result<Script> {
         depth: 0,
         names: vec![Names::default()],
         anonymous: vec![0],
+        case_arrow: 0,
+        compilation: Vec::new(),
     };
     parser.script()
 }
@@ -58,6 +60,11 @@ struct Parser<'a> {
     names: Vec<Names>,
     /// How many anonymous classes each class around the code has so far.
     anonymous: Vec<usize>,
+    /// The token `->` after the `case` that is being parsed, which starts no
+    /// lambda.
+    case_arrow: usize,
+    /// See [`Script::compilation`].
+    compilation: Vec<TypeRef>,
 }
 
 /// The names that a method or closure uses.
@@ -66,6 +73,19 @@ struct Names {
     used: BTreeSet<String>,
     /// Those in closures inside of it.
     captured: BTreeSet<String>,
+    yields: Yields,
+}
+
+/// What `yield` means in the code that is being parsed.
+#[derive(Default, Clone, Copy)]
+enum Yields {
+    /// A name like any other.
+    #[default]
+    Nothing,
+    /// The value of a switch expression.
+    Value,
+    /// The value of a switch statement, if this is the depth of the nesting.
+    Last(u32),
 }
 
 impl Parser<'_> {

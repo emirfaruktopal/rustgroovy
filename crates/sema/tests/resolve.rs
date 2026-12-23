@@ -130,6 +130,30 @@ fn annotations_of_classes_are_checked() {
 }
 
 #[test]
+fn static_code_is_refused_where_types_decide() {
+    let start = "import groovy.transform.*\n@CompileStatic class A { def f(a) { a } }\n";
+    let both = "def g(Object a) { 1 }\ndef g(String a) { 2 }";
+    program(both);
+    assert_unsupported(&format!("{start}{both}"));
+    program(&format!("{start}def g(a) {{ 1 }}\ndef g(a, b) {{ 2 }}"));
+    assert_unsupported(&format!("{start}def x = 1\nprintln(x ? [x].size() : 1.5d)"));
+    assert_unsupported("record P(int x) { def f(b) { b ? x + 1 : 1.5d } }");
+    program("record P(int x) { def f(b) { b ? 'a' : 'b' } }");
+    assert_invalid("@CompileStatic def f() { }", "CompileStatic");
+}
+
+#[test]
+fn records_and_static_imports_are_checked() {
+    assert_invalid("record P(int x) { int y }", "y");
+    assert_unsupported("record P(int size) { }");
+    assert_unsupported("record P(int x) { def getX() { 1 } }");
+    assert_unsupported("import static foo.Bar.baz");
+    assert_unsupported("class U { static n = 1 }\nimport static U.n\nn++");
+    let twice = "import static java.lang.Math.max\nimport static java.lang.Integer.max";
+    assert_invalid(twice, "import static java.lang.Integer.max");
+}
+
+#[test]
 fn uncertain_programs_are_unsupported() {
     for source in [
         "println(1 + (Object) 2)",

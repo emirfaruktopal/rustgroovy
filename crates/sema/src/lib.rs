@@ -8,6 +8,7 @@ pub mod hir;
 mod imports;
 mod scope;
 mod statement;
+mod static_import;
 mod traits;
 mod transform;
 
@@ -117,6 +118,7 @@ impl Session {
             traits: HashSet::new(),
             trait_fields: HashMap::new(),
             imports: Default::default(),
+            has_static_code: false,
         };
         let own: Vec<_> = script
             .classes
@@ -130,13 +132,16 @@ impl Session {
             let mut classes = self.traits.iter().chain(&script.classes);
             classes.any(|class| class.kind == ast::ClassKind::Trait && class.name == name)
         };
-        let classes = transform::expand(&script.classes, &imports, is_trait)?;
+        resolver.has_static_code = transform::check_static_code(script, &imports)?;
+        let classes = transform::expand_records(&script.classes)?;
+        let classes = transform::expand(&classes, &imports, is_trait)?;
         let expanded = traits::expand(&classes, &self.traits)?;
         resolver.traits = expanded.traits;
         resolver.trait_fields = expanded.fields;
         let first_class = resolver.classes.len();
         let classes = resolver.declare_classes(&expanded.classes)?;
         resolver.check_signatures()?;
+        resolver.check_static_imports()?;
         let first_closure = resolver.closures.len();
         for (index, class) in classes {
             resolver.class_code(index, class)?;
@@ -254,6 +259,8 @@ struct Resolver<'a> {
     /// fields of that trait.
     trait_fields: HashMap<Span, Vec<String>>,
     imports: imports::Imports,
+    /// Whether Groovy compiles some of the code statically.
+    has_static_code: bool,
 }
 
 impl Resolver<'_> {

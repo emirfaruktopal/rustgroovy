@@ -1,0 +1,7 @@
+{
+  "script_hash": "cae8ce601c413d9e",
+  "stdout": "3.141592653589793\n10\n9\nen\ntools 8 0 3 42\n[RED, GREEN]\nGREEN\ng\n5\nown 1 2\n[3, own 1, 9, tools]\nlocal 1\nNo signature of method: max for class: static_imports is applicable for argument types: (Integer, Integer, Integer) values: [1, 2, 3]\n",
+  "ending": {
+    "status": "completed"
+  }
+}
