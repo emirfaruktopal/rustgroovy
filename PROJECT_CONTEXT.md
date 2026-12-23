@@ -7,7 +7,7 @@ anything, and verify it against the code. User-facing documentation lives in
 
 ## Purpose
 
-`rustgroovy` (a working title, see `docs/adr/0006-license-and-name.md`) is an
+`rustgroovy` (about the name see `docs/adr/0006-license-and-name.md`) is an
 independent implementation of the Groovy language in Rust. It runs a defined
 subset of Groovy scripts without a JVM and must give the same results as
 Apache Groovy 6.0.1. Anything it cannot do yet is refused with a
@@ -29,7 +29,8 @@ Grails and `@Grab` are out of scope because they need a JVM (`README.md`,
 - Apache Groovy 6.0.1 on a JDK is needed only to record expected results
   (`tests/conformance/origin.json` names Java 27.0.1.1).
 - Java 17 or later is needed to run scripts with `--classpath`, and for their tests.
-- License Apache-2.0, `publish = false`.
+- License Apache-2.0, `publish = false`. `THIRD-PARTY-LICENSES.md` lists the
+  packages inside the program.
 
 ## Architecture
 
@@ -58,7 +59,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/` — the crates above; integration tests in `crates/*/tests`.
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 177 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 181 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `jvm`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -98,8 +99,9 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `e5e781e` (array types) is pushed; the choice of
-methods for null is fixed, committed locally, not pushed. All code runs as bytecode, and the tree walker is gone.
+Groovy. Everything up to `6cf726f` (methods for null) is pushed. The first
+release, `0.1.0`, is being prepared: step 1 of 4 is committed locally, not
+pushed. All code runs as bytecode, and the tree walker is gone.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -181,13 +183,13 @@ threads, Gradle and Jenkins.
 Last verified on 2026-12-23 on Linux: fmt and clippy clean; `cargo test
 --workspace` 118 passed, 0 failed; `cargo conformance check` (also with
 `--always-collect`, and with the release build) 181 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 181 verified, 0 stale. The fix for null has only run on Linux,
-with Java 27; everything before them also passed on Windows in CI.
+`cargo conformance verify` 181 verified, 0 stale. Everything up to `6cf726f` also
+passed on Windows in CI.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
 `errors/file_not_found` got the wording of Windows for a missing file. The CI
 runs since the fix (`7566a8c`, `d0b1434`, `b0673f6`, `439b187`, `8a7b2ff`, `141398d`,
-`9b114c8`, `38d3e53`, `2193d56`, `5261b08`, `9e55cd7`, `1276dde`, `aaf656b`, `6d57e98`, `3cf0f0a`, `dc87206`, `7e836e7`, `af08569`, `dfa41ac`, `669e1ed`, `925ac4d`, `e5e781e`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
+`9b114c8`, `38d3e53`, `2193d56`, `5261b08`, `9e55cd7`, `1276dde`, `aaf656b`, `6d57e98`, `3cf0f0a`, `dc87206`, `7e836e7`, `af08569`, `dfa41ac`, `669e1ed`, `925ac4d`, `e5e781e`, `6cf726f`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
 GitHub had no runner, so those runs count as failed.
 
 ## Known limitations and issues
@@ -235,7 +237,7 @@ Verified on 2026-12-22:
 Recorded in `docs/adr`: hand-written parser (0001), tree-walking interpreter
 before any bytecode (0002), handle-based heap with mark-sweep GC at safepoints
 (0003), Java's value types kept distinct (0004), single-threaded (0005),
-Apache-2.0 and a provisional name (0006), move to register bytecode in parts
+Apache-2.0 and the name (0006), move to register bytecode in parts
 (0007), a JVM in its own process for Java libraries (0008). Decisions taken during development:
 
 - **Unsupported, never wrong.** Where Groovy's exact behavior is not
@@ -343,7 +345,16 @@ Apache-2.0 and a provisional name (0006), move to register bytecode in parts
 ## Next steps
 
 - Check CI after every push.
-- No phase is planned after phase 7; the maintainer decides what comes next.
+- First release `0.1.0`, as planned with the maintainer on 2026-12-23, who approves
+  each step before it starts:
+  1. Version, name decision, release notes, licenses — done
+  2. A workflow that builds the program for Linux and Windows from a tag, tests it
+     and makes a draft release. The Linux program must also start on older systems;
+     one built here needs glibc 2.39.
+     The archive must contain `LICENSE`, `NOTICE`, `THIRD-PARTY-LICENSES.md` and
+     `COPYRIGHT-library.html` of the Rust toolchain. — planned
+  3. Try the files, add a download section to the README, publish — planned
+  4. crates.io, only after a separate decision — planned
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
@@ -351,6 +362,11 @@ Apache-2.0 and a provisional name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-23** — Release step 1: version `0.1.0`, `CHANGELOG.md` and
+  `THIRD-PARTY-LICENSES.md`. The maintainer keeps the name `rustgroovy` despite the
+  trademark policy of the ASF (0006); the README now says at the top that the project
+  is independent. The licenses come from `cargo tree` and the packages themselves: 34
+  offer Apache-2.0, `memchr`, `strsim` and `zmij` are used under MIT. No code changed.
 - **2026-12-23** — Fixed which method `f(null)` calls. All number classes are equally
   far from null, and Groovy then drops a method that accepts more than another. `Float`
   does not count as accepting `BigInteger` and `BigDecimal` there, and where two accept

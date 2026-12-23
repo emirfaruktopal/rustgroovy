@@ -1,8 +1,12 @@
-# rustgroovy (working title)
+# rustgroovy
 
 An independent implementation of the Groovy language in Rust. The goal is to
 run a well-defined subset of Groovy scripts without a JVM, with the same
 results as [Apache Groovy](https://groovy-lang.org/) 6.0.1.
+
+This is an independent project. It is not affiliated with, sponsored by or
+endorsed by the Apache Software Foundation, whose trademarks include Groovy and
+Apache Groovy.
 
 > **Status: early.** It runs scripts that use numbers, strings, lists, maps,
 > ranges, closures, regular expressions, functions, and their own classes,
@@ -78,6 +82,7 @@ cases.
 
 - [Architecture](docs/architecture.md)
 - [Compatibility and how it is tested](docs/compatibility.md)
+- [Changes in each version](CHANGELOG.md)
 - [Roadmap](docs/roadmap.md)
 - [Design decisions](docs/adr)
 - [Türkçe: onaylanan ilk plan](docs/tr/plan.md)
@@ -92,5 +97,6 @@ cases.
 
 ## License
 
-[Apache License 2.0](LICENSE). This project is not affiliated with the Apache
-Software Foundation; see [NOTICE](NOTICE).
+[Apache License 2.0](LICENSE), see also [NOTICE](NOTICE). The program contains
+other packages, whose licenses are in
+[THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).

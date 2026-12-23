@@ -22,7 +22,8 @@ or later.
   case.
 - **No unsafe code.** The workspace forbids it. An exception needs its own
   design decision in `docs/adr`.
-- **New dependencies need a reason** and a license compatible with Apache-2.0.
+- **New dependencies need a reason** and a license compatible with Apache-2.0,
+  and a line in `THIRD-PARTY-LICENSES.md`.
 - Code or tests adapted from Apache Groovy must keep their license header and
   be listed in `NOTICE`.
 

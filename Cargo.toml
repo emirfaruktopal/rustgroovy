@@ -3,11 +3,11 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.0.0"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
 license = "Apache-2.0"
-# The project has no public name yet (see docs/adr/0006-license-and-name.md).
+# Publishing on crates.io is permanent (see docs/adr/0006-license-and-name.md).
 publish = false
 
 [workspace.dependencies]
