@@ -42,8 +42,11 @@ Refused with an error for now:
 - calls where Java knows more interfaces of an argument than there are here, for
   example a list for a parameter of the type `Serializable`
 - objects that Groovy treats in a special way: subclasses of `Number`, and
-  everything that is `Iterable`, a map, an iterator, a `CharSequence` or an exception
-- exceptions of Java code, also inside `try`
+  everything that is `Iterable`, a map, an iterator or a `CharSequence`, except for
+  exceptions
+- passing some exceptions that the script created to Java, for example an
+  `ExecutionException`, whose message cannot be set from outside
+- going through the exceptions in a `SQLException`
 - methods and fields that are not public
 - script classes that extend or implement Java types
 
@@ -55,6 +58,8 @@ Differences to Apache Groovy:
 - Java code that reads `System.in` gets an `IOException`.
 - Java code that ends the JVM ends the script with exit code 3.
 - A missing property is also reported as not supported.
+- Exceptions work in `try`, `catch` and `throw` on both sides. Their stack traces are
+  not supported.
 - Strings and big numbers are copied, so `is()` does not recognize one that comes
   back from Java.
 - What a thread of Java changes in a collection is visible after the next call.

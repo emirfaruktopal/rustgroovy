@@ -132,3 +132,9 @@ changed. The JVM compares with a copy instead, because Java code changes collect
 directly. For `HashMap` it also reads the size of the table, which decides about the
 order. After a garbage collection, the JVM is told which objects it can forget. A
 collection with changes that the JVM does not know yet is kept until it does.
+
+Exceptions of library classes that exist here, such as `IllegalStateException`,
+are shared in the same way: their class, message and cause. Those of other classes
+stay in the JVM like any object. What Java code throws becomes a `Fault::Thrown`,
+which `try` handles like a `throw` in the script. An error in the bridge itself is
+never one, so a script cannot catch it.

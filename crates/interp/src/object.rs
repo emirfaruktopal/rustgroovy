@@ -239,17 +239,37 @@ impl<'a> Interpreter<'a> {
             let members = class.definition().map(|definition| &definition.members);
             members.is_some_and(|members| members.iter().any(|(_, own)| own == params))
         };
+        let is_text = |value: Value| {
+            matches!(
+                value.class(heap),
+                None | Some(Class::String | Class::GStringImpl)
+            )
+        };
         let parts = match self.stack[start..] {
             [] if accepts(&[]) => None,
-            [message] if !is_throwable(message) && accepts(&["java.lang.String"]) => {
+            // Groovy cannot choose between the constructors for null.
+            [Value::Null] if accepts(&["java.lang.Throwable"]) => {
+                return self.refuse(&format!("{} for null", class.name()));
+            }
+            [message] if is_text(message) && accepts(&["java.lang.String"]) => {
                 Some((message, Value::Null))
+            }
+            [Value::Integer(index)] if accepts(&["int"]) && class.name().contains("Index") => {
+                let what = match class.simple_name() {
+                    "ArrayIndexOutOfBoundsException" => "Array index",
+                    "StringIndexOutOfBoundsException" => "String index",
+                    _ => "Index",
+                };
+                let message = format!("{what} out of range: {index}");
+                return Ok((self.state.heap.string(message), Value::Null));
             }
             [cause] if is_throwable(cause) && accepts(&["java.lang.Throwable"]) => {
                 let text = to_text(self, cause)?;
                 return Ok((self.state.heap.string(text), cause));
             }
             [message, cause]
-                if (cause == Value::Null || is_throwable(cause))
+                if is_text(message)
+                    && (cause == Value::Null || is_throwable(cause))
                     && accepts(&["java.lang.String", "java.lang.Throwable"]) =>
             {
                 Some((message, cause))

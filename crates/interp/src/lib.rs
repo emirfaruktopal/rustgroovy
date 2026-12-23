@@ -217,6 +217,7 @@ fn at(span: Span) -> impl Fn(Box<Fault>) -> Box<Fault> {
             Box::new(Diagnostic::exception(class, message, span)).into()
         }
         Fault::Unsupported(feature) => Box::new(Diagnostic::unsupported(feature, span)).into(),
+        Fault::Thrown(value, None) => Box::new(Fault::Thrown(value, Some(span))),
         Fault::Located(_) | Fault::Thrown(..) => fault,
     }
 }
@@ -239,7 +240,7 @@ impl<'a> Interpreter<'a> {
     fn diagnostic(&mut self, fault: Fault) -> Diagnostic {
         let (value, span) = match fault {
             Fault::Located(diagnostic) => return *diagnostic,
-            Fault::Thrown(value, span) => (value, span),
+            Fault::Thrown(value, span) => (value, span.unwrap_or(Span::new(0, 0))),
             Fault::Exception { class, message } => {
                 return Diagnostic::exception(class, message, Span::new(0, 0));
             }

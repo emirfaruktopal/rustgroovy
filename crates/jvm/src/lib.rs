@@ -19,7 +19,7 @@ use std::rc::Rc;
 use num_bigint::BigInt;
 use rustgroovy_runtime::{
     BigDecimal, Class, ClassKind, Definition, Fault, Heap, Object, Result, Text, Value,
-    is_assignable,
+    is_assignable, library_exceptions,
 };
 use shared::{Changes, Objects};
 
@@ -136,9 +136,7 @@ impl Jvm {
             return Ok(Rc::clone(known));
         }
         let found = state.list(class, name);
-        let found = state
-            .checked(found)?
-            .map_err(|message| thrown(message[1..].to_owned()))?;
+        let found = state.checked(found)?.map_err(Fault::unsupported)?;
         state.methods.insert(key, Rc::clone(&found));
         Ok(found)
     }
@@ -151,11 +149,7 @@ impl Jvm {
             return Ok(Rc::clone(known));
         }
         let found = state.find_property(class, name, is_static);
-        let found = Rc::new(
-            state
-                .checked(found)?
-                .map_err(|message| thrown(message[1..].to_owned()))?,
-        );
+        let found = Rc::new(state.checked(found)?.map_err(Fault::unsupported)?);
         state.properties.insert(key, Rc::clone(&found));
         Ok(found)
     }
@@ -228,7 +222,7 @@ impl Jvm {
         let returned = state.invoke(heap, &message, out);
         match state.checked(returned)? {
             Ok(value) => Ok(value),
-            Err(Refused::Thrown(message)) => Err(thrown(message)),
+            Err(Refused::Thrown(value)) => Err(Box::new(Fault::Thrown(value, None))),
             Err(Refused::Unsupported(message)) => Err(Fault::unsupported(message)),
         }
     }
@@ -348,18 +342,14 @@ impl Jvm {
 
 /// Why a call returned nothing.
 enum Refused {
-    /// The message of what Java code threw.
-    Thrown(String),
+    /// Java code threw this.
+    Thrown(Value),
     /// What this cannot do.
     Unsupported(String),
 }
 
 fn cannot_pass(what: &str) -> Box<Fault> {
     Fault::unsupported(format!("passing {what} to Java"))
-}
-
-fn thrown(message: String) -> Box<Fault> {
-    Fault::unsupported(format!("exceptions of Java code ({message})"))
 }
 
 fn put(out: &mut Vec<u8>, kind: u8, bytes: &[u8]) {
@@ -568,17 +558,15 @@ impl State {
         out: &mut dyn Write,
     ) -> io::Result<std::result::Result<Value, Refused>> {
         if let Err(message) = self.running()?.request(request, b'V', out)? {
-            return Ok(Err(match message.strip_prefix('U') {
-                Some(message) => Refused::Unsupported(message.to_owned()),
-                None => {
-                    self.take_changes(heap)?;
-                    Refused::Thrown(message[1..].to_owned())
-                }
-            }));
+            return Ok(Err(Refused::Unsupported(message)));
         }
+        let is_thrown = self.running()?.byte()? != 0;
         let value = self.value(heap)?;
         self.take_changes(heap)?;
-        Ok(Ok(value))
+        Ok(match is_thrown {
+            true => Err(Refused::Thrown(value)),
+            false => Ok(value),
+        })
     }
 
     fn value(&mut self, heap: &mut Heap) -> io::Result<Value> {
@@ -647,6 +635,7 @@ impl Process {
             .arg("-cp")
             .arg(class_path)
             .arg("Bridge")
+            .args(library_exceptions().map(Class::name))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -674,8 +663,8 @@ impl Process {
         Ok(process)
     }
 
-    /// Sends a request and reads up to the kind of the answer. Returns `T` with
-    /// the message of what Java threw instead, or `U` with what is unsupported.
+    /// Sends a request and reads up to the kind of the answer. Returns what is
+    /// unsupported if Java refuses it.
     fn request(
         &mut self,
         request: &[u8],
@@ -686,10 +675,7 @@ impl Process {
         input.write_all(request)?;
         self.receive(out)?;
         match self.byte()? {
-            kind @ (b'T' | b'U') => {
-                let message = self.text()?.to_output();
-                Ok(Err(format!("{}{message}", char::from(kind))))
-            }
+            b'U' => Ok(Err(self.text()?.to_output())),
             kind if kind == expected => Ok(Ok(())),
             _ => Err(invalid("unknown answer from Java")),
         }

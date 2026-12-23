@@ -29,7 +29,7 @@ pub use class::Class;
 pub use convert::{cast, cast_argument, convert_as, is_true, parse_number, to_number, widen_float};
 pub use cursor::{Cursor, changed, items_of, ordered_ids, table_ids};
 pub use decimal::{BigDecimal, DecimalError, ROUNDING_MODES};
-pub use definition::{ClassKind, Definition};
+pub use definition::{ClassKind, Definition, library_exceptions};
 pub use equality::{
     compile, contains, equal, find_key, is_case, is_in, java_equals, java_hash, map_get, map_put,
     map_remove, new_set,

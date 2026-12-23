@@ -58,7 +58,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/` — the crates above; integration tests in `crates/*/tests`.
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 170 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 172 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `jvm`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -97,10 +97,10 @@ pushes happen only on their explicit request, and commits carry no
 ## Status
 
 Current stage: **phase 6 is done**; the maintainer closed it on 2026-12-23.
-**Phase 7 is in progress, steps 1 to 3 of 6 done**: the decision in
+**Phase 7 is in progress, steps 1 to 4 of 6 done**: the decision in
 `docs/adr/0008`, and `--classpath` with imports, objects, method calls, properties,
-collections and arrays of Java classes. Everything up to `7e836e7` (step 2) is pushed;
-step 3 is committed locally, not pushed. All code runs as
+collections, arrays and exceptions of Java classes. Everything up to `d8a6be9`
+(step 3) is pushed; step 4 is committed locally, not pushed. All code runs as
 bytecode, and the tree walker is gone.
 
 | Phase | Scope | State |
@@ -169,9 +169,10 @@ approves each step before it starts:
    100 ms to the first Java result, 20 µs per call; both were met
 2. `--classpath`, imports of Java classes, new objects, method calls — done
    (`7e836e7`)
-3. Fields, properties, conversion of lists, maps, arrays and strings — done,
-   committed locally, not pushed
-4. Java exceptions in `try`/`catch`. The release of unused Java objects came with step 3
+3. Fields, properties, conversion of lists, maps, arrays and strings — done
+   (`d8a6be9`)
+4. Java exceptions in `try`/`catch` — done, committed locally, not pushed. The
+   release of unused Java objects came with step 3
 5. Closures as Java interfaces, called back by Java
 6. Three scripts with real libraries compared with Groovy, CI, documents
 
@@ -180,8 +181,8 @@ threads, Gradle and Jenkins.
 
 Last verified on 2026-12-23 on Linux: fmt and clippy clean; `cargo test
 --workspace` 115 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 170 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 170 verified, 0 stale. Step 3 has only run on Linux, with
+`--always-collect`, and with the release build) 172 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 172 verified, 0 stale. Step 4 has only run on Linux, with
 Java 17, 21 and 27; step 2 also passed on Windows in CI.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -341,7 +342,8 @@ Apache-2.0 and a provisional name (0006), move to register bytecode in parts
 ## Next steps
 
 - Check CI after every push.
-- Phase 7 step 4, after the maintainer's approval.
+- Phase 7 step 5, after the maintainer's approval.
+- Look at the CI result of `d8a6be9` on Windows; Linux and lint passed.
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
@@ -349,6 +351,15 @@ Apache-2.0 and a provisional name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-23** — Phase 7 step 4: scripts can catch what Java code throws, throw
+  exceptions of Java classes, and pass exceptions in both directions. Exceptions that
+  exist here are shared like collections, the others stay in the JVM. An error in
+  the bridge itself still ends the script. 741 small scripts: the only differences
+  come from the test setup, where Groovy ran several scripts in one JVM. 100,000
+  exceptions thrown and caught take 1.2 to 1.3 s (Groovy 1.0 s). `cargo speed` is
+  within 3 % of `dc87206`. An older wrong result is fixed: exceptions created from a
+  number, such as `new IndexOutOfBoundsException(3)`, had the number as their
+  message; constructors that Groovy does not have are now refused. Two new cases.
 - **2026-12-23** — Phase 7 step 3: properties, fields and constants of Java classes,
   and lists, maps, sets, arrays and string builders that both sides can change. New
   `crates/jvm/src/shared.rs`; `Heap` marks what may have changed; the JVM starts with

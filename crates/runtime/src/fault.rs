@@ -17,8 +17,9 @@ pub enum Fault {
     Unsupported(String),
     /// Either of them in a closure, where the place is known already.
     Located(Box<Diagnostic>),
-    /// An exception that is a value already, and where it was thrown.
-    Thrown(Value, Span),
+    /// An exception that is a value already, and where it was thrown if that is
+    /// known.
+    Thrown(Value, Option<Span>),
 }
 
 /// Java numbers these classes.

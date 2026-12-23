@@ -1,0 +1,7 @@
+{
+  "script_hash": "959764d64a4ea7d6",
+  "stdout": "java.lang.IndexOutOfBoundsException: Index out of range: 3\nArray index out of range: 4\nString index out of range: -5\njava.lang.IndexOutOfBoundsException: text\njava.lang.ArithmeticException\njava.lang.Exception: a1\njava.lang.Error: cause\n",
+  "ending": {
+    "status": "completed"
+  }
+}

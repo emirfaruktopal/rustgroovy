@@ -1,4 +1,5 @@
-//! Collections, arrays and string builders, of which both sides have a copy.
+//! Collections, arrays, string builders and the exceptions that exist here, of
+//! which both sides have a copy.
 //!
 //! Only one side runs at a time. When it hands over, it tells the other one what
 //! changed in the meantime.
@@ -65,6 +66,7 @@ fn is_shared(object: &Object) -> bool {
         | Object::Map(Map { class, .. })
         | Object::Set(Set { class, .. }) => is_shared_class(*class),
         Object::Array(_) | Object::Buffer(_) => true,
+        Object::Instance(object) => is_exception(object.class),
         _ => false,
     }
 }
@@ -78,6 +80,11 @@ pub(crate) fn class(name: &str) -> Option<Class> {
     ]
     .into_iter();
     classes.find(|class| class.name() == name)
+}
+
+/// Whether this is an exception of a library that is known here as well.
+fn is_exception(class: Class) -> bool {
+    class.is_throwable() && !class.is_java() && class.index().is_none()
 }
 
 fn is_shared_class(class: Class) -> bool {
@@ -95,6 +102,7 @@ fn is_shared_class(class: Class) -> bool {
             | Class::StringBuffer
             | Class::StringBuilder
     ) || class.element().is_some()
+        || is_exception(class)
 }
 
 /// An empty collection of a class, whose contents follow.
@@ -116,6 +124,11 @@ fn empty(class: Class) -> Object {
             class,
             text: TextBuilder::new(),
         }),
+        _ if is_exception(class) => Object::Instance(Box::new(Instance {
+            class,
+            fields: vec![Value::Null; 2],
+            captured: Default::default(),
+        })),
         _ if class.element().is_some() => Object::Array(Array {
             class,
             items: Vec::new(),
@@ -220,6 +233,9 @@ impl Jvm {
             Some(Object::Buffer(buffer)) => {
                 put_text(&mut out, buffer.text.clone().finish().units());
             }
+            Some(Object::Instance(exception)) => {
+                self.put_value(state, heap, &mut out, changes, exception.fields[1])?;
+            }
             Some(Object::Map(Map { class, table }) | Object::Set(Set { class, table })) => {
                 let is_map = matches!(heap.object(value), Some(Object::Map(_)));
                 put_int(&mut out, table.java_capacity() as i32);
@@ -290,6 +306,10 @@ impl Jvm {
             put_int(&mut out, state.objects.numbers[handle]);
             put_int(&mut out, self.number(state, class)?);
             put_int(&mut out, heap.items(value).map_or(0, <[Value]>::len) as i32);
+            if let Some(Object::Instance(exception)) = heap.object(value) {
+                let message = exception.fields[0];
+                self.put_value(state, heap, &mut out, &mut Changes::default(), message)?;
+            }
         }
         put_int(&mut out, changes.seen.len() as i32);
         out.extend(changes.contents);
@@ -401,6 +421,7 @@ impl State {
                 list.changes = list.changes.wrapping_add(is_resized.into());
             }
             Some(Object::Array(array)) => array.items = items,
+            Some(Object::Instance(exception)) => exception.fields = items,
             _ => return Err(invalid("unknown collection from Java")),
         }
         Ok(())

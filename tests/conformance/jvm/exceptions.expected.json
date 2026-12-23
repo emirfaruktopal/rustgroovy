@@ -1,0 +1,9 @@
+{
+  "script_hash": "c3d7b57a5ad49bb8",
+  "stdout": "java.lang.IllegalArgumentException: Invalid UUID string: x\nInvalid UUID string: x\nnull\nclass java.lang.IllegalArgumentException\njava.lang.NullPointerException: missing\nfinally\njava.text.ParseException: Unparseable date: \"x\"\n0\ntrue\nfalse\nown3\nIllegal character in path at 1\ntrue\njava.lang.IllegalStateException: here\n1\njava.io.IOException: later\ntrue\ntrue\nwrapped java.util.NoSuchElementException\n[3, x, 1, 4]\n",
+  "ending": {
+    "status": "exception",
+    "class": "java.net.URISyntaxException",
+    "message": "Illegal character in path at index 1: c d"
+  }
+}

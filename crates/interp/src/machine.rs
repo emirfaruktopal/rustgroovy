@@ -715,7 +715,7 @@ impl<'a> Interpreter<'a> {
                         let message = "Cannot throw exception because \"null\" is null";
                         check!(Err(Fault::null_pointer(message)));
                     }
-                    return Err(Box::new(Fault::Thrown(value, code.spans[pc - 1])));
+                    return Err(Box::new(Fault::Thrown(value, Some(code.spans[pc - 1]))));
                 }
                 Op::Assert { mark } => {
                     register!(mark) = Value::Integer(self.records.len() as i32);

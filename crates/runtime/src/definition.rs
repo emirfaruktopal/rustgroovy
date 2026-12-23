@@ -85,6 +85,11 @@ static LIBRARY: LazyLock<Vec<Class>> = LazyLock::new(|| {
     known
 });
 
+/// The exceptions of the libraries.
+pub fn library_exceptions() -> impl Iterator<Item = Class> {
+    LIBRARY.iter().copied().filter(|class| class.is_throwable())
+}
+
 /// Reads a line of `classes.txt` if the classes above it are known.
 fn read(line: &'static str, known: &[Class]) -> Option<Definition> {
     let mut parts = line.split(' ');

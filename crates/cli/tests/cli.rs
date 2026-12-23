@@ -145,8 +145,8 @@ fn java_classes_need_a_class_path_and_java() {
 fn faults_in_java_end_the_script_with_a_message() {
     for (code, expected) in [
         (
-            "try { UUID.fromString('x') } catch (e) { print 1 }",
-            "exceptions of Java code (java.lang.IllegalArgumentException: Invalid UUID string: x)",
+            "Objects.hash(new java.util.concurrent.ExecutionException(new Error()))",
+            "passing this java.util.concurrent.ExecutionException to Java",
         ),
         ("Runtime.getRuntime().halt(4)", "Java ended, exit"),
         (

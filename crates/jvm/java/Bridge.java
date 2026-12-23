@@ -44,9 +44,14 @@ public final class Bridge extends OutputStream {
     private static final Map<Integer, Integer> freshCounts = new HashMap<>();
     private static String refusal;
 
+    /** The exceptions that rustgroovy knows. Both sides have a copy of these too. */
+    private static Set<String> exceptions;
+    /** Why the other side has an exception that is different here. */
+    private static String broken;
+
     /** What Groovy treats in a special way and rustgroovy does not know. */
     private static final List<Class<?>> special = List.of(Iterable.class, Map.class, Map.Entry.class,
-        CharSequence.class, Number.class, Iterator.class, Throwable.class);
+        CharSequence.class, Number.class, Iterator.class);
     private static final Set<String> known = Set.of("java.io.File", "java.io.BufferedWriter",
         "java.math.RoundingMode", "java.time.DayOfWeek", "java.time.Duration", "java.time.LocalDate",
         "java.time.LocalDateTime", "java.time.LocalTime", "java.time.Month", "java.time.Period",
@@ -54,6 +59,7 @@ public final class Bridge extends OutputStream {
         "java.util.Locale", "java.util.regex.Matcher", "java.util.regex.Pattern");
 
     public static void main(String[] args) throws IOException {
+        exceptions = Set.of(args);
         InputStream closed = InputStream.nullInputStream();
         closed.close();
         System.setIn(closed);
@@ -73,20 +79,11 @@ public final class Bridge extends OutputStream {
                 if (shares) putChanges();
             } catch (Throwable thrown) {
                 answer.reset();
-                String message = refusal;
-                if (message == null) {
-                    out.writeByte('T');
-                    putText(describe(thrown));
-                    message = shares ? tryChanges() : null;
-                }
-                if (message != null) {
-                    answer.reset();
-                    out.writeByte('U');
-                    putText(message);
-                    for (Integer number : fresh) release(number);
-                    freshContents.clear();
-                    refusal = null;
-                }
+                out.writeByte('U');
+                putText(refusal != null ? refusal : describe(thrown));
+                for (Integer number : fresh) release(number);
+                freshContents.clear();
+                refusal = null;
             }
             contents.putAll(freshContents);
             counts.putAll(freshCounts);
@@ -95,16 +92,6 @@ public final class Bridge extends OutputStream {
             freshCounts.clear();
             System.out.flush();
             send();
-        }
-    }
-
-    /** Adds the changes to an exception. Returns why that is not possible. */
-    private static String tryChanges() {
-        try {
-            putChanges();
-            return null;
-        } catch (Throwable e) {
-            return refusal != null ? refusal : describe(e);
         }
     }
 
@@ -130,7 +117,9 @@ public final class Bridge extends OutputStream {
                 Object receiver = value();
                 Object[] arguments = new Object[in.readInt()];
                 for (int i = 0; i < arguments.length; i++) arguments[i] = value();
+                if (broken != null) throw refuse(broken);
                 Object result;
+                boolean isThrown = false;
                 try {
                     if (member instanceof Method method) {
                         result = method.invoke(receiver, arguments);
@@ -143,9 +132,14 @@ public final class Bridge extends OutputStream {
                         result = null;
                     }
                 } catch (InvocationTargetException e) {
-                    throw e.getCause();
+                    result = e.getCause();
+                    isThrown = true;
+                } catch (LinkageError e) {
+                    result = e;
+                    isThrown = true;
                 }
                 out.writeByte('V');
+                out.writeBoolean(isThrown);
                 putValue(result);
             }
             case 'A' -> {
@@ -479,6 +473,7 @@ public final class Bridge extends OutputStream {
     }
 
     private static void checkOpaque(Object value) {
+        if (value instanceof Throwable) return;
         Class<?> type = value.getClass();
         for (Class<?> each : special) {
             if (each.isInstance(value)) throw refuse("objects of " + type.getName() + " from Java");
@@ -501,7 +496,8 @@ public final class Bridge extends OutputStream {
                 Class<?> behind = behind(value).getClass();
                 yield behind == HashMap.class || behind == LinkedHashMap.class;
             }
-            default -> value.getClass().isArray();
+            default -> value.getClass().isArray()
+                || value instanceof Throwable && exceptions.contains(value.getClass().getName());
         };
         if (!isShared) return false;
         // The copies of two collections with the same items would not change together.
@@ -575,6 +571,7 @@ public final class Bridge extends OutputStream {
             System.arraycopy(value, 0, copy, 0, length);
             return copy;
         }
+        if (value instanceof Throwable thrown) return new Object[] {thrown.getCause()};
         if (value instanceof Collection<?> collection) return collection.toArray(new Object[0]);
         if (value instanceof Map<?, ?> map) {
             Object[] items = new Object[map.size() * 2];
@@ -617,6 +614,12 @@ public final class Bridge extends OutputStream {
     private static void putContents(Object value, Object now, Object before) throws IOException {
         if (now instanceof String text) {
             putText(text);
+            return;
+        }
+        if (value instanceof Throwable thrown) {
+            out.writeInt(2);
+            putValue(thrown.getMessage());
+            putValue(thrown.getCause());
             return;
         }
         boolean isMap = value instanceof Map<?, ?>;
@@ -672,7 +675,8 @@ public final class Bridge extends OutputStream {
                 case "java.util.Collections$UnmodifiableMap" -> Collections.unmodifiableMap(new LinkedHashMap<>());
                 case "java.util.Collections$UnmodifiableRandomAccessList" ->
                     Collections.unmodifiableList(new ArrayList<>());
-                default -> Array.newInstance(type.getComponentType(), length);
+                default -> type.isArray() ? Array.newInstance(type.getComponentType(), length)
+                    : exception(type, (String) value());
             };
             register(number, value, isShared(value));
         }
@@ -686,6 +690,22 @@ public final class Bridge extends OutputStream {
         }
     }
 
+    private static Throwable exception(Class<?> type, String message) {
+        for (Constructor<?> each : type.getConstructors()) {
+            Class<?>[] parameters = each.getParameterTypes();
+            if (parameters.length != (message == null ? 0 : 1)) continue;
+            if (message != null && !parameters[0].isInstance(message)) continue;
+            try {
+                Throwable made = (Throwable) each.newInstance(message == null ? new Object[0] : new Object[] {message});
+                if (Objects.equals(made.getMessage(), message)) return made;
+            } catch (ReflectiveOperationException e) {
+                continue;
+            }
+        }
+        broken = "passing this " + type.getName() + " to Java";
+        return new Throwable(message);
+    }
+
     /** Only counts as a change of the collection if items were added or removed. */
     @SuppressWarnings("unchecked")
     private static void takeContents(Object value, boolean isResized) throws IOException {
@@ -694,6 +714,13 @@ public final class Bridge extends OutputStream {
             builder.replace(0, builder.length(), text());
         } else if (value instanceof StringBuffer buffer) {
             buffer.replace(0, buffer.length(), text());
+        } else if (value instanceof Throwable thrown) {
+            Throwable cause = (Throwable) value();
+            try {
+                if (thrown.getCause() != cause) thrown.initCause(cause);
+            } catch (IllegalStateException | IllegalArgumentException e) {
+                broken = "changing the cause of this " + thrown.getClass().getName();
+            }
         } else if (value.getClass().isArray()) {
             int size = in.readInt();
             for (int i = 0; i < size; i++) Array.set(value, i, value());
