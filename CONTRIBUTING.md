@@ -24,6 +24,7 @@ or later.
   design decision in `docs/adr`.
 - **New dependencies need a reason** and a license compatible with Apache-2.0,
   and a line in `THIRD-PARTY-LICENSES.md`.
+- Contributions are under both the MIT License and the Apache License 2.0.
 - Code or tests adapted from Apache Groovy must keep their license header and
   be listed in `NOTICE`.
 

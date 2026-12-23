@@ -74,7 +74,8 @@ jobs:
           fi
           name=rustgroovy-$version-${{ matrix.system }}
           mkdir -p "dist/$name"
-          cp "$PROGRAM" README.md CHANGELOG.md LICENSE NOTICE THIRD-PARTY-LICENSES.md \
+          cp "$PROGRAM" README.md CHANGELOG.md LICENSE LICENSE-CC-BY-4.0 \
+            LICENSE-MIT NOTICE THIRD-PARTY-LICENSES.md \
             "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "dist/$name"
           cd dist
           if [[ $RUNNER_OS == Windows ]]; then

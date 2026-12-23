@@ -244,7 +244,7 @@ Verified on 2026-12-22:
 Recorded in `docs/adr`: hand-written parser (0001), tree-walking interpreter
 before any bytecode (0002), handle-based heap with mark-sweep GC at safepoints
 (0003), Java's value types kept distinct (0004), single-threaded (0005),
-Apache-2.0 and the name (0006), move to register bytecode in parts
+licenses and the name (0006), move to register bytecode in parts
 (0007), a JVM in its own process for Java libraries (0008). Decisions taken during development:
 
 - **Unsupported, never wrong.** Where Groovy's exact behavior is not
@@ -373,6 +373,12 @@ Apache-2.0 and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-23** — Added `CODE_OF_CONDUCT.md` and `LICENSE-CC-BY-4.0`, both from the
+  maintainer's project `termate`, and `LICENSE-MIT`. The documentation is now under
+  CC-BY-4.0, and the code under MIT or Apache-2.0, except for the files in `NOTICE`, which stay
+  under Apache-2.0 only (0006). `NOTICE` now names `json.rs`, which was missing. Release
+  archives will contain the new licenses; that line of the workflow has not run yet.
 
 - **2026-12-23** — Published `v0.1.1` on GitHub, after the maintainer approved it. Both
   programs passed 185 of 185 cases in the release workflow, also with `--always-collect`.

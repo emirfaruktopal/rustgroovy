@@ -4,9 +4,18 @@ This is an independent project. It is not affiliated with, sponsored by or
 endorsed by the Apache Software Foundation. Apache Groovy, Groovy and Apache
 are trademarks of the Apache Software Foundation.
 
-Parts of crates/runtime/src/methods.rs and crates/runtime/src/overload.rs are
-translated from Apache Groovy 6.0.1 (org.codehaus.groovy.runtime.
-MethodRankHelper, MetaClassHelper), and crates/runtime/data/methods.txt lists
-the names of its methods. Apache Groovy is
+The source code is available under the Apache License, Version 2.0 (LICENSE)
+or the MIT License (LICENSE-MIT), except for the following files. They are only
+available under the Apache License, Version 2.0:
+
+- crates/runtime/src/methods.rs
+- crates/runtime/src/overload.rs
+- crates/runtime/data/methods.txt
+- crates/stdlib/src/json.rs
+- crates/stdlib/src/time_format.rs
+
+Parts of methods.rs, overload.rs and json.rs are translated from Apache Groovy
+6.0.1 (org.codehaus.groovy.runtime.MethodRankHelper, MetaClassHelper, and the
+classes of groovy.json), and methods.txt lists the names of its methods. Apache Groovy is
 Copyright 2003-2026 The Apache Software Foundation, licensed under the
 Apache License, Version 2.0.

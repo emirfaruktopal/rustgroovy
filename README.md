@@ -114,7 +114,7 @@ Short scripts gain the most. In long computations the JVM compiles the code and 
 
 ## Contributing
 
-Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup, the checks and how to add a conformance case.
+Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup, the checks and how to add a conformance case, and follow our [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ```sh
 cargo test
@@ -125,4 +125,6 @@ Neither needs Groovy, but the tests of `--classpath` need Java 17 or later.
 
 ## License
 
-[Apache License 2.0](LICENSE), see also [NOTICE](NOTICE). The program contains other packages, whose licenses are in [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).
+* Source code: [MIT License](LICENSE-MIT) or [Apache License 2.0](LICENSE), at your option. The files that [NOTICE](NOTICE) names are only under the Apache License 2.0, and so is the program as a whole, because it contains them.
+* Documentation (`README.md`, `docs/`): [Creative Commons Attribution 4.0 International (CC-BY-4.0)](LICENSE-CC-BY-4.0)
+* Packages inside the program: [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md)
