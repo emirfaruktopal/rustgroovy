@@ -1067,6 +1067,9 @@ impl<'a> Interpreter<'a> {
 
     /// `object.@name`
     pub(crate) fn attribute(&mut self, object: Value, name: &str) -> Result<Value> {
+        if let Some(class) = self.java_class(object) {
+            return self.java_attribute(object, class, name, None);
+        }
         let Some((index, is_class)) = self.own_class(object) else {
             return self.refuse("`.@` on this value");
         };
@@ -1079,6 +1082,10 @@ impl<'a> Interpreter<'a> {
 
     /// `object.@name = value`
     pub(crate) fn set_attribute(&mut self, object: Value, name: &str, value: Value) -> Result<()> {
+        if let Some(class) = self.java_class(object) {
+            let set = self.java_attribute(object, class, name, Some(value));
+            return set.map(drop);
+        }
         let Some((index, is_class)) = self.own_class(object) else {
             return self.refuse("`.@` on this value");
         };

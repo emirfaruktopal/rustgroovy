@@ -58,7 +58,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/` — the crates above; integration tests in `crates/*/tests`.
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 166 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 170 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `jvm`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -97,10 +97,10 @@ pushes happen only on their explicit request, and commits carry no
 ## Status
 
 Current stage: **phase 6 is done**; the maintainer closed it on 2026-12-23.
-**Phase 7 is in progress, steps 1 and 2 of 6 done**: the decision in
-`docs/adr/0008`, and `--classpath` with imports, objects and method calls of Java
-classes. Everything up to `dc87206` is pushed; steps 1 and 2 are
-committed locally, not pushed. All code runs as
+**Phase 7 is in progress, steps 1 to 3 of 6 done**: the decision in
+`docs/adr/0008`, and `--classpath` with imports, objects, method calls, properties,
+collections and arrays of Java classes. Everything up to `7e836e7` (step 2) is pushed;
+step 3 is committed locally, not pushed. All code runs as
 bytecode, and the tree walker is gone.
 
 | Phase | Scope | State |
@@ -167,10 +167,11 @@ approves each step before it starts:
 
 1. Prototype outside the repository, and a decision — done. Limits:
    100 ms to the first Java result, 20 µs per call; both were met
-2. `--classpath`, imports of Java classes, new objects, method calls — done,
+2. `--classpath`, imports of Java classes, new objects, method calls — done
+   (`7e836e7`)
+3. Fields, properties, conversion of lists, maps, arrays and strings — done,
    committed locally, not pushed
-3. Fields, properties, conversion of lists, maps, arrays and strings
-4. Java exceptions in `try`/`catch`; release of unused Java objects
+4. Java exceptions in `try`/`catch`. The release of unused Java objects came with step 3
 5. Closures as Java interfaces, called back by Java
 6. Three scripts with real libraries compared with Groovy, CI, documents
 
@@ -179,14 +180,14 @@ threads, Gradle and Jenkins.
 
 Last verified on 2026-12-23 on Linux: fmt and clippy clean; `cargo test
 --workspace` 115 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 166 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 166 verified, 0 stale. The bridge has only run on Linux,
-with Java 17, 21 and 27.
+`--always-collect`, and with the release build) 170 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 170 verified, 0 stale. Step 3 has only run on Linux, with
+Java 17, 21 and 27; step 2 also passed on Windows in CI.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
 `errors/file_not_found` got the wording of Windows for a missing file. The CI
 runs since the fix (`7566a8c`, `d0b1434`, `b0673f6`, `439b187`, `8a7b2ff`, `141398d`,
-`9b114c8`, `38d3e53`, `2193d56`, `5261b08`, `9e55cd7`, `1276dde`, `aaf656b`, `6d57e98`, `3cf0f0a`, `dc87206`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
+`9b114c8`, `38d3e53`, `2193d56`, `5261b08`, `9e55cd7`, `1276dde`, `aaf656b`, `6d57e98`, `3cf0f0a`, `dc87206`, `7e836e7`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
 GitHub had no runner, so those runs count as failed.
 
 ## Known limitations and issues
@@ -203,8 +204,9 @@ Verified on 2026-12-22:
 - **Wrong method for a cast argument:** `x.f((byte) 1)` or `x.f('a' as char)` can
   choose `f(Comparable)` where Apache Groovy chooses `f(int)` or `f(char)`. Concerns
   classes of scripts and of Java. Older than the bridge. Not yet fixed.
-- **Bridge to Java:** `docs/compatibility.md` lists what is refused. Objects in the
-  JVM are only released at the end of the script.
+- **Bridge to Java:** `docs/compatibility.md` lists what is refused, for example `List.of(...)`,
+  which many newer libraries return. A call gets slower with the size of the
+  collections that both sides share.
 - **Accepted here, refused by Groovy:** `value.getProperty('name')` on objects of
   Java classes (`5.getProperty('class')`); Apache Groovy throws
   `MissingMethodException`. Not yet fixed.
@@ -339,8 +341,7 @@ Apache-2.0 and a provisional name (0006), move to register bytecode in parts
 ## Next steps
 
 - Check CI after every push.
-- Phase 7 step 3, after the maintainer's approval.
-- After the next push, check that CI passes with Java on all systems.
+- Phase 7 step 4, after the maintainer's approval.
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
@@ -348,6 +349,20 @@ Apache-2.0 and a provisional name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-23** — Phase 7 step 3: properties, fields and constants of Java classes,
+  and lists, maps, sets, arrays and string builders that both sides can change. New
+  `crates/jvm/src/shared.rs`; `Heap` marks what may have changed; the JVM starts with
+  `--add-opens=java.base/java.util=ALL-UNNAMED` to read how collections are stored.
+  Unused Java objects are released, which was planned for step 4, because calls
+  with new lists became slower and slower without it. About 3,900 small scripts and
+  240 random programs that change the same collections from both sides: no
+  difference left that comes from the bridge except the identity of strings.
+  100,000 calls with a new list take 0.76 s (Groovy 0.80 s), 100,000 writes and reads
+  of a property 0.73 s (0.78 s), 300,000 objects from named arguments 3.3 s (0.9 s).
+  `cargo speed` did not change by more than 4 %. Also: `toArray()`, setting items of
+  `Arrays.asList`, and the text of `char[]`. Older wrong results that this showed and
+  that are fixed: `toSorted()` of a `TreeMap`, and `toList()`, `toSet()`, `take` and
+  `drop` of a `StringBuilder`. Four new cases.
 - **2026-12-23** — Phase 7 step 2: scripts can use Java classes with
   `--classpath`. New crate `jvm` (the process and its protocol, `Bridge.java` and its
   embedded class) and `crates/interp/src/java.rs`. A Java class is a `Definition`

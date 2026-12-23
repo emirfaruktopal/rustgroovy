@@ -1,0 +1,7 @@
+{
+  "script_hash": "89cf33657f9bb530",
+  "stdout": "[a, b]\nabb\n[[3, 1], class [Ljava.lang.Object;]\n[a:2, b:1]\n",
+  "ending": {
+    "status": "completed"
+  }
+}

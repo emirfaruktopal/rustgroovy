@@ -24,6 +24,8 @@ impl Handle {
 struct Slot {
     generation: u32,
     marked: bool,
+    /// Whether nothing could change the object since `mark_unchanged`.
+    unchanged: bool,
     object: Option<Object>,
 }
 
@@ -78,13 +80,16 @@ impl Heap {
         self.allocated += size_of::<Slot>() + object.size();
         let index = match self.free.pop() {
             Some(index) => {
-                self.slots[index as usize].object = Some(object);
+                let slot = &mut self.slots[index as usize];
+                slot.unchanged = false;
+                slot.object = Some(object);
                 index
             }
             None => {
                 self.slots.push(Slot {
                     generation: 0,
                     marked: false,
+                    unchanged: false,
                     object: Some(object),
                 });
                 u32::try_from(self.slots.len() - 1).expect("fewer than 2^32 objects fit in memory")
@@ -150,7 +155,35 @@ impl Heap {
             return None;
         };
         self.get(handle);
-        self.slots[handle.index as usize].object.as_mut()
+        let slot = &mut self.slots[handle.index as usize];
+        slot.unchanged = false;
+        slot.object.as_mut()
+    }
+
+    /// Lets [`is_unchanged`](Self::is_unchanged) say yes until something asks to
+    /// change the object.
+    pub fn mark_unchanged(&mut self, value: Value) {
+        if let Value::Object(handle) = value {
+            self.slots[handle.index as usize].unchanged = true;
+        }
+    }
+
+    /// Whether an object is as it was at the last
+    /// [`mark_unchanged`](Self::mark_unchanged).
+    pub fn is_unchanged(&self, value: Value) -> bool {
+        match value {
+            Value::Object(handle) => self.slots[handle.index as usize].unchanged,
+            _ => true,
+        }
+    }
+
+    /// Whether an object is not collected yet.
+    pub fn contains(&self, value: Value) -> bool {
+        let Value::Object(handle) = value else {
+            return true;
+        };
+        let slot = &self.slots[handle.index as usize];
+        slot.object.is_some() && slot.generation == handle.generation
     }
 
     /// Counts memory that an object needs in addition.

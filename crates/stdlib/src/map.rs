@@ -217,6 +217,13 @@ pub(crate) fn call(
                 return sorted_map(host, receiver).map(Some);
             }
             let entries = kept_items(host, receiver)?;
+            if receiver.class(host.heap()) == Some(Class::TreeMap) {
+                let map = new_map(host);
+                for entry in entries {
+                    copy_entry(host, map, entry)?;
+                }
+                return Ok(Some(map));
+            }
             let by_value = entries.iter().map(|e| (entry_parts(host, *e).1, *e));
             let by_value = by_value.collect();
             let entries = sorted_pairs(host, None, by_value)?;

@@ -1,0 +1,7 @@
+{
+  "script_hash": "410df43a5eda86e7",
+  "stdout": "[104, 105, 63]\n3\n104\nclass java.lang.Byte\naGkh\n105\n[104, 105, 33]\nclass [B\ntrue\n[1, 2, 3]\n[x, 2, 3]\nclass [Ljava.lang.Object;\ntext5\n[t, e, x, t, 5]\n[a:2, b:1]\n",
+  "ending": {
+    "status": "completed"
+  }
+}

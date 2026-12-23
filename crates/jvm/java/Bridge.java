@@ -21,9 +21,37 @@ public final class Bridge extends OutputStream {
 
     private static final List<Class<?>> classes = new ArrayList<>();
     private static final Map<Class<?>, Integer> classNumbers = new HashMap<>();
-    private static final List<Executable> executables = new ArrayList<>();
-    private static final List<Object> objects = new ArrayList<>();
+    /** Methods, constructors and fields. */
+    private static final List<Member> members = new ArrayList<>();
+    private static final Map<Integer, Object> objects = new HashMap<>();
     private static final Map<Object, Integer> objectNumbers = new IdentityHashMap<>();
+    private static int nextNumber = 0;
+
+    /**
+     * The numbers of the collections, arrays and string builders. Both sides
+     * have a copy of these and tell each other what changed.
+     */
+    private static final List<Integer> shared = new ArrayList<>();
+    /** What the other side knows as their contents, and the changes until then. */
+    private static final Map<Integer, Object> contents = new HashMap<>();
+    private static final Map<Integer, Integer> counts = new HashMap<>();
+    /** The collections behind views, which must not be shared as well. */
+    private static final Map<Object, Object> hidden = new IdentityHashMap<>();
+    private static final Map<String, Field> fields = new HashMap<>();
+    /** What an answer adds, which is undone if it cannot be sent. */
+    private static final List<Integer> fresh = new ArrayList<>();
+    private static final Map<Integer, Object> freshContents = new HashMap<>();
+    private static final Map<Integer, Integer> freshCounts = new HashMap<>();
+    private static String refusal;
+
+    /** What Groovy treats in a special way and rustgroovy does not know. */
+    private static final List<Class<?>> special = List.of(Iterable.class, Map.class, Map.Entry.class,
+        CharSequence.class, Number.class, Iterator.class, Throwable.class);
+    private static final Set<String> known = Set.of("java.io.File", "java.io.BufferedWriter",
+        "java.math.RoundingMode", "java.time.DayOfWeek", "java.time.Duration", "java.time.LocalDate",
+        "java.time.LocalDateTime", "java.time.LocalTime", "java.time.Month", "java.time.Period",
+        "java.time.format.DateTimeFormatter", "java.time.temporal.ChronoUnit", "java.util.BitSet",
+        "java.util.Locale", "java.util.regex.Matcher", "java.util.regex.Pattern");
 
     public static void main(String[] args) throws IOException {
         InputStream closed = InputStream.nullInputStream();
@@ -35,16 +63,54 @@ public final class Bridge extends OutputStream {
         while (true) {
             int request = in.read();
             if (request < 0) return;
+            if (request == 'S') {
+                takeChanges();
+                continue;
+            }
+            boolean shares = request == 'I';
             try {
                 answer(request);
+                if (shares) putChanges();
             } catch (Throwable thrown) {
                 answer.reset();
-                out.writeByte('T');
-                putText(describe(thrown));
+                String message = refusal;
+                if (message == null) {
+                    out.writeByte('T');
+                    putText(describe(thrown));
+                    message = shares ? tryChanges() : null;
+                }
+                if (message != null) {
+                    answer.reset();
+                    out.writeByte('U');
+                    putText(message);
+                    for (Integer number : fresh) release(number);
+                    freshContents.clear();
+                    refusal = null;
+                }
             }
+            contents.putAll(freshContents);
+            counts.putAll(freshCounts);
+            fresh.clear();
+            freshContents.clear();
+            freshCounts.clear();
             System.out.flush();
             send();
         }
+    }
+
+    /** Adds the changes to an exception. Returns why that is not possible. */
+    private static String tryChanges() {
+        try {
+            putChanges();
+            return null;
+        } catch (Throwable e) {
+            return refusal != null ? refusal : describe(e);
+        }
+    }
+
+    private static RuntimeException refuse(String what) {
+        refusal = what;
+        return new UnsupportedOperationException(what);
     }
 
     private static void answer(int request) throws Throwable {
@@ -60,20 +126,37 @@ public final class Bridge extends OutputStream {
                 listExecutables(type, text());
             }
             case 'I' -> {
-                Executable executable = executables.get(in.readInt());
+                Member member = members.get(in.readInt());
                 Object receiver = value();
                 Object[] arguments = new Object[in.readInt()];
                 for (int i = 0; i < arguments.length; i++) arguments[i] = value();
                 Object result;
                 try {
-                    result = executable instanceof Method method
-                        ? method.invoke(receiver, arguments)
-                        : ((Constructor<?>) executable).newInstance(arguments);
+                    if (member instanceof Method method) {
+                        result = method.invoke(receiver, arguments);
+                    } else if (member instanceof Constructor<?> constructor) {
+                        result = constructor.newInstance(arguments);
+                    } else if (arguments.length == 0) {
+                        result = ((Field) member).get(receiver);
+                    } else {
+                        ((Field) member).set(receiver, arguments[0]);
+                        result = null;
+                    }
                 } catch (InvocationTargetException e) {
                     throw e.getCause();
                 }
                 out.writeByte('V');
                 putValue(result);
+            }
+            case 'A' -> {
+                Class<?> above = classes.get(in.readInt());
+                boolean isAbove = above.isAssignableFrom(classes.get(in.readInt()));
+                out.writeByte('A');
+                out.writeBoolean(isAbove);
+            }
+            case 'Q' -> {
+                Class<?> type = classes.get(in.readInt());
+                describeProperty(type, text(), in.readBoolean());
             }
             default -> throw new IllegalStateException("unknown request " + request);
         }
@@ -89,8 +172,11 @@ public final class Bridge extends OutputStream {
 
     private static void send() throws IOException {
         synchronized (pipe) {
-            answer.writeTo(pipe);
-            pipe.flush();
+            DataOutputStream frame = new DataOutputStream(pipe);
+            frame.writeByte('A');
+            frame.writeInt(answer.size());
+            answer.writeTo(frame);
+            frame.flush();
         }
         answer.reset();
     }
@@ -153,13 +239,80 @@ public final class Bridge extends OutputStream {
         out.writeByte('M');
         out.writeInt(found.size());
         for (Executable each : found.values()) {
-            Executable callable = callable(each);
-            out.writeInt(executables.size());
-            executables.add(callable == null ? each : callable);
-            out.writeByte((Modifier.isStatic(each.getModifiers()) ? STATIC : 0)
-                | (callable == null ? HIDDEN : 0));
-            out.writeInt(each.getParameterCount());
-            for (Class<?> parameter : each.getParameterTypes()) out.writeInt(number(parameter));
+            putMember(each, callable(each), each.getParameterTypes());
+        }
+    }
+
+    private static void putMember(Member member, Member callable, Class<?>... parameters) throws IOException {
+        out.writeInt(members.size());
+        members.add(callable == null ? member : callable);
+        out.writeByte((Modifier.isStatic(member.getModifiers()) ? STATIC : 0)
+            | (callable == null ? HIDDEN : 0));
+        out.writeInt(parameters.length);
+        for (Class<?> parameter : parameters) out.writeInt(number(parameter));
+    }
+
+    /** Tells the getter of a property, its field, and the name of its setters. */
+    private static void describeProperty(Class<?> type, String name, boolean isStatic) throws IOException {
+        Set<Method> methods = new LinkedHashSet<>(List.of(type.getMethods()));
+        for (Class<?> at = type; at != null; at = at.getSuperclass()) {
+            if (isOpen(at)) methods.addAll(List.of(at.getDeclaredMethods()));
+        }
+        Method getter = null;
+        String setter = "";
+        for (Method each : methods) {
+            if (isStatic && !Modifier.isStatic(each.getModifiers()) || each.isBridge()) continue;
+            String method = each.getName();
+            boolean isFlag = method.startsWith("is") && each.getReturnType() == boolean.class;
+            if (each.getParameterCount() == 0 && each.getReturnType() != void.class
+                && (isFlag && name.equals(property(method, 2))
+                    || method.startsWith("get") && name.equals(property(method, 3)))) {
+                // Groovy prefers isX(), and what is public or further below comes first.
+                boolean isBetter = getter == null || isFlag && !getter.getName().startsWith("is");
+                if (isBetter) getter = each;
+            }
+            if (each.getParameterCount() == 1 && method.startsWith("set") && name.equals(property(method, 3))) {
+                setter = method;
+            }
+        }
+        Field field = field(type, name);
+        if (field != null && isStatic && !Modifier.isStatic(field.getModifiers())) field = null;
+        out.writeByte('Q');
+        out.writeBoolean(getter != null);
+        if (getter != null) putMember(getter, callable(getter));
+        out.writeBoolean(field != null);
+        if (field != null) {
+            Class<?> owner = field.getDeclaringClass();
+            boolean isPublic = Modifier.isPublic(field.getModifiers());
+            boolean canRead = isPublic && (isExported(owner) || isOpen(owner) && field.trySetAccessible());
+            putMember(field, canRead ? field : null, field.getType());
+            out.writeBoolean(Modifier.isFinal(field.getModifiers()));
+        }
+        putText(setter);
+    }
+
+    /** The property for the rest of a method's name, or null. */
+    private static String property(String method, int start) {
+        String name = method.substring(start);
+        if (name.isEmpty()) return null;
+        boolean isKept = name.length() > 1 && Character.isUpperCase(name.charAt(1))
+            || Character.isLowerCase(name.charAt(0));
+        return isKept ? name : Character.toLowerCase(name.charAt(0)) + name.substring(1);
+    }
+
+    private static Field field(Class<?> type, String name) {
+        for (Class<?> at = type; at != null; at = at.getSuperclass()) {
+            try {
+                Field found = at.getDeclaredField(name);
+                if (Modifier.isPublic(found.getModifiers()) || isOpen(at)) return found;
+            } catch (NoSuchFieldException e) {
+                // It can be further above.
+            }
+        }
+        try {
+            return type.getField(name);
+        } catch (NoSuchFieldException e) {
+            return null;
         }
     }
 
@@ -177,23 +330,26 @@ public final class Bridge extends OutputStream {
         if (isBetter) found.put(parameters, each);
     }
 
+    private static boolean isExported(Class<?> type) {
+        return Modifier.isPublic(type.getModifiers())
+            && type.getModule().isExported(type.getPackageName(), Bridge.class.getModule());
+    }
+
+    /** Whether Groovy could use what is not public. This package is only open for peek(). */
     private static boolean isOpen(Class<?> type) {
-        return type.getModule().isOpen(type.getPackageName(), Bridge.class.getModule());
+        return !type.getPackageName().equals("java.util") && type.getModule().isOpen(type.getPackageName(), Bridge.class.getModule());
     }
 
     /** The declaration of a public method that can be called from here, or null. */
     private static Executable callable(Executable executable) {
         if (!Modifier.isPublic(executable.getModifiers())) return null;
         Class<?> owner = executable.getDeclaringClass();
-        if (Modifier.isPublic(owner.getModifiers())
-            && owner.getModule().isExported(owner.getPackageName(), Bridge.class.getModule())) {
-            return executable;
-        }
+        if (isExported(owner)) return executable;
         if (executable instanceof Method method && !Modifier.isStatic(method.getModifiers())) {
             Executable above = inherited(owner, method);
             if (above != null) return above;
         }
-        return executable.trySetAccessible() ? executable : null;
+        return isOpen(owner) && executable.trySetAccessible() ? executable : null;
     }
 
     private static Executable inherited(Class<?> owner, Method method) {
@@ -291,14 +447,291 @@ public final class Bridge extends OutputStream {
             out.writeByte('c');
             out.writeInt(number(type));
         } else {
-            Integer known = objectNumbers.putIfAbsent(value, objects.size());
-            if (known == null) {
-                known = objects.size();
-                objects.add(value);
+            Integer number = objectNumbers.get(value);
+            if (number == null) {
+                boolean isShared = isShared(value);
+                if (!isShared) checkOpaque(value);
+                number = nextNumber;
+                fresh.add(number);
+                register(number, value, isShared);
             }
             out.writeByte('o');
-            out.writeInt(known);
+            out.writeInt(number);
             out.writeInt(number(value.getClass()));
+        }
+    }
+
+    private static void register(int number, Object value, boolean isShared) {
+        objects.put(number, value);
+        objectNumbers.put(value, number);
+        if (isShared) shared.add(number);
+        nextNumber = number + 1;
+    }
+
+    private static void release(Integer number) {
+        Object value = objects.remove(number);
+        objectNumbers.remove(value);
+        if (contents.remove(number) != null || fresh.contains(number)) {
+            hidden.values().removeIf(view -> view == value);
+            counts.remove(number);
+            shared.remove(number);
+        }
+    }
+
+    private static void checkOpaque(Object value) {
+        Class<?> type = value.getClass();
+        for (Class<?> each : special) {
+            if (each.isInstance(value)) throw refuse("objects of " + type.getName() + " from Java");
+        }
+        if (known.contains(type.getName())) throw refuse("objects of " + type.getName() + " from Java");
+    }
+
+    /** Whether rustgroovy has the same class, so that both sides can have a copy. */
+    private static boolean isShared(Object value) {
+        boolean isShared = switch (value.getClass().getName()) {
+            case "java.util.ArrayList", "java.util.LinkedHashSet",
+                "java.lang.StringBuilder", "java.lang.StringBuffer" -> true;
+            case "java.util.HashMap" -> hasDefaultLoad(value);
+            case "java.util.LinkedHashMap" -> !(boolean) peek(LinkedHashMap.class, "accessOrder", value);
+            case "java.util.HashSet" -> hasDefaultLoad(peek(HashSet.class, "map", value));
+            case "java.util.TreeMap" -> ((TreeMap<?, ?>) value).comparator() == null;
+            case "java.util.Arrays$ArrayList" -> true;
+            case "java.util.Collections$UnmodifiableRandomAccessList" -> true;
+            case "java.util.Collections$UnmodifiableMap" -> {
+                Class<?> behind = behind(value).getClass();
+                yield behind == HashMap.class || behind == LinkedHashMap.class;
+            }
+            default -> value.getClass().isArray();
+        };
+        if (!isShared) return false;
+        // The copies of two collections with the same items would not change together.
+        // Several views do no harm if none of them can change the items.
+        boolean isAlias = hidden.containsKey(value);
+        for (Object at = behind(value); at != null; at = behind(at)) {
+            Object other = hidden.get(at);
+            isAlias |= objectNumbers.containsKey(at) || other != null && !(isFixed(value) && isFixed(other));
+        }
+        if (isAlias) throw refuse("a collection from Java that shares its items with another one");
+        for (Object at = behind(value); at != null; at = behind(at)) hidden.put(at, value);
+        return true;
+    }
+
+    private static boolean isFixed(Object view) {
+        return view.getClass().getName().startsWith("java.util.Collections$");
+    }
+
+    private static boolean hasDefaultLoad(Object map) {
+        return (float) peek(HashMap.class, "loadFactor", map) == 0.75f;
+    }
+
+    /** The collection or array that a view shows, or null. */
+    private static Object behind(Object view) {
+        Class<?> type = view.getClass();
+        String name = type.getName();
+        if (name.equals("java.util.Arrays$ArrayList")) return peek(type, "a", view);
+        if (name.equals("java.util.Collections$UnmodifiableMap")) return peek(type, "m", view);
+        if (name.startsWith("java.util.Collections$Unmodifiable")) {
+            return peek(Collections.unmodifiableCollection(List.of()).getClass(), "c", view);
+        }
+        return null;
+    }
+
+    /** Reads a field that is not public. The JVM is started so that this works. */
+    private static Object peek(Class<?> type, String name, Object object) {
+        try {
+            return internal(type, name).get(object);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static Field internal(Class<?> type, String name) {
+        return fields.computeIfAbsent(type.getName() + ' ' + name, key -> {
+            try {
+                Field field = type.getDeclaredField(name);
+                field.setAccessible(true);
+                return field;
+            } catch (NoSuchFieldException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+    }
+
+    /** What decides about a ConcurrentModificationException. */
+    private static int changes(Object value) {
+        if (value instanceof ArrayList<?>) return (int) peek(AbstractList.class, "modCount", value);
+        if (value instanceof HashMap<?, ?>) return (int) peek(HashMap.class, "modCount", value);
+        if (value instanceof HashSet<?>) return changes(peek(HashSet.class, "map", value));
+        if (value instanceof TreeMap<?, ?>) return (int) peek(TreeMap.class, "modCount", value);
+        return isFixed(value) ? changes(behind(value)) : 0;
+    }
+
+    /** A copy of the contents to compare with, with two items for each entry of a map. */
+    private static Object copy(Object value) {
+        if (value instanceof Object[] array) return Arrays.copyOf(array, array.length, Object[].class);
+        if (value.getClass().isArray()) {
+            int length = Array.getLength(value);
+            Object copy = Array.newInstance(value.getClass().getComponentType(), length);
+            System.arraycopy(value, 0, copy, 0, length);
+            return copy;
+        }
+        if (value instanceof Collection<?> collection) return collection.toArray(new Object[0]);
+        if (value instanceof Map<?, ?> map) {
+            Object[] items = new Object[map.size() * 2];
+            int at = 0;
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                items[at++] = entry.getKey();
+                items[at++] = entry.getValue();
+            }
+            return items;
+        }
+        return value.toString();
+    }
+
+    private static boolean isSame(Object a, Object b) {
+        if (!(a instanceof Object[] first) || !(b instanceof Object[] second)) return Objects.deepEquals(a, b);
+        if (first.length != second.length) return false;
+        for (int i = 0; i < first.length; i++) if (first[i] != second[i]) return false;
+        return true;
+    }
+
+    /** Sends what changed since the other side last knew it. */
+    private static void putChanges() throws IOException {
+        // Contents can contain more of them.
+        for (int i = 0; i < shared.size(); i++) {
+            Integer number = shared.get(i);
+            Object value = objects.get(number), now = copy(value), before = contents.get(number);
+            int count = changes(value);
+            if (before != null && isSame(before, now) && counts.get(number) == count) continue;
+            out.writeBoolean(true);
+            out.writeInt(number);
+            out.writeInt(number(value.getClass()));
+            out.writeBoolean(before != null && counts.get(number) != count);
+            putContents(value, now, before);
+            freshContents.put(number, now);
+            freshCounts.put(number, count);
+        }
+        out.writeBoolean(false);
+    }
+
+    private static void putContents(Object value, Object now, Object before) throws IOException {
+        if (now instanceof String text) {
+            putText(text);
+            return;
+        }
+        boolean isMap = value instanceof Map<?, ?>;
+        if (!isMap && !(value instanceof Set<?>)) {
+            int length = Array.getLength(now);
+            out.writeInt(length);
+            for (int i = 0; i < length; i++) putValue(Array.get(now, i));
+            return;
+        }
+        Object table = value instanceof HashSet<?> ? peek(HashSet.class, "map", value) : value;
+        out.writeInt(table instanceof HashMap<?, ?> ? capacity(table) : 0);
+        Object[] items = (Object[]) now;
+        int step = isMap ? 2 : 1;
+        Map<Object, Integer> places = new IdentityHashMap<>();
+        if (before instanceof Object[] old) {
+            for (int i = 0; i < old.length; i += step) places.put(old[i], i / step);
+        }
+        out.writeInt(items.length / step);
+        for (int i = 0; i < items.length; i += step) {
+            // Entries that stay keep their identity there.
+            out.writeInt(places.getOrDefault(items[i], -1));
+            out.writeInt(Objects.hashCode(items[i]));
+            putValue(items[i]);
+            if (isMap) putValue(items[i + 1]);
+        }
+    }
+
+    /** The size of the table of a HashMap, which decides about its order. */
+    private static int capacity(Object map) {
+        Object[] table = (Object[]) peek(HashMap.class, "table", map);
+        return table != null ? table.length : (int) peek(HashMap.class, "threshold", map);
+    }
+
+    /** Takes over what the other side forgot, added and changed. It gets no answer. */
+    private static void takeChanges() throws IOException {
+        int released = in.readInt();
+        for (int i = 0; i < released; i++) release(in.readInt());
+        int added = in.readInt();
+        for (int i = 0; i < added; i++) {
+            int number = in.readInt();
+            Class<?> type = classes.get(in.readInt());
+            int length = in.readInt();
+            Object value = switch (type.getName()) {
+                case "java.util.ArrayList" -> new ArrayList<>();
+                case "java.util.LinkedHashSet" -> new LinkedHashSet<>();
+                case "java.util.HashSet" -> new HashSet<>();
+                case "java.util.LinkedHashMap" -> new LinkedHashMap<>();
+                case "java.util.HashMap" -> new HashMap<>();
+                case "java.util.TreeMap" -> new TreeMap<>();
+                case "java.lang.StringBuilder" -> new StringBuilder();
+                case "java.lang.StringBuffer" -> new StringBuffer();
+                case "java.util.Arrays$ArrayList" -> Arrays.asList(new Object[length]);
+                case "java.util.Collections$UnmodifiableMap" -> Collections.unmodifiableMap(new LinkedHashMap<>());
+                case "java.util.Collections$UnmodifiableRandomAccessList" ->
+                    Collections.unmodifiableList(new ArrayList<>());
+                default -> Array.newInstance(type.getComponentType(), length);
+            };
+            register(number, value, isShared(value));
+        }
+        int changed = in.readInt();
+        for (int i = 0; i < changed; i++) {
+            Integer number = in.readInt();
+            Object value = objects.get(number);
+            takeContents(value, in.readBoolean());
+            contents.put(number, copy(value));
+            counts.put(number, changes(value));
+        }
+    }
+
+    /** Only counts as a change of the collection if items were added or removed. */
+    @SuppressWarnings("unchecked")
+    private static void takeContents(Object value, boolean isResized) throws IOException {
+        if (isFixed(value)) value = behind(value);
+        if (value instanceof StringBuilder builder) {
+            builder.replace(0, builder.length(), text());
+        } else if (value instanceof StringBuffer buffer) {
+            buffer.replace(0, buffer.length(), text());
+        } else if (value.getClass().isArray()) {
+            int size = in.readInt();
+            for (int i = 0; i < size; i++) Array.set(value, i, value());
+        } else if (value instanceof List<?> items) {
+            List<Object> list = (List<Object>) items;
+            int size = in.readInt();
+            if (isResized) list.clear();
+            for (int i = 0; i < size; i++) {
+                if (isResized) list.add(value());
+                else list.set(i, value());
+            }
+        } else {
+            int capacity = in.readInt(), size = in.readInt();
+            Object table = value instanceof HashSet<?> ? peek(HashSet.class, "map", value) : value;
+            Map<Object, Object> map = value instanceof Map<?, ?> ? (Map<Object, Object>) value : null;
+            Set<Object> set = map == null ? (Set<Object>) value : null;
+            if (isResized && map != null) map.clear();
+            if (isResized && set != null) set.clear();
+            if (table instanceof HashMap<?, ?>) grow(table, capacity);
+            for (int i = 0; i < size; i++) {
+                Object key = value();
+                if (map != null) map.put(key, value());
+                else set.add(key);
+            }
+        }
+    }
+
+    private static void grow(Object map, int capacity) {
+        try {
+            if (peek(HashMap.class, "table", map) == null) {
+                if (capacity > 0) internal(HashMap.class, "threshold").setInt(map, capacity);
+                return;
+            }
+            Method resize = HashMap.class.getDeclaredMethod("resize");
+            resize.setAccessible(true);
+            while (capacity(map) < capacity) resize.invoke(map);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
         }
     }
 

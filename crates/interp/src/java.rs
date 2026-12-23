@@ -2,12 +2,12 @@
 
 use std::rc::Rc;
 
-use rustgroovy_jvm::{Jvm, Method, Returned};
+use rustgroovy_jvm::{Jvm, Method};
 use rustgroovy_runtime::{
-    Argument, Choice, Class, Fault, Instance, Object, Value, adds_method, cast_argument, choose,
-    collects, has_method,
+    Argument, Choice, Class, Fault, Object, Value, adds_method, cast, cast_argument, choose,
+    collects, has_method, ordered_ids, to_text,
 };
-use rustgroovy_stdlib::call_method;
+use rustgroovy_stdlib::{call_method, get_property};
 
 use crate::{Interpreter, Result};
 
@@ -85,11 +85,37 @@ impl Interpreter<'_> {
         let constructors: Vec<_> = constructors.iter().collect();
         match self.choose_java(&constructors, start)? {
             Some(constructor) => self.run_java(&java, constructor, Value::Null, start),
+            None if let Some(empty) = self.named_arguments(&constructors, start) => {
+                let map = self.stack[start];
+                let object = self.run_java(&java, empty, Value::Null, start + 1)?;
+                self.stack.push(object);
+                for id in ordered_ids(self, map) {
+                    let table = self.state.heap.table(map);
+                    let entry = table.and_then(|table| table.key(id).zip(table.value(id)));
+                    if let Some((key, value)) = entry {
+                        let name = to_text(self, key)?.to_output();
+                        self.write_property(object, &name, value)?;
+                    }
+                }
+                Ok(object)
+            }
             None => {
                 let class = class.name();
                 self.refuse(&format!("creating objects of {class} from these arguments"))
             }
         }
+    }
+
+    /// The constructor without parameters if the only argument is a map with the
+    /// values of properties.
+    fn named_arguments<'m>(&self, constructors: &[&'m Method], start: usize) -> Option<&'m Method> {
+        let is_map = match self.stack[start..] {
+            [map] => matches!(self.state.heap.object(map), Some(Object::Map(_))),
+            _ => false,
+        };
+        let mut constructors = constructors.iter().copied();
+        let empty = constructors.find(|method| method.params.is_empty() && !method.is_hidden);
+        empty.filter(|_| is_map)
     }
 
     fn jvm(&self) -> Rc<Jvm> {
@@ -104,7 +130,18 @@ impl Interpreter<'_> {
 
     fn choose_java<'m>(&self, methods: &[&'m Method], start: usize) -> Result<Option<&'m Method>> {
         let params: Vec<&[Class]> = methods.iter().map(|method| &method.params[..]).collect();
-        match choose(&params, &self.java_arguments(start)) {
+        let args = self.java_arguments(start);
+        let java = self.jvm();
+        for (index, arg) in args.iter().enumerate() {
+            let Some(class) = arg.class else { continue };
+            for param in params.iter().filter_map(|params| params.get(index)) {
+                if java.is_only_there(*param, class)? {
+                    let (class, param) = (class.name(), param.name());
+                    return self.refuse(&format!("passing objects of {class} to Java as {param}"));
+                }
+            }
+        }
+        match choose(&params, &args) {
             Choice::None => Ok(None),
             Choice::Ambiguous => self.refuse("calls that several methods accept equally well"),
             Choice::Method(index) if methods[index].is_hidden => {
@@ -138,44 +175,120 @@ impl Interpreter<'_> {
         }
         let args = self.args(start);
         let heap = &mut self.state.heap;
-        let returned = java.call(heap, method, receiver, &args, rest, &mut *self.out)?;
-        match returned {
-            Returned::Value(value) => Ok(value),
-            Returned::Object(number, class) => self.java_object(number, class),
-        }
+        java.call(heap, method, receiver, &args, rest, &mut *self.out)
     }
 
-    /// The value for an object in the JVM, which is always the same.
-    fn java_object(&mut self, number: usize, class: Class) -> Result<Value> {
-        if number == self.state.java_objects.len() {
-            let object = Instance {
-                class,
-                fields: vec![Value::Integer(number as i32)],
-                captured: Default::default(),
+    /// Reads a property of a Java class or object.
+    pub(crate) fn read_java(&mut self, receiver: Value, class: Class, name: &str) -> Result<Value> {
+        let is_static = matches!(receiver, Value::Class(_));
+        if name == "class" {
+            let of_class = Value::Class(Class::Class);
+            return Ok(if is_static {
+                of_class
+            } else {
+                Value::Class(class)
+            });
+        }
+        let java = self.jvm();
+        let property = java.property(class, name, is_static)?;
+        let Some(found) = property.getter.as_ref().or(property.reader.as_ref()) else {
+            if is_static && matches!(name, "name" | "simpleName") {
+                return get_property(self, receiver, name);
+            }
+            return self.refuse_java_property(class, name);
+        };
+        self.use_member(&java, class, name, found, receiver, &[])
+    }
+
+    /// Sets a property of a Java class or object.
+    pub(crate) fn write_java(
+        &mut self,
+        receiver: Value,
+        class: Class,
+        name: &str,
+        value: Value,
+    ) -> Result<()> {
+        let is_static = matches!(receiver, Value::Class(_));
+        let java = self.jvm();
+        let property = java.property(class, name, is_static)?;
+        if let Some(setter) = &property.setter {
+            let setters = java.methods(class, setter)?;
+            let mut single = setters
+                .iter()
+                .filter(|method| method.params.len() == 1 && (method.is_static || !is_static));
+            // Groovy only converts the value if there is no other setter.
+            let value = match (single.next(), single.next()) {
+                (Some(setter), None) => cast(self, value, setter.params[0])?,
+                _ => value,
             };
-            let object = Object::Instance(Box::new(object));
-            let object = self.state.heap.allocate(object);
-            self.state.java_objects.push(object);
+            let set = self.with_args(&[value], |this, start| {
+                this.call_java(receiver, setter, start)
+            })?;
+            return match set {
+                Some(_) => Ok(()),
+                None => self.refuse_java_property(class, name),
+            };
         }
-        if !is_opaque(class) {
-            let class = class.name();
-            return self.refuse(&format!("objects of {class} from Java"));
+        match &property.writer {
+            Some(writer) if !writer.is_hidden && !property.is_final => {
+                let value = cast(self, value, writer.params[0])?;
+                self.use_member(&java, class, name, writer, receiver, &[value])?;
+                Ok(())
+            }
+            None if property.getter.is_none() => self.refuse_java_property(class, name),
+            Some(writer) if writer.is_hidden => self.refuse_java_property(class, name),
+            _ => {
+                let class = class.name();
+                Err(Fault::exception(
+                    "groovy.lang.ReadOnlyPropertyException",
+                    format!("Cannot set read-only property: {name} for class: {class}"),
+                ))
+            }
         }
-        Ok(self.state.java_objects[number])
     }
-}
 
-/// Whether Groovy does nothing with objects of a class but call their methods.
-fn is_opaque(class: Class) -> bool {
-    const SPECIAL: [Class; 5] = [
-        Class::Iterable,
-        Class::Map,
-        Class::Entry,
-        Class::CharSequence,
-        Class::Number,
-    ];
-    class.is_java()
-        && !class.is_throwable()
-        && !class.extends(Class::iterator())
-        && !SPECIAL.iter().any(|special| class.extends(*special))
+    /// Reads a public field of a Java object, or sets it.
+    pub(crate) fn java_attribute(
+        &mut self,
+        object: Value,
+        class: Class,
+        name: &str,
+        value: Option<Value>,
+    ) -> Result<Value> {
+        let java = self.jvm();
+        let is_static = matches!(object, Value::Class(_));
+        let property = java.property(class, name, is_static)?;
+        match (value, &property.reader, &property.writer) {
+            (None, Some(reader), _) => self.use_member(&java, class, name, reader, object, &[]),
+            (Some(value), _, Some(writer)) if !property.is_final => {
+                let value = cast(self, value, writer.params[0])?;
+                self.use_member(&java, class, name, writer, object, &[value])
+            }
+            _ => self.refuse_java_property(class, name),
+        }
+    }
+
+    fn use_member(
+        &mut self,
+        java: &Jvm,
+        class: Class,
+        name: &str,
+        member: &Method,
+        receiver: Value,
+        args: &[Value],
+    ) -> Result<Value> {
+        if member.is_hidden {
+            return self.refuse(&format!(
+                "the property {}.{name}, which is not public",
+                class.name()
+            ));
+        }
+        let receiver = match member.is_static {
+            true => Value::Null,
+            false => receiver,
+        };
+        self.with_args(args, |this, start| {
+            this.run_java(java, member, receiver, start)
+        })
+    }
 }

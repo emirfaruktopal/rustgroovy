@@ -634,7 +634,11 @@ pub(crate) fn call_on_buffer(
     // These do not copy the text, so that building a long one stays fast.
     match (name, args) {
         ("append" | "leftShift", [added]) => {
-            let added = to_java_text(host, *added)?;
+            let class = added.class(host.heap()).and_then(Class::element);
+            let added = match class {
+                Some(Class::PrimitiveChar) if name == "append" => to_text(host, *added)?,
+                _ => to_java_text(host, *added)?,
+            };
             host.heap_mut().grew(added.len());
             if let Some(Object::Buffer(buffer)) = host.heap_mut().object_mut(receiver) {
                 buffer.text.push_text(&added);

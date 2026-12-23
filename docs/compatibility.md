@@ -21,18 +21,30 @@ This is in progress. `rustgroovy --classpath lib.jar script.groovy` needs Java 1
 or later and starts a JVM once the script uses a class that does not exist here.
 Classes of Java itself work in the same way, with any class path. What works:
 imports, `new`, methods and static methods with a variable number of arguments,
-nested classes, `==`, `<=>`, `println` and the other operators. Numbers, strings,
-booleans, classes and `null` are copied; other objects stay in the JVM.
+nested classes, `==`, `<=>`, `println` and the other operators, properties with
+getters and setters, public fields, and constants such as `TimeUnit.DAYS`.
+
+Numbers, strings, booleans, classes and `null` are copied. Of `ArrayList`,
+`HashMap`, `LinkedHashMap`, `TreeMap`, `HashSet`, `LinkedHashSet`, arrays,
+`StringBuilder`, `StringBuffer`, `Arrays.asList(...)` and the unmodifiable versions
+of `ArrayList`, `HashMap` and `LinkedHashMap`, both sides have a copy, and each
+call passes on what changed. All other objects stay in the JVM.
 
 Refused with an error for now:
 
-- fields, properties such as `date.time`, and constants such as `TimeUnit.DAYS`
-- passing or returning lists, maps, arrays, a `GString` that is not converted to
-  a `String`, closures, files, and values of `java.time`
+- a `GString` that is not converted to a `String`, also in a list; closures, ranges,
+  `keySet()` and the like, parts of lists, files, and values of `java.time`
+- collections of other classes, such as `List.of(...)`, `LinkedList` or
+  `ConcurrentHashMap`; a `TreeMap` with a comparator; a `LinkedHashMap` in the order
+  of access; and a view from Java, such as `Collections.unmodifiableList(list)`, of a
+  collection that the script uses as well
+- collections more than 500 levels deep in each other
+- calls where Java knows more interfaces of an argument than there are here, for
+  example a list for a parameter of the type `Serializable`
 - objects that Groovy treats in a special way: subclasses of `Number`, and
   everything that is `Iterable`, a map, an iterator, a `CharSequence` or an exception
 - exceptions of Java code, also inside `try`
-- methods that are not public
+- methods and fields that are not public
 - script classes that extend or implement Java types
 
 Differences to Apache Groovy:
@@ -42,7 +54,11 @@ Differences to Apache Groovy:
   with a delegate, such a method is looked up in the owner.
 - Java code that reads `System.in` gets an `IOException`.
 - Java code that ends the JVM ends the script with exit code 3.
-- Java objects are only released at the end of the script.
+- A missing property is also reported as not supported.
+- Strings and big numbers are copied, so `is()` does not recognize one that comes
+  back from Java.
+- What a thread of Java changes in a collection is visible after the next call.
+- Objects that refer to each other on both sides stay until the end of the script.
 
 ## How it is tested
 

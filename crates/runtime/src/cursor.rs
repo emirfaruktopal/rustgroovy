@@ -62,13 +62,19 @@ fn own_order(table: &Table, class: Class) -> Option<&Rc<Vec<u64>>> {
     }
 }
 
+/// The entries of the table of a map or set of this class in the order in which
+/// Java goes through them.
+pub fn table_ids(table: &Table, class: Class) -> Vec<u64> {
+    own_order(table, class).map_or_else(|| table.ids().collect(), |ids| ids.to_vec())
+}
+
 /// The entries of a map or set in the order in which Java goes through them.
 pub fn ordered_ids(host: &dyn Host, value: Value) -> Vec<u64> {
     let table = host.table(value);
-    let order = value
-        .class(host.heap())
-        .and_then(|class| own_order(table, class));
-    order.map_or_else(|| table.ids().collect(), |ids| ids.to_vec())
+    match value.class(host.heap()) {
+        Some(class) => table_ids(table, class),
+        None => table.ids().collect(),
+    }
 }
 
 impl Cursor {

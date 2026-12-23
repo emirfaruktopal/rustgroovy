@@ -150,8 +150,12 @@ fn faults_in_java_end_the_script_with_a_message() {
         ),
         ("Runtime.getRuntime().halt(4)", "Java ended, exit"),
         (
-            "new Date(0).time",
-            "the property java.util.Date.time of Java",
+            "new Date(0).nope",
+            "the property java.util.Date.nope of Java",
+        ),
+        (
+            "new Date(0).fastTime",
+            "the property java.util.Date.fastTime of Java",
         ),
         ("new Date(0).nope()", "the method java.util.Date.nope()"),
         (
@@ -159,8 +163,12 @@ fn faults_in_java_end_the_script_with_a_message() {
             "objects of java.util.LinkedList from Java",
         ),
         (
-            "Objects.hash([1])",
-            "passing objects of java.util.ArrayList to Java",
+            "Objects.hash([{ 1 }])",
+            "passing objects of groovy.lang.Closure to Java",
+        ),
+        (
+            "def l = [1]; Collections.unmodifiableList(l)",
+            "a collection from Java that shares its items with another one",
         ),
         ("class A extends Random {}", "extending java.util.Random"),
         (

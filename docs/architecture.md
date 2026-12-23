@@ -121,9 +121,14 @@ interfaces; a class that also exists here is that one.
 `interp/src/java.rs` calls methods. The JVM lists the signatures for a name once,
 `runtime` chooses one, and the arguments are copied. An object that stays in the
 JVM is an `Instance` whose only field is its number there, so equality, order,
-text and operators reach its methods like those of a script class. For now such
-objects stay until the end of the script. `jvm/java/Bridge.java` is the other half;
-its compiled class is embedded in the program.
+text and operators reach its methods like those of a script class.
+`jvm/java/Bridge.java` is the other half; its compiled class is embedded in the
+program.
 
-Still to come are the hard parts: collections that both sides change, and cycles
-that span two garbage collectors.
+Collections and arrays exist on both sides, so that the library methods here work on
+them (`jvm/src/shared.rs`). Only one side runs at a time, and it hands over its
+changes with each call and each answer. Here, `Heap::object_mut` marks what may have
+changed. The JVM compares with a copy instead, because Java code changes collections
+directly. For `HashMap` it also reads the size of the table, which decides about the
+order. After a garbage collection, the JVM is told which objects it can forget. A
+collection with changes that the JVM does not know yet is kept until it does.

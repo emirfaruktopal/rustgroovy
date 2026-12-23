@@ -58,6 +58,17 @@ impl Table {
         }
     }
 
+    /// How many buckets a `HashMap` of Java would have, or 0 before that is known.
+    pub fn java_capacity(&self) -> usize {
+        self.java_buckets
+    }
+
+    /// Makes the table at least as large as one of Java.
+    pub fn grow_java_capacity(&mut self, capacity: usize) {
+        self.java_buckets = self.java_buckets.max(capacity);
+        self.java_order.take();
+    }
+
     /// An empty table for a sorted map. The caller sorts the keys.
     pub fn sorted() -> Self {
         Self {
@@ -98,7 +109,8 @@ impl Table {
         self.changes
     }
 
-    fn changed(&mut self) {
+    /// Counts a change that left no trace.
+    pub fn changed(&mut self) {
         self.changes = self.changes.wrapping_add(1);
         self.java_order.take();
     }

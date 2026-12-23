@@ -379,6 +379,18 @@ fn without_args(host: &mut dyn Host, receiver: Value, name: &str) -> Result<Opti
             let items = items_of(host, receiver)?;
             host.list(items)
         }
+        "toArray"
+            if matches!(
+                host.object(receiver),
+                Some(Object::List(_) | Object::Set(_))
+            ) =>
+        {
+            let items = kept_items(host, receiver)?;
+            host.heap_mut().allocate(Object::Array(Array {
+                class: Class::ObjectArray,
+                items,
+            }))
+        }
         "toList" | "asList" if !is_map => {
             let items = items_of(host, receiver)?;
             host.list(items)
@@ -994,6 +1006,17 @@ fn sum(
         .class(host.heap())
         .filter(|class| class.is_primitive_array())
         .and_then(Class::element);
+    if matches!(
+        element,
+        Some(
+            Class::PrimitiveByte
+                | Class::PrimitiveShort
+                | Class::PrimitiveChar
+                | Class::PrimitiveFloat
+        )
+    ) {
+        return host.unsupported("the sum of an array of this type");
+    }
     if let Some(element) = element {
         match closure {
             Some(_) => check_numbers(host, receiver, "sum")?,
@@ -1100,6 +1123,9 @@ fn sort(
 ) -> Result<Value> {
     let is_list = receiver.is(host.heap(), Class::List);
     let is_array = receiver.is(host.heap(), Class::ObjectArray);
+    if mutate && receiver.class(host.heap()) == Some(Class::ArraysList) {
+        return host.unsupported("sorting this list");
+    }
     let items = kept_items(host, receiver)?;
     let items = sorted(host, &items, closure)?;
     if mutate && matches!(host.object(receiver), Some(Object::Range(_))) {

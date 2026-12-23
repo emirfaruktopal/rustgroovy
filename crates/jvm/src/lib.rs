@@ -4,6 +4,8 @@
 //! one sends a request to the standard input of the JVM and reads its standard
 //! output until the answer arrives. What Java code prints comes in between.
 
+mod shared;
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::env;
@@ -17,7 +19,9 @@ use std::rc::Rc;
 use num_bigint::BigInt;
 use rustgroovy_runtime::{
     BigDecimal, Class, ClassKind, Definition, Fault, Heap, Object, Result, Text, Value,
+    is_assignable,
 };
+use shared::{Changes, Objects};
 
 /// `java/Bridge.java`, compiled as `CONTRIBUTING.md` describes.
 const BRIDGE: &[u8] = include_bytes!("../java/Bridge.class");
@@ -40,6 +44,10 @@ struct State {
     classes: HashMap<i32, Class>,
     numbers: HashMap<Class, i32>,
     methods: HashMap<(Class, String), Rc<[Method]>>,
+    properties: HashMap<(Class, String, bool), Rc<Property>>,
+    /// Whether a class in the JVM is above another one.
+    above: HashMap<(Class, Class), bool>,
+    objects: Objects,
 }
 
 #[derive(Debug)]
@@ -48,6 +56,8 @@ struct Process {
     /// `None` once there are no more requests.
     input: Option<ChildStdin>,
     output: BufReader<ChildStdout>,
+    /// The rest of the last answer.
+    answer: io::Cursor<Vec<u8>>,
 }
 
 /// A method or constructor of a Java class.
@@ -62,14 +72,19 @@ pub struct Method {
     pub params: Vec<Class>,
 }
 
-/// What a call returned.
+/// How to read and write a property of a Java class.
 #[derive(Debug)]
-pub enum Returned {
-    /// A value that was copied. Nothing keeps it yet.
-    Value(Value),
-    /// An object that stays in the JVM, with its number and class. The numbers
-    /// count up from zero, and each object only gets one.
-    Object(usize, Class),
+pub struct Property {
+    /// Its getter.
+    pub getter: Option<Method>,
+    /// Reads its field, which also exists if there is a getter.
+    pub reader: Option<Method>,
+    /// Writes its field.
+    pub writer: Option<Method>,
+    /// Whether the field is final.
+    pub is_final: bool,
+    /// The name of its setters.
+    pub setter: Option<String>,
 }
 
 impl Jvm {
@@ -121,9 +136,68 @@ impl Jvm {
             return Ok(Rc::clone(known));
         }
         let found = state.list(class, name);
-        let found = state.checked(found)?.map_err(thrown)?;
+        let found = state
+            .checked(found)?
+            .map_err(|message| thrown(message[1..].to_owned()))?;
         state.methods.insert(key, Rc::clone(&found));
         Ok(found)
+    }
+
+    /// Finds a property of a class, only a static one if `is_static`.
+    pub fn property(&self, class: Class, name: &str, is_static: bool) -> Result<Rc<Property>> {
+        let mut state = self.state.borrow_mut();
+        let key = (class, name.to_owned(), is_static);
+        if let Some(known) = state.properties.get(&key) {
+            return Ok(Rc::clone(known));
+        }
+        let found = state.find_property(class, name, is_static);
+        let found = Rc::new(
+            state
+                .checked(found)?
+                .map_err(|message| thrown(message[1..].to_owned()))?,
+        );
+        state.properties.insert(key, Rc::clone(&found));
+        Ok(found)
+    }
+
+    /// Whether a value of a class that exists here as well has a type in Java
+    /// that is not known here, so that the choice of a method could be wrong.
+    pub fn is_only_there(&self, param: Class, arg: Class) -> Result<bool> {
+        if param.is_primitive() || arg.is_java() || is_assignable(param, Some(arg)) {
+            return Ok(false);
+        }
+        let mut state = self.state.borrow_mut();
+        if let Some(known) = state.above.get(&(param, arg)) {
+            return Ok(*known);
+        }
+        let numbers = [self.number(&mut state, param), self.number(&mut state, arg)];
+        let is_above = match numbers {
+            [Ok(param), Ok(arg)] => {
+                let found = state.is_above(param, arg);
+                state.checked(found)?
+            }
+            // The JVM does not have a class of the script.
+            _ if state.failure.is_none() => false,
+            [Err(fault), _] | [_, Err(fault)] => return Err(fault),
+        };
+        state.above.insert((param, arg), is_above);
+        Ok(is_above)
+    }
+
+    /// Whether it is worth looking for objects that are not used anymore.
+    pub fn should_collect(&self) -> bool {
+        self.state.borrow().objects.should_collect()
+    }
+
+    /// The collections that must stay because the JVM does not know yet how the
+    /// script changed them.
+    pub fn roots(&self, heap: &Heap) -> Vec<Value> {
+        self.state.borrow().objects.unsent(heap)
+    }
+
+    /// Lets the JVM forget the objects that were collected.
+    pub fn release(&self, heap: &Heap) {
+        self.state.borrow_mut().objects.release(heap);
     }
 
     /// Calls a method. The arguments must fit its parameters. If `rest` is
@@ -137,29 +211,60 @@ impl Jvm {
         args: &[Value],
         rest: Option<usize>,
         out: &mut dyn Write,
-    ) -> Result<Returned> {
+    ) -> Result<Value> {
         let mut state = self.state.borrow_mut();
+        let mut changes = Changes::default();
+        let request =
+            self.call_request(&mut state, heap, &mut changes, method, receiver, args, rest);
+        let request = match request {
+            Ok(request) => request,
+            Err(fault) => {
+                Self::forget(&mut state, &changes);
+                return Err(fault);
+            }
+        };
+        let mut message = self.changes_message(&mut state, heap, changes)?;
+        message.extend(request);
+        let returned = state.invoke(heap, &message, out);
+        match state.checked(returned)? {
+            Ok(value) => Ok(value),
+            Err(Refused::Thrown(message)) => Err(thrown(message)),
+            Err(Refused::Unsupported(message)) => Err(Fault::unsupported(message)),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments, reason = "the first three are the state")]
+    fn call_request(
+        &self,
+        state: &mut State,
+        heap: &Heap,
+        changes: &mut Changes,
+        method: &Method,
+        receiver: Value,
+        args: &[Value],
+        rest: Option<usize>,
+    ) -> Result<Vec<u8>> {
         let mut request = vec![b'I'];
         put_int(&mut request, method.number);
-        self.put_value(&mut state, heap, &mut request, receiver)?;
+        self.put_value(state, heap, &mut request, changes, receiver)?;
         put_int(&mut request, method.params.len() as i32);
         let (fixed, rest) = args.split_at(rest.unwrap_or(args.len()));
         for arg in fixed {
-            self.put_value(&mut state, heap, &mut request, *arg)?;
+            self.put_value(state, heap, &mut request, changes, *arg)?;
         }
         if fixed.len() < method.params.len() {
             let element = method.params[fixed.len()].element();
-            let number = element.map(|class| self.number(&mut state, class));
+            let number = element.map(|class| self.number(state, class));
             let number = number.transpose()?.expect("the last parameter is an array");
             request.push(b'a');
             put_int(&mut request, number);
             put_int(&mut request, rest.len() as i32);
             for arg in rest {
-                self.put_value(&mut state, heap, &mut request, *arg)?;
+                self.put_value(state, heap, &mut request, changes, *arg)?;
             }
         }
-        let returned = state.invoke(heap, &request, out);
-        state.checked(returned)?.map_err(thrown)
+        self.put_unsent(state, heap, changes)?;
+        Ok(request)
     }
 
     /// Waits until the threads of the Java code end, and passes on what they
@@ -168,7 +273,7 @@ impl Jvm {
         if let Some(mut process) = self.state.borrow_mut().process.take() {
             // This ends the main thread of the JVM.
             process.input = None;
-            while matches!(process.byte(), Ok(b'P')) && process.print(out).is_ok() {}
+            while process.pass_on(out).is_ok() {}
             let _ = process.child.wait();
         }
     }
@@ -191,8 +296,12 @@ impl Jvm {
         state: &mut State,
         heap: &Heap,
         out: &mut Vec<u8>,
+        changes: &mut Changes,
         value: Value,
     ) -> Result<()> {
+        if self.put_shared(state, heap, out, changes, value)? {
+            return Ok(());
+        }
         match value {
             Value::Null => out.push(b'n'),
             Value::Boolean(flag) => out.extend([b'Z', flag.into()]),
@@ -235,6 +344,14 @@ impl Jvm {
         }
         Ok(())
     }
+}
+
+/// Why a call returned nothing.
+enum Refused {
+    /// The message of what Java code threw.
+    Thrown(String),
+    /// What this cannot do.
+    Unsupported(String),
 }
 
 fn cannot_pass(what: &str) -> Box<Fault> {
@@ -295,6 +412,17 @@ impl State {
             return Ok(*class);
         }
         let process = self.running()?;
+        // This can happen while another answer is read.
+        let outer = std::mem::take(&mut process.answer);
+        let class = self.describe(number)?;
+        self.running()?.answer = outer;
+        self.classes.insert(number, class);
+        self.numbers.insert(class, number);
+        Ok(class)
+    }
+
+    fn describe(&mut self, number: i32) -> io::Result<Class> {
+        let process = self.running()?;
         let mut request = vec![b'D'];
         put_int(&mut request, number);
         process.ask(&request, b'D', &mut io::stdout())?;
@@ -324,7 +452,7 @@ impl State {
                 }
                 .define()
             })
-        } else if let Some(known) = Class::named(&name) {
+        } else if let Some(known) = Class::named(&name).or_else(|| shared::class(&name)) {
             known
         } else {
             let superclass = match above {
@@ -346,8 +474,6 @@ impl State {
             }
             .define()
         };
-        self.classes.insert(number, class);
-        self.numbers.insert(class, number);
         Ok(class)
     }
 
@@ -369,18 +495,70 @@ impl State {
         }
         let mut found = Vec::new();
         for _ in 0..process.int()? {
-            found.push((process.int()?, process.byte()?, process.ints()?));
+            found.push(process.member()?);
         }
-        let methods = found.into_iter().map(|(number, flags, params)| {
-            let params = params.into_iter().map(|param| self.numbered(param));
-            Ok(Method {
-                number,
-                is_static: flags & 1 != 0,
-                is_hidden: flags & 2 != 0,
-                params: params.collect::<io::Result<_>>()?,
-            })
-        });
+        let methods = found.into_iter().map(|found| self.method(found));
         Ok(Ok(methods.collect::<io::Result<Vec<_>>>()?.into()))
+    }
+
+    fn method(&mut self, (number, flags, params): (i32, u8, Vec<i32>)) -> io::Result<Method> {
+        let params = params.into_iter().map(|param| self.numbered(param));
+        Ok(Method {
+            number,
+            is_static: flags & 1 != 0,
+            is_hidden: flags & 2 != 0,
+            params: params.collect::<io::Result<_>>()?,
+        })
+    }
+
+    fn find_property(
+        &mut self,
+        class: Class,
+        name: &str,
+        is_static: bool,
+    ) -> io::Result<std::result::Result<Property, String>> {
+        let number = self.numbers.get(&class);
+        let mut request = vec![b'Q'];
+        put_int(
+            &mut request,
+            *number.ok_or_else(|| invalid("unknown class"))?,
+        );
+        put_text(&mut request, name.encode_utf16());
+        request.push(is_static.into());
+        let process = self.running()?;
+        if let Err(message) = process.request(&request, b'Q', &mut io::stdout())? {
+            return Ok(Err(message));
+        }
+        let getter = match process.byte()? {
+            0 => None,
+            _ => Some(process.member()?),
+        };
+        let field = match process.byte()? {
+            0 => None,
+            _ => Some((process.member()?, process.byte()? != 0)),
+        };
+        let setter = process.text()?.to_output();
+        let is_final = matches!(field, Some((_, true)));
+        let writer = field.map(|(field, _)| self.method(field)).transpose()?;
+        Ok(Ok(Property {
+            getter: getter.map(|getter| self.method(getter)).transpose()?,
+            reader: writer.as_ref().map(|writer| Method {
+                params: Vec::new(),
+                ..*writer
+            }),
+            writer,
+            is_final,
+            setter: Some(setter).filter(|setter| !setter.is_empty()),
+        }))
+    }
+
+    fn is_above(&mut self, above: i32, below: i32) -> io::Result<bool> {
+        let mut request = vec![b'A'];
+        put_int(&mut request, above);
+        put_int(&mut request, below);
+        let process = self.running()?;
+        process.ask(&request, b'A', &mut io::stdout())?;
+        Ok(process.byte()? != 0)
     }
 
     fn invoke(
@@ -388,12 +566,24 @@ impl State {
         heap: &mut Heap,
         request: &[u8],
         out: &mut dyn Write,
-    ) -> io::Result<std::result::Result<Returned, String>> {
-        let process = self.running()?;
-        if let Err(message) = process.request(request, b'V', out)? {
-            return Ok(Err(message));
+    ) -> io::Result<std::result::Result<Value, Refused>> {
+        if let Err(message) = self.running()?.request(request, b'V', out)? {
+            return Ok(Err(match message.strip_prefix('U') {
+                Some(message) => Refused::Unsupported(message.to_owned()),
+                None => {
+                    self.take_changes(heap)?;
+                    Refused::Thrown(message[1..].to_owned())
+                }
+            }));
         }
-        Ok(Ok(Returned::Value(match process.byte()? {
+        let value = self.value(heap)?;
+        self.take_changes(heap)?;
+        Ok(Ok(value))
+    }
+
+    fn value(&mut self, heap: &mut Heap) -> io::Result<Value> {
+        let process = self.running()?;
+        Ok(match process.byte()? {
             b'n' => Value::Null,
             b'Z' => Value::Boolean(process.byte()? != 0),
             b'C' => Value::Character(u16::from_be_bytes(process.bytes()?)),
@@ -416,10 +606,10 @@ impl State {
             b'o' => {
                 let (number, class) = (process.int()?, process.int()?);
                 let class = self.numbered(class)?;
-                return Ok(Ok(Returned::Object(number as usize, class)));
+                self.object(heap, number, class)?
             }
             _ => return Err(invalid("unknown value from Java")),
-        })))
+        })
     }
 }
 
@@ -452,6 +642,8 @@ impl Process {
         let mut child = Command::new(&java)
             // Otherwise warnings of the JVM would mix with the answers.
             .arg("-XX:+DisplayVMOutputToStderr")
+            // `Bridge.java` reads how collections are stored.
+            .arg("--add-opens=java.base/java.util=ALL-UNNAMED")
             .arg("-cp")
             .arg(class_path)
             .arg("Bridge")
@@ -465,9 +657,12 @@ impl Process {
             child,
             input: Some(input),
             output: BufReader::new(output),
+            answer: io::Cursor::default(),
         };
         // The directory can go once the class is loaded.
-        let ready = process.byte();
+        let ready = process
+            .receive(&mut io::stdout())
+            .and_then(|()| process.byte());
         if !matches!(ready, Ok(b'R')) {
             let error = ready.err().unwrap_or_else(|| invalid("unknown answer"));
             let reason = process.explain(&error);
@@ -479,8 +674,8 @@ impl Process {
         Ok(process)
     }
 
-    /// Sends a request and reads up to the kind of the answer. Returns the
-    /// message of what Java threw instead.
+    /// Sends a request and reads up to the kind of the answer. Returns `T` with
+    /// the message of what Java threw instead, or `U` with what is unsupported.
     fn request(
         &mut self,
         request: &[u8],
@@ -489,28 +684,50 @@ impl Process {
     ) -> io::Result<std::result::Result<(), String>> {
         let input = self.input.as_mut().ok_or_else(|| invalid("no JVM"))?;
         input.write_all(request)?;
-        loop {
-            match self.byte()? {
-                b'P' => self.print(out)?,
-                b'T' => return Ok(Err(self.text()?.to_output())),
-                kind if kind == expected => return Ok(Ok(())),
-                _ => return Err(invalid("unknown answer from Java")),
+        self.receive(out)?;
+        match self.byte()? {
+            kind @ (b'T' | b'U') => {
+                let message = self.text()?.to_output();
+                Ok(Err(format!("{}{message}", char::from(kind))))
             }
+            kind if kind == expected => Ok(Ok(())),
+            _ => Err(invalid("unknown answer from Java")),
         }
+    }
+
+    /// Reads the next answer as a whole.
+    fn receive(&mut self, out: &mut dyn Write) -> io::Result<()> {
+        while !self.pass_on(out)? {}
+        Ok(())
+    }
+
+    /// Reads an answer or something to print. Returns whether it was an answer.
+    fn pass_on(&mut self, out: &mut dyn Write) -> io::Result<bool> {
+        let mut head = [0; 5];
+        self.output.read_exact(&mut head)?;
+        let [kind, len @ ..] = head;
+        let len = u32::from_be_bytes(len) as usize;
+        let mut bytes = Vec::new();
+        self.output
+            .by_ref()
+            .take(len as u64)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() < len {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        if kind == b'P' {
+            // Java ignores errors when printing as well.
+            let _ = out.write_all(&bytes);
+            return Ok(false);
+        }
+        self.answer = io::Cursor::new(bytes);
+        Ok(true)
     }
 
     /// The same for requests that cannot throw.
     fn ask(&mut self, request: &[u8], expected: u8, out: &mut dyn Write) -> io::Result<()> {
         self.request(request, expected, out)?
             .map_err(io::Error::other)
-    }
-
-    fn print(&mut self, out: &mut dyn Write) -> io::Result<()> {
-        let mut bytes = vec![0; self.int()? as usize];
-        self.output.read_exact(&mut bytes)?;
-        // Java ignores errors when printing as well.
-        let _ = out.write_all(&bytes);
-        Ok(())
     }
 
     /// What an error means for the JVM. Its output only ends together with it.
@@ -525,7 +742,7 @@ impl Process {
 
     fn bytes<const N: usize>(&mut self) -> io::Result<[u8; N]> {
         let mut bytes = [0; N];
-        self.output.read_exact(&mut bytes)?;
+        self.answer.read_exact(&mut bytes)?;
         Ok(bytes)
     }
 
@@ -541,9 +758,14 @@ impl Process {
         (0..self.int()?).map(|_| self.int()).collect()
     }
 
+    /// The number, flags and parameters of a method or field.
+    fn member(&mut self) -> io::Result<(i32, u8, Vec<i32>)> {
+        Ok((self.int()?, self.byte()?, self.ints()?))
+    }
+
     fn text(&mut self) -> io::Result<Text> {
         let mut bytes = vec![0; self.int()? as usize * 2];
-        self.output.read_exact(&mut bytes)?;
+        self.answer.read_exact(&mut bytes)?;
         let units = bytes.as_chunks().0.iter();
         Ok(Text::from_units(
             units.map(|unit| u16::from_be_bytes(*unit)),

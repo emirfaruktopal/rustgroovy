@@ -324,6 +324,14 @@ pub(crate) fn put(
         *item = value;
         return Ok(true);
     }
+    if receiver.class(host.heap()) == Some(Class::ArraysList)
+        && let (Value::Integer(n @ 0..), Some(Object::List(list))) =
+            (index, host.heap_mut().object_mut(receiver))
+        && let Some(item) = list.items.get_mut(n as usize)
+    {
+        *item = value;
+        return Ok(true);
+    }
     let heap = host.heap();
     if let Some(Object::Array(array)) = heap.object(receiver) {
         let Value::Integer(n) = index else {
@@ -339,7 +347,9 @@ pub(crate) fn put(
             _ => {
                 let element = class.element().unwrap_or(Class::Object);
                 let is_number = value.is(host.heap(), Class::Number);
-                if element.is_primitive() && !is_number {
+                let is_same = value.class(host.heap()) == Some(element.boxed());
+                let can_cast = is_number && element != Class::PrimitiveBoolean;
+                if element.is_primitive() && !is_same && !can_cast {
                     return host.unsupported("this value as an item of an array of numbers");
                 }
                 if element.is_number() && !is_number && value != Value::Null {

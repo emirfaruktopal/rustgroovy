@@ -54,8 +54,6 @@ pub struct State {
     /// What scripts added through `metaClass`.
     meta: meta::Meta,
     java: Option<Rc<Jvm>>,
-    /// The objects in the JVM that the script has seen, by their number.
-    java_objects: Vec<Value>,
 }
 
 /// Runs a script that prints to `out`.
@@ -276,7 +274,9 @@ impl<'a> Interpreter<'a> {
     /// Collects garbage if it is worth it. Every value that is still in use
     /// must be on the stack, in a variable or kept.
     fn safepoint(&mut self) {
-        if self.state.heap.should_collect() {
+        let java = self.state.java.as_deref();
+        if self.state.heap.should_collect() || java.is_some_and(Jvm::should_collect) {
+            let unsent = java.map_or_else(Vec::new, |java| java.roots(&self.state.heap));
             let globals = self.state.globals.iter().flatten();
             let roots = self.stack.iter().chain(&self.state.constants);
             let statics = self.state.statics.iter().flatten().flatten();
@@ -295,10 +295,13 @@ impl<'a> Interpreter<'a> {
                 .chain(statics)
                 .chain(records)
                 .chain(faults)
-                .chain(&self.state.java_objects)
+                .chain(&unsent)
                 .copied()
                 .chain(self.state.meta.values());
             self.state.heap.collect(roots);
+            if let Some(java) = java {
+                java.release(&self.state.heap);
+            }
         }
     }
 }

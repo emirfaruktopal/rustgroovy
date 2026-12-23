@@ -161,12 +161,7 @@ impl Interpreter<'_> {
             return Ok(value);
         }
         if let Some(class) = self.java_class(receiver) {
-            return match (name, receiver) {
-                ("class", Value::Class(_)) => Ok(Value::Class(Class::Class)),
-                ("class", _) => Ok(Value::Class(class)),
-                ("name" | "simpleName", Value::Class(_)) => get_property(self, receiver, name),
-                _ => self.refuse_java_property(class, name),
-            };
+            return self.read_java(receiver, class, name);
         }
         let has_own = |this: &Self| has_library_property(this, receiver, name);
         if let Some(value) = self.read_added(receiver, name, &has_own)? {
@@ -279,7 +274,7 @@ impl Interpreter<'_> {
             return Ok(());
         }
         if let Some(class) = self.java_class(receiver) {
-            return self.refuse_java_property(class, name);
+            return self.write_java(receiver, class, name, value);
         }
         let has_own = |this: &Self| has_library_property(this, receiver, name);
         if self.write_added(receiver, name, value, &has_own)? {

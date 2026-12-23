@@ -37,5 +37,8 @@ ends, the script gets an error. Objects that hold each other across both heaps
 are not freed before the end of the script. `@Grab` and script classes that
 extend Java classes stay unsupported.
 
-Not settled by the prototype (step 2 has since connected it to the interpreter): how lists and maps from Java behave when both
-sides change them.
+The prototype left open how lists and maps behave when both sides change them.
+Since step 3, both sides have a copy and pass on the changes with each call. The
+alternative, to leave them in the JVM, would have needed a second version of every
+library method, and a call for every item. The price is that a call takes longer
+with large collections: the JVM compares all of those that the script still uses.

@@ -47,9 +47,10 @@ rustgroovy repl                      # type code and see its value
 rustgroovy --classpath a.jar x.groovy # use Java classes (in progress)
 ```
 
-With `--classpath`, a script can create objects of Java classes and call their
-methods. This needs Java 17 or later, from `JAVA_HOME` or the `PATH`. Properties,
-collections, closures and exceptions do not cross over yet; see
+With `--classpath`, a script can use Java classes: create objects, call methods,
+read and set properties, and pass lists, maps and arrays. This needs Java 17 or
+later, from `JAVA_HOME` or the `PATH`. Closures and exceptions do not cross over yet;
+see
 [Compatibility](docs/compatibility.md#java-classes-with---classpath).
 
 | Exit code | Meaning |

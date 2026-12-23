@@ -142,6 +142,13 @@ fn write(host: &mut dyn Host, value: Value, out: &mut TextBuilder, style: Style)
             let name = array.class.name();
             out.push_str(&format!("{name}@{:x}", identity(value)));
         }
+        Object::Array(array) if array.class.element() == Some(Class::PrimitiveChar) => {
+            for item in &array.items {
+                if let Value::Character(unit) = item {
+                    out.push_unit(*unit);
+                }
+            }
+        }
         Object::Array(_) => write_items(host, value, out, style)?,
         Object::Map(_) | Object::MapWithDefault { .. } => write_map(host, value, out, style)?,
         Object::Entry(entry) => {

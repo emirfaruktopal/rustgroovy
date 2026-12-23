@@ -1,0 +1,7 @@
+{
+  "script_hash": "2f2cab47311ab31c",
+  "stdout": "1000\n5\n12\n24\n[1, 2]\n[1, 2]\nnull\n6.0 6 6\njava.awt.Point[x=3,y=4]\n6.0\nDAYS\n48\n7\ntrue\n1\n2\njava.util.StringTokenizer\nCannot set read-only property: class for class: java.util.Random\n",
+  "ending": {
+    "status": "completed"
+  }
+}

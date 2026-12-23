@@ -213,6 +213,17 @@ fn dispatch(host: &mut dyn Host, receiver: Value, name: &str, args: &[Value]) ->
             Some(Object::String(_) | Object::GString(_)) => {
                 string::call(host, receiver, name, args)?
             }
+            Some(Object::Buffer(_))
+                if matches!(
+                    name,
+                    "toList" | "toSet" | "take" | "drop" | "takeRight" | "dropRight"
+                ) =>
+            {
+                let text = to_text(host, receiver)?;
+                let text = host.string(text);
+                host.keep(text);
+                return dispatch(host, text, name, args);
+            }
             Some(Object::Buffer(_)) => string::call_on_buffer(host, receiver, name, args)?,
             Some(Object::BigInteger(_) | Object::BigDecimal(_)) => {
                 number::call(host, receiver, name, args)?

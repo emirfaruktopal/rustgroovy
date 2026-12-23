@@ -1,0 +1,5 @@
+def letters = new StringBuilder('ab')
+println letters.toSet()
+println letters.take(1) + letters.drop(1) + letters.takeRight(1)
+println([[3, 1].toArray(), ([1, 2] as Set).toArray().class])
+println new TreeMap([b: 1, a: 2]).toSorted()
