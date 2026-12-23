@@ -375,6 +375,12 @@ Apache-2.0 and the name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-23** — Rewrote `README.md` in the format of the maintainer's project `termate`:
+  installation by system, features, command line, a table of speeds and contributing. Its
+  example gives the same output in Groovy, and the commands for the Linux archive and
+  for `cargo install --git` were run. The speeds are medians measured on this computer the same day.
+  No code changed. The archives of `v0.1.1` contain the README before this.
+
 - **2026-12-23** — Prepared version `0.1.1`: the version number and the release notes. No
   code changed. The syntax it adds (`a9257f9`) passed on Linux and Windows in CI, 185 of
   185 cases, also with `--always-collect`.
