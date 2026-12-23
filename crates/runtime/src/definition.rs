@@ -142,7 +142,7 @@ const IMPORTED: &[&str] = &[
 /// The arrays of other classes than `Object` and `String`.
 static ARRAYS: Mutex<Vec<Class>> = Mutex::new(Vec::new());
 
-/// The class of arrays of a class, or `None` if that is not supported.
+/// The class of arrays of a class, or `None` for `void`.
 pub(crate) fn array_of(element: Class) -> Option<Class> {
     let name = match element {
         Class::PrimitiveInt => "[I".into(),
@@ -153,7 +153,8 @@ pub(crate) fn array_of(element: Class) -> Option<Class> {
         Class::PrimitiveShort => "[S".into(),
         Class::PrimitiveFloat => "[F".into(),
         Class::PrimitiveBoolean => "[Z".into(),
-        _ if element.is_primitive() || element.element().is_some() => return None,
+        _ if element.is_primitive() => return None,
+        _ if element.element().is_some() => format!("[{}", element.name()),
         _ => format!("[L{};", element.name()),
     };
     let mut arrays = ARRAYS.lock().unwrap_or_else(PoisonError::into_inner);
@@ -163,8 +164,10 @@ pub(crate) fn array_of(element: Class) -> Option<Class> {
             name,
             simple_name: format!("{}[]", element.simple_name()),
             kind: ClassKind::Class,
-            // Not true for numbers, which `is_assignable` knows.
-            superclass: Some(Class::ObjectArray),
+            superclass: Some(match element.is_primitive() {
+                true => Class::Object,
+                false => Class::ObjectArray,
+            }),
             interfaces: Vec::new(),
             index: None,
             is_java: false,

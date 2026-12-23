@@ -449,21 +449,7 @@ impl State {
         let interfaces = process.ints()?;
         let class = if element >= 0 {
             let element = self.numbered(element)?;
-            element.array_of().unwrap_or_else(|| {
-                Definition {
-                    name,
-                    simple_name,
-                    kind,
-                    superclass: Some(Class::ObjectArray),
-                    interfaces: Vec::new(),
-                    index: None,
-                    is_java: false,
-                    members: Vec::new(),
-                    element: Some(element),
-                    functional: Default::default(),
-                }
-                .define()
-            })
+            element.array_of().expect("there are no arrays of `void`")
         } else if let Some(known) = Class::named(&name).or_else(|| shared::class(&name)) {
             known
         } else {

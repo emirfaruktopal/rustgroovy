@@ -433,16 +433,16 @@ impl Parser<'_> {
         if self.is_symbol(Symbol::At) {
             return self.unsupported("annotations");
         }
-        if self.at_primitive(0) {
-            return self.unsupported("arrays");
-        }
-        let length = self.qualified_name_length();
+        let length = match self.at_primitive(0) {
+            true => 1,
+            false => self.qualified_name_length(),
+        };
         let arguments = match self.is_symbol_ahead(length, Symbol::Less) {
             true => self.after_type_arguments(length).unwrap_or(length),
             false => length,
         };
         if self.is_symbol_ahead(arguments, Symbol::BracketOpen) {
-            return self.unsupported("arrays");
+            return self.new_array();
         }
         let ty = self.type_ref()?;
         let args: Vec<Expr> = self.arguments()?;
@@ -455,5 +455,66 @@ impl Parser<'_> {
             None
         };
         Ok(rustgroovy_ast::ExprKind::New { ty, args, body })
+    }
+
+    /// Parses `Type[size]` or `Type[]{ items }` after `new`.
+    fn new_array(&mut self) -> Result<rustgroovy_ast::ExprKind> {
+        let mut ty = self.type_ref()?;
+        if ty.name.ends_with("[]") {
+            if !self.is_symbol(Symbol::BraceOpen) {
+                return Err(self.unexpected().with_help("expected `{` or a size"));
+            }
+            let items = Box::new(self.array_items(&ty)?);
+            return Ok(rustgroovy_ast::ExprKind::Cast(ty, items));
+        }
+        let mut sizes = Vec::new();
+        while self.is_symbol(Symbol::BracketOpen) && !self.token().newline_before {
+            if self.is_symbol_ahead(1, Symbol::BracketClose) {
+                break;
+            }
+            self.advance();
+            sizes.push(self.expression()?);
+            self.expect(Symbol::BracketClose)?;
+            ty.name += "[]";
+        }
+        for _ in 0..self.after_dimensions(0) / 2 {
+            self.advance();
+            self.advance();
+            ty.name += "[]";
+        }
+        Ok(rustgroovy_ast::ExprKind::NewArray { ty, sizes })
+    }
+
+    /// Parses the items of an array in braces as a list.
+    fn array_items(&mut self, ty: &rustgroovy_ast::TypeRef) -> Result<Expr> {
+        let start = self.span();
+        self.expect(Symbol::BraceOpen)?;
+        let mut items = Vec::new();
+        while !self.is_symbol(Symbol::BraceClose) {
+            items.push(if self.is_symbol(Symbol::BraceOpen) {
+                let element = ty.name.strip_suffix("[]").unwrap_or_default();
+                if !element.ends_with("[]") {
+                    return self.unsupported("braces as an item of this array");
+                }
+                self.deepen(1)?;
+                let element = rustgroovy_ast::TypeRef {
+                    name: element.to_owned(),
+                    span: ty.span,
+                };
+                let items = self.array_items(&element)?;
+                self.depth -= 1;
+                items
+            } else {
+                self.expression()?
+            });
+            if !self.eat(Symbol::Comma) {
+                break;
+            }
+        }
+        self.expect(Symbol::BraceClose)?;
+        Ok(Expr {
+            kind: rustgroovy_ast::ExprKind::List(items),
+            span: self.span_since(start),
+        })
     }
 }

@@ -35,10 +35,8 @@ pub fn cast(host: &mut dyn Host, value: Value, class: Class) -> Result<Value> {
         Class::Character | Class::PrimitiveChar => to_character(host, value),
         Class::Class => host.unsupported("finding classes by name"),
         _ if class.element().is_some() => {
-            if !from.extends(Class::Collection) && from.element().is_none() {
-                return host.unsupported("converting this value to an array");
-            }
-            to_array(host, value, class)
+            let items = array_items(host, value, from)?;
+            to_array(host, items, class, cast)
         }
         _ if from == Class::Closure && class.functional().is_some() => proxy(host, value, class),
         _ if class.extends(Class::Iterable) && !class.extends(Class::Range) => {
@@ -119,21 +117,40 @@ fn is_missing_constructor(fault: &Fault) -> bool {
     )
 }
 
-/// Makes an array of the items of a value.
-fn to_array(host: &mut dyn Host, value: Value, class: Class) -> Result<Value> {
-    let mut items = match value.is_text(host.heap()) {
-        true => {
-            let text = to_text(host, value)?;
-            let units = text.units();
-            units
-                .map(|unit| host.string(Text::from_units([unit])))
-                .collect()
-        }
-        false => items_of(host, value)?,
-    };
+/// The items of the array that a value is converted to.
+fn array_items(host: &mut dyn Host, value: Value, from: Class) -> Result<Vec<Value>> {
+    if value.is_text(host.heap()) {
+        let text = to_text(host, value)?;
+        let units = text.units();
+        let chars = units.map(|unit| host.string(Text::from_units([unit])));
+        return Ok(chars.collect());
+    }
+    if from.element().is_some() || from.extends(Class::Collection) || from.extends(Class::Map) {
+        return items_of(host, value);
+    }
+    let has_items = from.extends(Class::Iterable) || matches!(from, Class::Class | Class::File);
+    if has_items || from.is_java() {
+        return host.unsupported("converting this value to an array");
+    }
+    Ok(vec![value])
+}
+
+/// Makes an array of items that `convert` converts to the class of its items.
+fn to_array(
+    host: &mut dyn Host,
+    mut items: Vec<Value>,
+    class: Class,
+    convert: fn(&mut dyn Host, Value, Class) -> Result<Value>,
+) -> Result<Value> {
     if let Some(element) = class.element().filter(|element| *element != Class::Object) {
+        for item in &items {
+            host.keep(*item);
+        }
         for item in &mut items {
-            *item = cast(host, *item, element)?;
+            *item = match *item {
+                Value::Null if element == Class::PrimitiveChar => Value::Character(0),
+                item => convert(host, item, element)?,
+            };
             host.keep(*item);
         }
     }
@@ -235,7 +252,10 @@ fn to_character(host: &mut dyn Host, value: Value) -> Result<Value> {
     if let Some(n) = to_int(host.heap(), value) {
         return Ok(Value::Character(n as u16));
     }
-    let text = to_text(host, value)?;
+    let text = to_java_text(host, value)?;
+    if text.len() == 1 {
+        return Ok(Value::Character(text.unit(0)));
+    }
     let text = host.string(text);
     Err(Fault::cast(host, text, Class::PrimitiveChar))
 }
@@ -423,6 +443,25 @@ pub fn convert_as(host: &mut dyn Host, value: Value, class: Class) -> Result<Val
     }
     let is_array = from.element().is_some();
     match boxed {
+        _ if boxed.element().is_some() && is_collection => {
+            let items = items_of(host, value)?;
+            to_array(host, items, class, |host, item, class| {
+                let is_number = item.is(host.heap(), Class::Number);
+                match class.is_primitive() && !is_number && !item.is_text(host.heap()) {
+                    true if item != Value::Null => cast(host, item, class),
+                    _ => convert_as(host, item, class),
+                }
+            })
+        }
+        _ if boxed.element().is_some()
+            && (from.extends(Class::Map)
+                || matches!(
+                    from,
+                    Class::Closure | Class::StringBuilder | Class::StringBuffer
+                )) =>
+        {
+            host.unsupported("converting this value to an array")
+        }
         Class::Double if matches!(value, Value::Float(_)) => Ok(widen_float(value)),
         Class::Double => match crate::to_double(host.heap(), value) {
             Some(number) => Ok(Value::Double(number)),
@@ -434,10 +473,7 @@ pub fn convert_as(host: &mut dyn Host, value: Value, class: Class) -> Result<Val
                 || (boxed == Class::List && value.is_text(host.heap())) =>
         {
             let items = match value.is_text(host.heap()) {
-                true => {
-                    let chars = to_array(host, value, Class::StringArray)?;
-                    items_of(host, chars)?
-                }
+                true => array_items(host, value, from)?,
                 false => items_of(host, value)?,
             };
             Ok(host.list(items))

@@ -38,6 +38,10 @@ impl Resolver<'_> {
                 texts: texts.iter().map(|text| Text::from(text.as_str())).collect(),
                 values: self.expressions(values)?,
             },
+            E::Name(name) if name.ends_with("[]") => {
+                let name = name.clone();
+                ExprKind::Class(self.class(Some(&ast::TypeRef { name, span }))?)
+            }
             E::Name(name) => self.name(name, span)?,
             E::Property {
                 object,
@@ -133,6 +137,18 @@ impl Resolver<'_> {
                 access: *access,
             },
             E::New { ty, args, body } => self.creation(ty, args, body.as_deref(), span)?,
+            E::NewArray { ty, sizes } => {
+                let class = self.class(Some(ty))?;
+                let sizes = sizes.iter().map(|size| {
+                    let value = Box::new(self.expression(size)?);
+                    Ok(Expr {
+                        kind: ExprKind::Cast(Class::PrimitiveInt, value),
+                        span: size.span,
+                    })
+                });
+                let kind = ExprKind::List(sizes.collect::<Result<_>>()?);
+                ExprKind::NewArray(class, Box::new(Expr { kind, span }))
+            }
             E::CallConstructor { .. } => {
                 let message =
                     "another constructor can only be called at the start of a constructor";

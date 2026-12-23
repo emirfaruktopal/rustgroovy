@@ -98,8 +98,8 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `669e1ed` (phase 7 step 6) is pushed; the fix for casts in
-arguments is committed locally, not pushed. All code runs as bytecode, and the tree walker is gone.
+Groovy. Everything up to `925ac4d` (casts in arguments) is pushed; array types are
+committed locally, not pushed. All code runs as bytecode, and the tree walker is gone.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -157,7 +157,7 @@ results must not change, and no benchmark may get more than 5% slower:
     `objects` and `closures` should be at least 1.3× faster than `38d3e53`;
     if not, the rest of the move is reconsidered. They are 2.7× and 1.4× faster.
 11. The remaining expressions. The tree walker is removed. — done (`6d57e98`)
-12. Final comparison — done, not pushed. It found wrong results in the parser and
+12. Final comparison — done (`dc87206`). It found wrong results in the parser and
     with null in captured variables and in `?:` (all fixed).
 
 Phase 7 steps, as approved by the maintainer on 2026-12-23. The maintainer
@@ -179,23 +179,22 @@ Out of scope: `@Grab`, extending Java classes, closures called from other
 threads, Gradle and Jenkins.
 
 Last verified on 2026-12-23 on Linux: fmt and clippy clean; `cargo test
---workspace` 116 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 177 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 177 verified, 0 stale. The fix for casts has only run on Linux, with
-Java 17, 21 and 27; steps 2 to 6 also passed on Windows in CI.
+--workspace` 117 passed, 0 failed; `cargo conformance check` (also with
+`--always-collect`, and with the release build) 180 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 180 verified, 0 stale. Array types have only run on Linux, with
+Java 17, 21 and 27; everything before them also passed on Windows in CI.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
 `errors/file_not_found` got the wording of Windows for a missing file. The CI
 runs since the fix (`7566a8c`, `d0b1434`, `b0673f6`, `439b187`, `8a7b2ff`, `141398d`,
-`9b114c8`, `38d3e53`, `2193d56`, `5261b08`, `9e55cd7`, `1276dde`, `aaf656b`, `6d57e98`, `3cf0f0a`, `dc87206`, `7e836e7`, `af08569`, `dfa41ac`, `669e1ed`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
+`9b114c8`, `38d3e53`, `2193d56`, `5261b08`, `9e55cd7`, `1276dde`, `aaf656b`, `6d57e98`, `3cf0f0a`, `dc87206`, `7e836e7`, `af08569`, `dfa41ac`, `669e1ed`, `925ac4d`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
 GitHub had no runner, so those runs count as failed.
 
 ## Known limitations and issues
 
 Verified on 2026-12-22:
 
-- **Refused as unsupported:** array types (`String[] a`, `as int[]`), static
-  imports, `?=`, most Java classes (for example `Date`),
+- **Refused as unsupported:** static imports, `?=`, most Java classes (for example `Date`),
   `setProperty()` on objects of script classes, `inspect()` on lists,
   annotations other than `@Override`, `@Canonical`, `@Immutable` and the ignored
   `@DelegatesTo`, `type`/`method`/`arguments` of a missing member's exception,
@@ -340,6 +339,12 @@ Apache-2.0 and a provisional name (0006), move to register bytecode in parts
   `Interpreter::readable` and `writable` must decide in the same order as
   `read_member` and `write_member`, which stay the rule for everything else.
 
+- **An array type is a class of its own** (`Class::array_of`, `Class::element`).
+  Arrays of primitives and of objects share `Object::Array`, but only the latter are
+  `Object[]`: `Value::is_array` asks for both, `is(heap, Class::ObjectArray)` for the
+  second. Setting an item (`array_item`) converts less than an assignment to a
+  variable, like Groovy. `get_at` and `put_at` have a short path for arrays.
+
 ## Next steps
 
 - Check CI after every push.
@@ -351,6 +356,19 @@ Apache-2.0 and a provisional name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-23** — Added array types: `int[] a`, `String[][]` for variables,
+  parameters, fields and results, `new int[3]`, `new int[2][]`, `new int[]{1, 2}`,
+  `as int[]`, casts, `instanceof`, `case int[]`. The rules come from the compiled code
+  of Groovy and from about 16,800 small probes: 15,770 gave the same result, 1,040 were
+  refused. Of the 22 others, 12 concern numbers in a `Boolean[]`, 7 the identity of
+  objects (sorting arrays of arrays is refused since) and 3 the text or kind of an error.
+  Method choice treats an array as Groovy does (a last
+  parameter of an array type also takes single arguments). Also: the text of array types
+  in a failed `assert` with a message, `clone()` and `Cloneable` for arrays, and
+  `String.valueOf(char[])`. Reading and setting an item was 20 times slower than in a
+  list at first and got a short path; a sieve up to 2,000,000 takes 1.0 s (Groovy
+  1.1 s). `cargo speed` is within 4 % of `925ac4d`. New cases: `core/array_types`,
+  `objects/array_parameters`, `jvm/array_types`.
 - **2026-12-23** — Fixed the choice of methods for arguments that are written as
   casts. Groovy looks at the class of the cast, not of the value: this concerns
   `(byte) 1`, but also `(String) null` and `(Exception) error`, in calls of methods,

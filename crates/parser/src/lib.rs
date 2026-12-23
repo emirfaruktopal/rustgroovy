@@ -247,9 +247,19 @@ impl Parser<'_> {
         None
     }
 
+    /// The offset after the pairs of empty brackets that start at `offset`.
+    fn after_dimensions(&self, mut offset: usize) -> usize {
+        while self.is_symbol_ahead(offset, Symbol::BracketOpen)
+            && self.is_symbol_ahead(offset + 1, Symbol::BracketClose)
+        {
+            offset += 2;
+        }
+        offset
+    }
+
     fn type_ref(&mut self) -> Result<TypeRef> {
         let start = self.span();
-        let name = if self.at_primitive(0) || self.is_keyword(Keyword::Void) {
+        let mut name = if self.at_primitive(0) || self.is_keyword(Keyword::Void) {
             self.advance();
             self.source[std::ops::Range::from(start)].to_owned()
         } else {
@@ -270,8 +280,10 @@ impl Parser<'_> {
             }
             name
         };
-        if self.is_symbol(Symbol::BracketOpen) && self.is_symbol_ahead(1, Symbol::BracketClose) {
-            return self.unsupported("arrays");
+        for _ in 0..self.after_dimensions(0) / 2 {
+            self.advance();
+            self.advance();
+            name += "[]";
         }
         let span = self.span_since(start);
         Ok(TypeRef { name, span })

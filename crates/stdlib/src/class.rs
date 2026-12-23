@@ -11,6 +11,8 @@ pub(crate) fn static_property(host: &mut dyn Host, class: Class, name: &str) -> 
     Ok(match (class, name) {
         (_, "name") => host.string(class.name()),
         (_, "simpleName") => host.string(class.simple_name()),
+        (_, "array") => Value::Boolean(class.element().is_some()),
+        (_, "componentType") => class.element().map_or(Value::Null, Value::Class),
         (Class::Byte, "MAX_VALUE") => Value::Byte(i8::MAX),
         (Class::Byte, "MIN_VALUE") => Value::Byte(i8::MIN),
         (Class::Short, "MAX_VALUE") => Value::Short(i16::MAX),
@@ -133,6 +135,8 @@ pub(crate) fn call_static(
             let text = to_text(host, Value::Class(class))?;
             Some(host.string(text))
         }
+        ("isArray", []) => Some(static_property(host, class, "array")?),
+        ("getComponentType", []) => Some(static_property(host, class, "componentType")?),
         ("getClass", []) => Some(Value::Class(Class::Class)),
         ("equals", [other]) => {
             let equal = java_equals(host, Value::Class(class), *other)?;
@@ -166,7 +170,11 @@ pub(crate) fn call_static(
             Some(host.string(text))
         }
         ("valueOf", [value]) if class == Class::String => {
-            let text = to_java_text(host, *value)?;
+            let chars = Class::PrimitiveChar.array_of();
+            let text = match value.class(host.heap()) == chars {
+                true => to_text(host, *value)?,
+                false => to_java_text(host, *value)?,
+            };
             Some(host.string(text))
         }
         ("join", [separator, items])

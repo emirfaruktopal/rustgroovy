@@ -180,7 +180,10 @@ pub fn missing_method(
     } else {
         class
     };
-    if members(class).is_none() || accepts_call(class, heap, name, args) {
+    // These are not in `methods.txt`.
+    let of_table = class.element().is_some_and(Class::is_primitive_array)
+        && matches!(name, "column" | "eachColumn" | "transpose" | "transposing");
+    if members(class).is_none() || of_table || accepts_call(class, heap, name, args) {
         return not_implemented(class, name);
     }
     // Groovy also tries the items of a list as the arguments.
@@ -480,13 +483,29 @@ fn accepts(params: &[&str], args: &[Option<Class>]) -> bool {
         // An array of numbers also takes single ones.
         let (args, rest) = args.split_at(fixed.len());
         return fixed.iter().zip(args).all(|(p, a)| matches(p, a))
-            && rest.iter().flatten().all(|arg| arg.is_number());
+            && (rest.iter().flatten().all(|arg| arg.is_number())
+                || (rest.len() == 1 && matches(last, &rest[0])));
     }
     params.len() == args.len() && params.iter().zip(args).all(|(p, a)| matches(p, a))
 }
 
 /// The class behind the name of a parameter type.
 fn class_of(param: &str) -> Option<Class> {
+    if param.starts_with('[') {
+        let elements = [
+            Class::PrimitiveInt,
+            Class::PrimitiveLong,
+            Class::PrimitiveDouble,
+            Class::PrimitiveByte,
+            Class::PrimitiveChar,
+            Class::PrimitiveShort,
+            Class::PrimitiveFloat,
+            Class::PrimitiveBoolean,
+            Class::Object,
+        ];
+        let mut arrays = elements.iter().filter_map(|class| class.array_of());
+        return arrays.find(|array| array.name() == param);
+    }
     Class::named(param).or_else(|| Class::find(param).filter(|class| class.is_primitive()))
 }
 
@@ -544,15 +563,15 @@ fn is_unrelated(param: &str) -> bool {
         "groovy.lang.MetaMethod",
         "groovy.lang.Binding",
     ];
-    UNRELATED.contains(&param) || (param.starts_with('[') && param.len() == 2)
+    UNRELATED.contains(&param)
 }
 
 /// Whether a method with a parameter of type `param` accepts an argument.
 /// `None` stands for `null`.
 pub fn is_assignable(param: Class, arg: Option<Class>) -> bool {
     use Class::{
-        BigDecimal, BigInteger, Byte, Double, Float, GString, GStringImpl, Integer, Long,
-        ObjectArray, Short, String,
+        BigDecimal, BigInteger, Byte, Double, Float, GString, GStringImpl, Integer, Long, Short,
+        String,
     };
     let Some(arg) = arg else {
         return !param.is_primitive();
@@ -565,9 +584,8 @@ pub fn is_assignable(param: Class, arg: Option<Class>) -> bool {
         Long => small || arg == Long,
         BigInteger => small || matches!(arg, Long | BigInteger),
         Float => small || matches!(arg, Long | Float | BigInteger | BigDecimal),
-        Double | BigDecimal => arg.is_number(),
+        Double | BigDecimal => arg.is_number() && arg != Class::Number,
         String => matches!(arg, String | GString | GStringImpl),
-        ObjectArray if arg.is_primitive_array() => false,
         boxed => arg.extends(boxed) || (arg == Class::Closure && boxed.functional().is_some()),
     }
 }

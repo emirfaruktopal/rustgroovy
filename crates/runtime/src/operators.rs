@@ -751,6 +751,10 @@ pub fn compare_any(host: &mut dyn Host, a: Value, b: Value) -> Result<i32> {
     if let Some(order) = compare_if_possible(host, a, b)? {
         return Ok(order);
     }
+    if a.is_array(host.heap()) || b.is_array(host.heap()) {
+        // Their hash codes, and so the order, differ from run to run in Java.
+        return host.unsupported("sorting arrays");
+    }
     let (x, y) = (java_hash(host, a)?, java_hash(host, b)?);
     if x == y && java_equals(host, a, b)? {
         return Ok(0);

@@ -441,9 +441,7 @@ fn call_on_any(host: &mut dyn Host, receiver: Value, name: &str, args: &[Value])
 }
 
 fn is_collection(heap: &Heap, value: Value) -> bool {
-    value.is(heap, Class::Iterable)
-        || value.is(heap, Class::Map)
-        || value.is(heap, Class::ObjectArray)
+    value.is(heap, Class::Iterable) || value.is(heap, Class::Map) || value.is_array(heap)
 }
 
 /// `value.getClass()`
@@ -505,6 +503,11 @@ pub fn get_at(host: &mut dyn Host, receiver: Value, index: Value) -> Result<Valu
     if let (Value::Integer(n @ 0..), Some(Object::List(list))) = (index, host.object(receiver)) {
         return Ok(list.items.get(n as usize).copied().unwrap_or(Value::Null));
     }
+    if let (Value::Integer(n @ 0..), Some(Object::Array(array))) = (index, host.object(receiver))
+        && let Some(item) = array.items.get(n as usize)
+    {
+        return Ok(*item);
+    }
     if is_map(host, receiver) {
         let kept = host.kept();
         let value = index_value(host, receiver, index);
@@ -535,6 +538,15 @@ fn put_value(host: &mut dyn Host, receiver: Value, index: Value, value: Value) -
 
 /// `receiver[index] = value`
 pub fn put_at(host: &mut dyn Host, receiver: Value, index: Value, value: Value) -> Result<()> {
+    let class = value.class(host.heap());
+    if let Value::Integer(n @ 0..) = index
+        && let Some(Object::Array(array)) = host.heap_mut().object_mut(receiver)
+        && class.is_some_and(|class| array.class.element().map(Class::boxed) == Some(class))
+        && let Some(item) = array.items.get_mut(n as usize)
+    {
+        *item = value;
+        return Ok(());
+    }
     if is_map(host, receiver) {
         let kept = host.kept();
         let result = put_value(host, receiver, index, value);
@@ -611,7 +623,7 @@ fn read_property(host: &mut dyn Host, receiver: Value, name: &str) -> Result<Val
     if class.is_primitive_array() && !has_property(class, name) {
         return Err(missing_property(class, name));
     }
-    let is_array = class.extends(Class::ObjectArray);
+    let is_array = class.element().is_some();
     if is_array || (class.extends(Class::Iterable) && !has_property(class, name)) {
         return map::property_of_items(host, receiver, name);
     }

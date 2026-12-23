@@ -171,6 +171,9 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
 - Properties whose name starts with a capital letter by mistake, as in
   `file.Directory`, throw `MissingPropertyException`. Apache Groovy finds the
   getter.
+- `Boolean[] a = [1]` stores `true`. Apache Groovy throws a
+  `WrongMethodTypeException` for numbers and characters there, but accepts
+  `a[0] = 1`.
 
 ### Refused on purpose
 
@@ -226,8 +229,13 @@ until they behave the same:
   key to a map with `String` keys. Finding a `String` key by a `GString` works.
 - adding to the `keySet()` of a sorted map, which returns a `TreeSet`
 - the class of an iterator, as in `list.iterator().class`
-- array types such as `String[]` and `int[]`, except for the last parameter of a
-  method (`String... names`)
+- of arrays: `equals`, sorting arrays of arrays, `grep` on them, `swap`, `chop`,
+  `reverse(true)`, `stream`, `String.join` with an array, and `transpose`,
+  `column` and `eachColumn` of nested arrays of numbers
+- storing null in an array of a primitive type, or a value that Java cannot
+  store there; and nested braces in an array with one dimension
+- properties of array types in `@Immutable` classes, and the message of a failed
+  `assert` with `new int[]{1}` in its condition
 
 ### The REPL
 

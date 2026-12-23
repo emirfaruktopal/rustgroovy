@@ -1114,6 +1114,7 @@ impl<'a> Compiler<'a, '_> {
             | ExprKind::Widen(_, value)
             | ExprKind::As(_, value)
             | ExprKind::ImmutableCopy(value)
+            | ExprKind::NewArray(_, value)
             | ExprKind::Unbox { value, .. }
             | ExprKind::InstanceOf(_, value) => {
                 let value = self.value(value);
@@ -1928,6 +1929,7 @@ fn changes_locals(expr: &Expr) -> bool {
         | ExprKind::Unbox { value, .. }
         | ExprKind::InstanceOf(_, value)
         | ExprKind::ImmutableCopy(value)
+        | ExprKind::NewArray(_, value)
         | ExprKind::MethodPointer(value, _)
         | ExprKind::Spread(value)
         | ExprKind::Attribute { object: value, .. }

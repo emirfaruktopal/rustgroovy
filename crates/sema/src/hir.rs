@@ -544,6 +544,8 @@ pub enum ExprKind {
         /// For the constant of an enum, its name and number.
         constant: Option<(String, i32)>,
     },
+    /// `new Type[size]` with a list of the sizes that are given
+    NewArray(Class, Box<Expr>),
     /// `this(args)` and `super(args)`, the start of every constructor.
     CallConstructor {
         /// Whether a constructor of the superclass is called.

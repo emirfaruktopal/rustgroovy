@@ -376,8 +376,8 @@ impl<'a> Interpreter<'a> {
             return Ok(());
         }
         let params = param_classes(&(function, used));
-        let args = self.stack[start..].iter();
-        let args: Vec<_> = args.map(|arg| self.argument(*arg)).collect();
+
+        let args = self.arguments(start);
         if !collects(&params, &args) {
             return Ok(());
         }

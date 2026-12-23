@@ -23,7 +23,7 @@ pub fn equal(host: &mut dyn Host, a: Value, b: Value) -> Result<bool> {
         return Ok(equal);
     }
     let heap = host.heap();
-    let is_array = |value: Value| value.is(heap, Class::ObjectArray);
+    let is_array = |value: Value| value.is_array(heap);
     let is_list = |value: Value| value.is(heap, Class::List);
     let both = |class: Class| a.is(heap, class) && b.is(heap, class);
     if (is_array(a) && (is_array(b) || is_list(b))) || (is_list(a) && is_array(b)) {
@@ -610,7 +610,7 @@ pub fn is_case(host: &mut dyn Host, case: Value, value: Value) -> Result<bool> {
             None => Ok(false),
         };
     }
-    if case.is(heap, Class::Collection) || case.is(heap, Class::ObjectArray) {
+    if case.is(heap, Class::Collection) || case.is_array(heap) {
         return contains(host, case, value);
     }
     if value == Value::Null {

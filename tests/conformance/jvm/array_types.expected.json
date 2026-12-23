@@ -1,0 +1,7 @@
+{
+  "script_hash": "1c981443a511aebe",
+  "stdout": "[1, 2, 3]\n[1, 2, 3]\n1\n6\ntrue\n[1, 2, 3, 0, 9]\nclass [I\n[[5, 5], [0, 0]]\n[[5, 5], [0, 0]]\n[a, b]\n[3, 2, 1]\n[0, 2, 4]\nehllo\nAQI=\nclass [Ljava.lang.Integer;\n",
+  "ending": {
+    "status": "completed"
+  }
+}

@@ -480,6 +480,11 @@ impl Value {
         self.class(heap).is_some_and(|own| own.extends(class))
     }
 
+    /// Whether the value is an array.
+    pub fn is_array(self, heap: &Heap) -> bool {
+        matches!(heap.object(self), Some(Object::Array(_)))
+    }
+
     /// The text of a `String`, but not of a `GString`.
     pub fn as_string(self, heap: &Heap) -> Option<&Text> {
         match heap.object(self) {

@@ -592,6 +592,7 @@ impl Parser<'_> {
         } else {
             self.qualified_name_length()
         };
+        let length = self.after_dimensions(length);
         let ty = if length > 0 && self.name_ahead(length).is_some() {
             Some(self.type_ref()?)
         } else {
@@ -776,8 +777,8 @@ impl Parser<'_> {
                 return self.unsupported("a variable for the rest of a list");
             }
             let mut variable = self.param()?;
-            let is_rest = |ty: &TypeRef| ty.name.ends_with("[]");
-            if variable.default.is_some() || variable.ty.as_ref().is_some_and(is_rest) {
+            let is_rest = self.tokens[self.at - 2].kind == TokenKind::Symbol(Symbol::Ellipsis);
+            if variable.default.is_some() || is_rest {
                 return Err(Diagnostic::invalid("expected a name", variable.span));
             }
             variable.is_final |= is_final;
@@ -852,9 +853,13 @@ impl Parser<'_> {
             return false;
         }
         let next = self.ahead(length);
-        // `Type[] name`, which `type_ref` reports, and `Type<...> name`.
-        let array = self.is_symbol_ahead(length, Symbol::BracketOpen)
-            && self.is_symbol_ahead(length + 1, Symbol::BracketClose);
+        // `Type[] name` and `Type<...> name`
+        let dimensions = self.after_dimensions(length);
+        let array = dimensions > length
+            && matches!(
+                self.ahead(dimensions).kind,
+                TokenKind::Name(_) | TokenKind::String(_)
+            );
         let capitalized = self
             .name_ahead(length - 1)
             .is_some_and(|name| name.starts_with(char::is_uppercase));

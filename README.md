@@ -12,10 +12,10 @@ results as [Apache Groovy](https://groovy-lang.org/) 6.0.1.
 > objects, `metaClass`, categories with `use`, `@Canonical` and `@Immutable`.
 > Of the libraries, `File`, `groovy.json`, most of `java.time` without time
 > zones, `printf` and `String.format`, and `RoundingMode` are there, with
-> `import` where Groovy needs it. Array types, static imports, other
-> annotations, threads and most of the Java library do not work yet and are
-> refused with a "not supported yet" message. The [roadmap](docs/roadmap.md)
-> shows what was built so far.
+> `import` where Groovy needs it. Static imports, other annotations, threads and
+> most of the Java library do not work yet and are refused with a "not
+> supported yet" message. The [roadmap](docs/roadmap.md) shows what was built so
+> far.
 
 ## What to expect
 

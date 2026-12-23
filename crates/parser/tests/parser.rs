@@ -141,6 +141,7 @@ fn expr(e: &Expr) -> String {
             let body = if body.is_some() { " {...}" } else { "" };
             format!("(new {}({}){body})", ty.name, list(args))
         }
+        ExprKind::NewArray { ty, sizes } => format!("(new {} {})", ty.name, list(sizes)),
         ExprKind::CallConstructor { is_super, args } => {
             let callee = if *is_super { "super" } else { "this" };
             format!("{callee}({})", list(args))
@@ -181,6 +182,20 @@ fn unsupported(source: &str) {
         matches!(error.kind(), Kind::Unsupported { .. }),
         "{source}: {error:?}"
     );
+}
+
+#[test]
+fn arrays() {
+    assert_eq!(one("new int[3]"), "(new int[] 3)");
+    assert_eq!(one("new int[2][n + 1][]"), "(new int[][][] 2, (Add n 1))");
+    assert_eq!(one("new int[2].length"), one("(new int[2]).length"));
+    assert_eq!(one("new int[]{1, 2}"), one("(int[]) [1, 2]"));
+    assert_eq!(one("new int[][]{{1}, {}}"), one("(int[][]) [[1], []]"));
+    assert_eq!(one("x as String[]"), one("x as String[ ]"));
+    assert_eq!(one("a[0][1]"), one("(a[0])[1]"));
+    invalid("new int[]");
+    invalid("new int[");
+    unsupported("new int[]{{1}}");
 }
 
 #[test]
@@ -427,7 +442,6 @@ fn later_features_are_not_syntax_errors() {
         "import static java.lang.Math.max",
         "@Canonical(includes = 'a') class A { }",
         "@Field x = 1",
-        "int[] x = y",
         "x = (List<?>) y",
         "def x = switch (a) { case 1 -> 2 }",
         "static f() { }",

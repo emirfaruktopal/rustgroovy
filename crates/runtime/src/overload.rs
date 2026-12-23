@@ -3,7 +3,7 @@
 //! The distances follow `org.codehaus.groovy.runtime.MetaClassHelper` from
 //! Apache Groovy, see the NOTICE file.
 
-use crate::{Class, is_assignable};
+use crate::{Class, methods};
 
 /// The method that a call reaches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,13 +56,6 @@ pub fn choose(methods: &[&[Class]], args: &[Argument]) -> Choice {
             _ => Choice::Ambiguous,
         };
     }
-    let is_assignable = |param: Class, arg: Option<Class>| match arg {
-        // Groovy does not look at the interfaces of a primitive type.
-        Some(arg) if arg.is_primitive() => {
-            !param.is_interface() && is_assignable(param, Some(arg.boxed()))
-        }
-        _ => is_assignable(param, arg),
-    };
     let accepts = |params: &[Class]| {
         if collects(params, args) {
             let (last, fixed) = params.split_last().unwrap_or((&Class::Object, &[]));
@@ -75,10 +68,9 @@ pub fn choose(methods: &[&[Class]], args: &[Argument]) -> Choice {
                 && rest.iter().all(|arg| is_assignable(element, arg.class));
         }
         params.len() == args.len()
-            && params
-                .iter()
-                .zip(args)
-                .all(|(p, a)| is_assignable(*p, a.class))
+            && params.iter().zip(args).enumerate().all(|(index, (p, a))| {
+                is_assignable(*p, a.class) || (index + 1 == params.len() && converts(*p, a.class))
+            })
     };
     if let [only] = methods {
         return match accepts(only) {
@@ -108,7 +100,7 @@ pub fn choose(methods: &[&[Class]], args: &[Argument]) -> Choice {
         let narrower = closest.iter().any(|&other| {
             let params = methods[other];
             let fits = |(wide, narrow): (&Class, &Class)| {
-                wide == narrow || is_assignable(*wide, Some(narrow.boxed()))
+                wide == narrow || methods::is_assignable(*wide, Some(narrow.boxed()))
             };
             params != wide && wide.iter().zip(params).all(fits)
         });
@@ -129,20 +121,51 @@ fn is_rest(params: &[Class]) -> bool {
     matches!(params, [only] if only.element().is_some())
 }
 
+fn is_assignable(param: Class, arg: Option<Class>) -> bool {
+    match arg {
+        // Groovy does not look at the interfaces of a primitive type.
+        Some(arg) if arg.is_primitive() => {
+            !param.is_interface() && methods::is_assignable(param, Some(arg.boxed()))
+        }
+        _ => methods::is_assignable(param, arg),
+    }
+}
+
+/// Whether the last parameter takes an array of another class whose items fit.
+fn converts(param: Class, arg: Option<Class>) -> bool {
+    let items = param.element().zip(arg.and_then(Class::element));
+    items.is_some_and(|(items, own)| is_assignable(items, Some(own)) || is_assignable(items, arg))
+}
+
+/// Whether the last parameter gets this array itself, or a copy, instead of an
+/// array around it.
+fn is_whole(param: Class, arg: Class) -> bool {
+    let depth =
+        |class: Class| std::iter::successors(class.element(), |inner| inner.element()).count();
+    arg.element().is_some() && (param == Class::ObjectArray || depth(param) == depth(arg))
+}
+
 /// Whether an array for the last parameter collects the arguments from there
 /// on.
 pub fn collects(params: &[Class], args: &[Argument]) -> bool {
     params.last().is_some_and(|last| {
         last.element().is_some()
             && args.len() + 1 >= params.len()
-            && (args.len() != params.len()
-                || !is_assignable(*last, args.last().and_then(|arg| arg.class)))
+            && match args.last().filter(|_| args.len() == params.len()) {
+                Some(arg) => {
+                    !is_assignable(*last, arg.class)
+                        && !arg.class.is_some_and(|arg| is_whole(*last, arg))
+                }
+                None => true,
+            }
     })
 }
 
 fn total_distance(params: &[Class], args: &[Argument]) -> u64 {
     let fixed = params.iter().zip(args);
-    if !collects(params, args) {
+    let converts = args.len() == params.len()
+        && !is_assignable(params[args.len() - 1], args[args.len() - 1].class);
+    if !collects(params, args) && !converts {
         return fixed.map(|(p, a)| distance(*p, *a)).sum();
     }
     let count = params.len() - 1;
@@ -237,6 +260,9 @@ fn distance(param: Class, arg: Argument) -> u64 {
     let steps = match (arg, param) {
         (Class::GStringImpl, Class::String) => 3 + 2,
         (_, Class::Object) if arg.element().is_some() => 3 + 4,
+        // For Java, every array is right below `Object`.
+        _ if arg.element().is_some() && param.element().is_some() => 2 * 3,
+        _ if arg.element().is_some() => 2 * 3 + 4,
         _ => 3 * (superclasses(arg) - superclasses_of_type(param)),
     };
     (CLASSES.len() as u64 + 1 + steps) << OBJECT_SHIFT
@@ -323,6 +349,7 @@ fn superclasses(class: Class) -> u64 {
         // Every closure has a class of its own.
         Class::Closure => 3,
         class if class.is_number() && class != Class::Number => 2,
+        class if class.element().is_some() => 1,
         Class::Defined(_) => 1 + class.superclass().map_or(0, superclasses),
         _ => 1,
     }

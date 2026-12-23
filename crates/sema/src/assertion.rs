@@ -157,6 +157,12 @@ impl Resolver<'_> {
             Some(texts?.join(", "))
         };
         let class = |ty: &ast::TypeRef| Some(self.find_class(&ty.name)?.name());
+        // The type as it is written: `int[]`, not `[I`.
+        let written = |ty: &ast::TypeRef| {
+            let item = ty.name.trim_end_matches("[]");
+            let dimensions = &ty.name[item.len()..];
+            Some(format!("{}{dimensions}", self.find_class(item)?.name()))
+        };
         Some(match &expr.kind {
             E::Literal(literal) => match literal {
                 Literal::Null => "null".into(),
@@ -262,10 +268,10 @@ impl Resolver<'_> {
                 Some(params) => {
                     let params = params.iter().map(|param| {
                         let class = match &param.ty {
-                            Some(ty) => class(ty)?,
-                            None => Class::Object.name(),
+                            Some(ty) => written(ty)?,
+                            None => Class::Object.name().to_owned(),
                         };
-                        let plain = param.default.is_none() && !class.starts_with('[');
+                        let plain = param.default.is_none();
                         plain.then(|| format!("{class} {}", param.name))
                     });
                     let params = params.collect::<Option<Vec<_>>>()?.join(", ");
@@ -277,6 +283,13 @@ impl Resolver<'_> {
                 args,
                 body: None,
             } => format!("new {}({})", class(ty)?, list(args)?),
+            E::NewArray { ty, sizes } => {
+                let class = written(ty)?;
+                let item = class.trim_end_matches("[]");
+                let missing = &class[item.len() + 2 * sizes.len()..];
+                let sizes: Option<Vec<_>> = sizes.iter().map(text).collect();
+                format!("new {item}[{}]{missing}", sizes?.join("]["))
+            }
             E::Unary(op, value) => {
                 let sign = match op {
                     UnaryOp::Not => '!',
@@ -310,8 +323,12 @@ impl Resolver<'_> {
                     false => format!("({}{sign})", text(target)?),
                 }
             }
-            E::Cast(ty, value) => format!("({}) {}", class(ty)?, text(value)?),
-            E::As(value, ty) => format!("{} as {}", text(value)?, class(ty)?),
+            // It may be `new int[]{1}`, which Groovy shows in another way.
+            E::Cast(ty, value) if ty.name.ends_with("[]") && matches!(value.kind, E::List(_)) => {
+                return None;
+            }
+            E::Cast(ty, value) => format!("({}) {}", written(ty)?, text(value)?),
+            E::As(value, ty) => format!("{} as {}", text(value)?, written(ty)?),
             E::InstanceOf { value, ty, negated } => {
                 let not = if *negated { "!" } else { "" };
                 format!("({} {not}instanceof {})", text(value)?, class(ty)?)

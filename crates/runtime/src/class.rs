@@ -387,7 +387,7 @@ impl Class {
         }
     }
 
-    /// The class of arrays of this class, or `None` if that is not supported.
+    /// The class of arrays of this class, or `None` for `void`.
     pub fn array_of(self) -> Option<Self> {
         match self {
             Self::Object => Some(Self::ObjectArray),
@@ -580,12 +580,34 @@ impl Class {
         }
         match other {
             Self::Object => !self.is_primitive(),
+            _ if let Some(element) = other.element() => self.element().is_some_and(|own| {
+                own == element
+                    || !own.is_primitive() && !element.is_primitive() && own.extends(element)
+            }),
             _ => {
                 self.superclass().is_some_and(|class| class.extends(other))
                     || self.interfaces().iter().any(|i| i.extends(other))
                     || (other.is_serializable() && self.serializable().is_some())
+                    || (other.is_cloneable() && self.implements_cloneable())
             }
         }
+    }
+
+    fn is_cloneable(self) -> bool {
+        matches!(self, Self::Defined(definition) if definition.name == "java.lang.Cloneable")
+    }
+
+    fn implements_cloneable(self) -> bool {
+        self.element().is_some()
+            || matches!(
+                self,
+                Self::ArrayList
+                    | Self::HashMap
+                    | Self::LinkedHashMap
+                    | Self::TreeMap
+                    | Self::HashSet
+                    | Self::LinkedHashSet
+            )
     }
 
     /// Whether this is `java.io.Serializable` itself.

@@ -1,7 +1,8 @@
 //! `a[b]` and `a[b] = c` for everything but maps.
 
 use rustgroovy_runtime::{
-    Class, Fault, Host, Object, Range, Result, Text, Value, cast, items_of, to_int, to_text,
+    Class, Fault, Host, Object, Range, Result, Text, Value, cast, class_name, items_of, to_int,
+    to_text,
 };
 
 use crate::callback::kept_items;
@@ -204,6 +205,40 @@ pub(crate) fn item(host: &mut dyn Host, receiver: Value, n: i32) -> Result<Value
     }
 }
 
+/// Converts a value that is stored in an array to the class of its items.
+/// Groovy converts less here than for a variable of that class.
+fn array_item(host: &mut dyn Host, value: Value, element: Class) -> Result<Value> {
+    let heap = host.heap();
+    let Some(from) = value.class(heap) else {
+        return match element.is_primitive() {
+            true => host.unsupported("null as an item of this array"),
+            false => Ok(value),
+        };
+    };
+    let boxed = element.boxed();
+    if from.extends(boxed) {
+        return Ok(value);
+    }
+    let is_text = value.is_text(heap);
+    let is_unit = from == Class::Character || (is_text && to_text(host, value)?.len() == 1);
+    let converts = match boxed {
+        _ if element.element().is_some() => true,
+        Class::Character => true,
+        Class::String if is_text => true,
+        _ if from.is_number() => element != Class::PrimitiveBoolean,
+        Class::Number | Class::Byte => false,
+        _ => boxed.is_number() && is_unit,
+    };
+    if converts {
+        return cast(host, value, element);
+    }
+    if element.is_primitive() || (boxed.is_number() && (is_text || is_unit)) {
+        return host.unsupported("this value as an item of this array");
+    }
+    let class = class_name(host, value);
+    Err(Fault::exception("java.lang.ArrayStoreException", class))
+}
+
 fn outside_array(at: usize, size: usize) -> Box<Fault> {
     Fault::exception(
         OUTSIDE_ARRAY,
@@ -342,22 +377,7 @@ pub(crate) fn put(
         if at >= size {
             return Err(outside_array(at, size));
         }
-        let value = match class {
-            Class::ObjectArray => value,
-            _ => {
-                let element = class.element().unwrap_or(Class::Object);
-                let is_number = value.is(host.heap(), Class::Number);
-                let is_same = value.class(host.heap()) == Some(element.boxed());
-                let can_cast = is_number && element != Class::PrimitiveBoolean;
-                if element.is_primitive() && !is_same && !can_cast {
-                    return host.unsupported("this value as an item of an array of numbers");
-                }
-                if element.is_number() && !is_number && value != Value::Null {
-                    return host.unsupported("this value as an item of an array of numbers");
-                }
-                cast(host, value, element)?
-            }
-        };
+        let value = array_item(host, value, class.element().unwrap_or(Class::Object))?;
         if let Some(Object::Array(array)) = host.heap_mut().object_mut(receiver) {
             array.items[at] = value;
         }

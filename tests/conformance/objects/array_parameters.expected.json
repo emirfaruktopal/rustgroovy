@@ -1,0 +1,7 @@
+{
+  "script_hash": "2f59492895828794",
+  "stdout": "7 10/15 22\n[3, 4]\n3\n[1, b,  , class [Ljava.lang.String;]\n[7, 5]\n[2, 5]\n[0, 4] 2\nint[] 2\nString[] 1\nObject\nint[] 3\nString[] 2\nObject\n3\n2\n2\nnone []\ntwo [1, 2]\narray [3, 4]\nspread [5, 6]\n3d\n3z\n2\n[1.0, 2.0]\n11\n2 [1, 2][3]\n[0, 1, 4, 9]\nnull\nclass [Ljava.lang.String;\n",
+  "ending": {
+    "status": "completed"
+  }
+}

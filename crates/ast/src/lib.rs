@@ -475,6 +475,13 @@ pub enum ExprKind {
         /// The body of an anonymous class.
         body: Option<Box<Class>>,
     },
+    /// `new Type[size]`
+    NewArray {
+        /// The class of the array.
+        ty: TypeRef,
+        /// The sizes that are given, from the outside in.
+        sizes: Vec<Expr>,
+    },
     /// `this(args)` and `super(args)` in a constructor
     CallConstructor {
         /// Whether it is `super`.

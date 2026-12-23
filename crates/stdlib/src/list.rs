@@ -172,7 +172,7 @@ fn call_collection(
         ("isEmpty", []) => Value::Boolean(size(host, receiver)? == 0),
         ("contains", [item]) if element.is_some() => {
             for other in kept_items(host, receiver)? {
-                if equal(host, other, *item)? {
+                if equal(host, *item, other)? {
                     return Ok(Some(Value::Boolean(true)));
                 }
             }

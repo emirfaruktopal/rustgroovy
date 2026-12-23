@@ -124,7 +124,7 @@ fn count(n: usize) -> Value {
 /// Whether the value is a collection, an array or a map.
 fn is_container(host: &dyn Host, value: Value) -> bool {
     value.is(host.heap(), Class::Iterable)
-        || value.is(host.heap(), Class::ObjectArray)
+        || value.is_array(host.heap())
         || value.is(host.heap(), Class::Map)
 }
 
@@ -197,6 +197,9 @@ pub(crate) fn call(
         ("grep", [filter]) => {
             let mut found = Vec::new();
             for item in kept_items(host, receiver)? {
+                if item.is(host.heap(), Class::ObjectArray) && receiver.is_array(host.heap()) {
+                    return host.unsupported("`grep` for an array of arrays");
+                }
                 if is_case(host, *filter, item)? {
                     found.push(item);
                 }
@@ -407,6 +410,10 @@ fn without_args(host: &mut dyn Host, receiver: Value, name: &str) -> Result<Opti
         "size" if !is_map => count(items_of(host, receiver)?.len()),
         "any" | "every" | "find" | "findAll" | "grep" => {
             let items = kept_items(host, receiver)?;
+            let mut arrays = items.iter().filter(|item| item.is_array(host.heap()));
+            if name == "grep" && receiver.is_array(host.heap()) && arrays.next().is_some() {
+                return host.unsupported("`grep` for an array of arrays");
+            }
             let mut found = Vec::new();
             for item in &items {
                 if is_true(host, *item)? {
@@ -657,6 +664,16 @@ fn with_closure(
             Value::Boolean(!stop)
         }
         "count" => {
+            use Class::{PrimitiveDouble, PrimitiveInt, PrimitiveLong};
+            let class = receiver.class(host.heap()).and_then(Class::element);
+            let by_value = class.is_some_and(|class| {
+                class.is_primitive()
+                    && !matches!(class, PrimitiveInt | PrimitiveLong | PrimitiveDouble)
+            });
+            if by_value {
+                // For these, Groovy counts the items that equal the closure.
+                return Ok(Some(count(0)));
+            }
             let mut found = 0;
             while let Some((_, accepted)) = each.test(host)? {
                 found += usize::from(accepted);
@@ -695,6 +712,12 @@ fn with_closure(
                     continue;
                 }
                 let key = host.call(closure, &[item])?;
+                if matches!(item, Value::Double(_))
+                    && receiver.is_array(host.heap())
+                    && !key.is(host.heap(), Class::Number)
+                {
+                    return host.unsupported("this order of an array of numbers");
+                }
                 host.keep(key);
                 let better = match best {
                     None => true,
@@ -798,7 +821,11 @@ fn with_closure_later(
         "groupBy" => group_by(host, receiver, &[closure])?,
         "sum" if !is_map => sum(host, receiver, None, Some(closure))?,
         "average" if !is_map => average(host, receiver, Some(closure))?,
-        "sort" if !is_map => sort(host, receiver, true, Some(closure))?,
+        "sort" if !is_map => {
+            // By a closure, Groovy sorts a copy of an array.
+            let is_copy = receiver.is_array(host.heap()) && closure.as_proxy(host.heap()).is_none();
+            sort(host, receiver, !is_copy, Some(closure))?
+        }
         "sort" if is_map && closure.as_proxy(host.heap()).is_some() => {
             // Groovy sorts the keys by the comparator then.
             return host.unsupported("sorting a map by a comparator");
@@ -1076,7 +1103,7 @@ fn average(host: &mut dyn Host, receiver: Value, closure: Option<Value>) -> Resu
         return Err(null_object());
     }
     let length = count(length);
-    let is_array = receiver.is(host.heap(), Class::ObjectArray);
+    let is_array = receiver.is_array(host.heap());
     let divisor = match length {
         Value::Integer(n) if closure.is_some() || !is_array => Value::Long(n.into()),
         _ => length,
@@ -1122,7 +1149,7 @@ fn sort(
     closure: Option<Value>,
 ) -> Result<Value> {
     let is_list = receiver.is(host.heap(), Class::List);
-    let is_array = receiver.is(host.heap(), Class::ObjectArray);
+    let is_array = receiver.is_array(host.heap());
     if mutate && receiver.class(host.heap()) == Some(Class::ArraysList) {
         return host.unsupported("sorting this list");
     }
@@ -1183,7 +1210,7 @@ fn remove_duplicates(
 fn flatten(host: &mut dyn Host, value: Value, out: &mut Vec<Value>) -> Result<()> {
     host.check_stack()?;
     for item in items_of(host, value)? {
-        if item.is(host.heap(), Class::Iterable) || item.is(host.heap(), Class::ObjectArray) {
+        if item.is(host.heap(), Class::Iterable) || item.is_array(host.heap()) {
             flatten(host, item, out)?;
         } else {
             out.push(item);

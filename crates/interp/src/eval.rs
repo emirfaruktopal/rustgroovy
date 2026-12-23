@@ -3,9 +3,9 @@ use std::cmp::Ordering;
 use rustgroovy_ast::Access;
 use rustgroovy_diagnostics::Span;
 use rustgroovy_runtime::{
-    Class, Closure, ClosureKind, Fault, Host, Object, Operator, Value, binary, bit_not, compare,
-    convert_as, entry_value, equal, is_in, items_of, map_put, method_params, negate, plus_sign,
-    to_double, to_text,
+    Array, Class, Closure, ClosureKind, Fault, Host, Object, Operator, Value, binary, bit_not,
+    compare, convert_as, entry_value, equal, is_in, items_of, map_put, method_params, negate,
+    plus_sign, to_double, to_int, to_text,
 };
 use rustgroovy_sema::hir::{Comparison, Expr, ExprKind};
 use rustgroovy_stdlib::{
@@ -13,7 +13,10 @@ use rustgroovy_stdlib::{
 };
 
 use crate::bytecode::{New, Special};
-use crate::{Interpreter, Result, at};
+use crate::{Interpreter, Result, at, default_value};
+
+/// How many items `new` creates at most. They take 16 bytes each.
+const MAX_ARRAY: i32 = 1 << 27;
 
 impl Interpreter<'_> {
     /// Evaluates an expression that has no instruction of its own. The values
@@ -39,6 +42,7 @@ impl Interpreter<'_> {
                 _ => Ok(value),
             },
             ExprKind::ImmutableCopy(_) => immutable_copy(self, value),
+            ExprKind::NewArray(class, _) => self.new_array(value, *class),
             ExprKind::Negate(_) if value == Value::Null => self.refuse("`-null`"),
             ExprKind::Negate(_) => self.sign(value, "negative", negate),
             ExprKind::PlusSign(_) => self.sign(value, "positive", plus_sign),
@@ -58,6 +62,44 @@ impl Interpreter<'_> {
             ExprKind::ThisClosure => Ok(self.closure),
             _ => unreachable!("other expressions have instructions"),
         }
+    }
+
+    /// `new Type[size]` with a list of sizes
+    fn new_array(&mut self, sizes: Value, class: Class) -> rustgroovy_runtime::Result<Value> {
+        let sizes = self.state.heap.items(sizes).unwrap_or_default();
+        let sizes: Vec<_> = sizes
+            .iter()
+            .filter_map(|size| to_int(&self.state.heap, *size))
+            .collect();
+        if let Some(negative) = sizes.iter().find(|size| **size < 0) {
+            let class = "java.lang.NegativeArraySizeException";
+            return Err(Fault::exception(class, negative.to_string()));
+        }
+        let total = sizes
+            .iter()
+            .try_fold(1i32, |all, size| all.checked_mul((*size).max(1)));
+        if total.is_none_or(|total| total > MAX_ARRAY) {
+            return self.refuse("arrays of this size");
+        }
+        Ok(self.filled(class, &sizes))
+    }
+
+    fn filled(&mut self, class: Class, sizes: &[i32]) -> Value {
+        let element = class.element().unwrap_or(Class::Object);
+        let items = match sizes {
+            [] => return Value::Null,
+            [size] => vec![default_value(element); *size as usize],
+            [size, inner @ ..] => {
+                let mut items = Vec::new();
+                for _ in 0..*size {
+                    items.push(self.filled(element, inner));
+                }
+                items
+            }
+        };
+        self.state
+            .heap
+            .allocate(Object::Array(Array { class, items }))
     }
 
     /// `object.&name`
@@ -228,7 +270,7 @@ impl Interpreter<'_> {
         if value == Value::Null {
             return Ok(vec![Value::Null]);
         }
-        if value.is(heap, Class::Collection) || value.is(heap, Class::ObjectArray) {
+        if value.is(heap, Class::Collection) || value.is_array(heap) {
             return items_of(self, value);
         }
         let class = rustgroovy_runtime::class_name(self, value);

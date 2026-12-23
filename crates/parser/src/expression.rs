@@ -556,7 +556,8 @@ impl Parser<'_> {
                 _ => return false,
             }
         };
-        self.is_symbol_ahead(length + 1, Symbol::ParenClose) && self.castable(length + 2)
+        let end = self.after_dimensions(length + 1);
+        self.is_symbol_ahead(end, Symbol::ParenClose) && self.castable(end + 1)
     }
 
     /// Whether the value of a cast can start at the token this far ahead.
@@ -609,6 +610,15 @@ impl Parser<'_> {
                         _ => Access::Spread,
                     };
                     self.member(expr, access)?
+                }
+                Symbol::BracketOpen
+                    if same_line
+                        && self.is_symbol_ahead(1, Symbol::BracketClose)
+                        && let Some(name) = dotted_name(&expr).filter(|name| is_type(name)) =>
+                {
+                    self.advance();
+                    self.advance();
+                    ExprKind::Name(name + "[]")
                 }
                 Symbol::BracketOpen | Symbol::SafeIndex if same_line => {
                     self.advance();
@@ -1102,6 +1112,13 @@ impl Parser<'_> {
                 }
                 Keyword::Switch => return self.unsupported("switch expressions"),
                 Keyword::As | Keyword::In => return self.unsupported("`as` and `in` as names"),
+                _ if self.at_primitive(0) && self.after_dimensions(1) > 1 => {
+                    let ty = self.type_ref()?;
+                    return Ok(Expr {
+                        kind: ExprKind::Name(ty.name),
+                        span: ty.span,
+                    });
+                }
                 _ if self.at_primitive(0) || keyword == Keyword::Void => {
                     return self.unsupported("primitive types as values");
                 }
@@ -1172,6 +1189,12 @@ fn dotted_name(expr: &Expr) -> Option<String> {
         } => Some(format!("{}.{name}", dotted_name(object)?)),
         _ => None,
     }
+}
+
+/// Whether the last part of a dotted name looks like a class.
+fn is_type(name: &str) -> bool {
+    let last = name.rsplit('.').next();
+    last.is_some_and(|name| name.starts_with(char::is_uppercase))
 }
 
 /// Groovy also allows `++` on other values, which leaves them unchanged.
