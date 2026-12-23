@@ -829,7 +829,7 @@ fn compare_if_possible(host: &mut dyn Host, a: Value, b: Value) -> Result<Option
             order => order?,
         };
         return match order {
-            Value::Integer(order) => Ok(Some(order)),
+            Value::Integer(order) => Ok(Some(order.signum())),
             _ => host.unsupported("this result of `compareTo`"),
         };
     }

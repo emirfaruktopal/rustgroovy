@@ -32,6 +32,9 @@ pub struct Definition {
     pub interfaces: Vec<Class>,
     /// The number of the class in its script, or `None` for a library.
     pub index: Option<usize>,
+    /// Whether the class is in a JVM. Its objects are there too, and only have
+    /// their number in the JVM as a field.
+    pub is_java: bool,
     /// For a library, the parameter types of the constructors, or of the
     /// methods that an interface demands, with their names.
     pub members: Vec<(&'static str, Vec<&'static str>)>,
@@ -114,6 +117,7 @@ fn read(line: &'static str, known: &[Class]) -> Option<Definition> {
         superclass: is_class.then(|| classes.first().copied().unwrap_or(Class::Object)),
         interfaces,
         index: None,
+        is_java: false,
         members,
         element: None,
         functional,
@@ -153,6 +157,7 @@ pub(crate) fn array_of(element: Class) -> Option<Class> {
             superclass: Some(Class::ObjectArray),
             interfaces: Vec::new(),
             index: None,
+            is_java: false,
             members: Vec::new(),
             element: Some(element),
             functional: OnceLock::new(),

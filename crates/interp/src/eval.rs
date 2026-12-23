@@ -279,7 +279,7 @@ impl Interpreter<'_> {
             }
             return binary(self, op, left, right);
         }
-        if self.own_class(left).is_some() {
+        if self.own_class(left).is_some() || self.java_class(left).is_some() {
             return self.with_args(&[left, right], |this, start| {
                 this.call_value(left, op.method(), start + 1)
             });
@@ -297,7 +297,7 @@ impl Interpreter<'_> {
         apply: impl FnOnce(&mut dyn Host, Value) -> rustgroovy_runtime::Result<Value>,
     ) -> rustgroovy_runtime::Result<Value> {
         let heap = &self.state.heap;
-        if self.own_class(value).is_some() {
+        if self.own_class(value).is_some() || self.java_class(value).is_some() {
             return self.invoke(value, method, &[]);
         }
         if matches!(value.class(heap), Some(Class::ArrayList | Class::BitSet)) {
@@ -320,10 +320,10 @@ impl Interpreter<'_> {
         object: Value,
         index: Value,
     ) -> rustgroovy_runtime::Result<Value> {
-        match self.own_class(object) {
-            Some(_) => self.invoke(object, "getAt", &[index]),
-            None => get_at(self, object, index),
+        if self.own_class(object).is_some() || self.java_class(object).is_some() {
+            return self.invoke(object, "getAt", &[index]);
         }
+        get_at(self, object, index)
     }
 
     /// `object[index] = value`
@@ -333,10 +333,10 @@ impl Interpreter<'_> {
         index: Value,
         value: Value,
     ) -> rustgroovy_runtime::Result<()> {
-        match self.own_class(object) {
-            Some(_) => self.invoke(object, "putAt", &[index, value]).map(drop),
-            None => put_at(self, object, index, value),
+        if self.own_class(object).is_some() || self.java_class(object).is_some() {
+            return self.invoke(object, "putAt", &[index, value]).map(drop);
         }
+        put_at(self, object, index, value)
     }
 
     /// Creates a closure that shares the variables around it.

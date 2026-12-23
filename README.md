@@ -19,7 +19,8 @@ results as [Apache Groovy](https://groovy-lang.org/) 6.0.1.
 
 ## What to expect
 
-- Scripts that need no Java libraries, with fast startup.
+- Scripts that need no Java libraries, with fast startup. Calling Java classes
+  is in progress, see below.
 - A clear error for anything unsupported, never a silently wrong result.
 - Behavior checked against the real Apache Groovy.
 
@@ -43,7 +44,13 @@ rustgroovy script.groovy             # run a file
 rustgroovy -e 'println 6 * 7'        # run code from the command line
 rustgroovy check script.groovy       # check without running
 rustgroovy repl                      # type code and see its value
+rustgroovy --classpath a.jar x.groovy # use Java classes (in progress)
 ```
+
+With `--classpath`, a script can create objects of Java classes and call their
+methods. This needs Java 17 or later, from `JAVA_HOME` or the `PATH`. Properties,
+collections, closures and exceptions do not cross over yet; see
+[Compatibility](docs/compatibility.md#java-classes-with---classpath).
 
 | Exit code | Meaning |
 |---|---|
@@ -63,7 +70,8 @@ cargo test
 cargo conformance check    # compare with the recorded Apache Groovy results
 ```
 
-Neither needs a JVM. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to add
+Neither needs Groovy, but the tests of `--classpath` need Java 17 or later.
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how to add
 cases.
 
 ## Documentation

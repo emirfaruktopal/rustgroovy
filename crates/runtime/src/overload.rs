@@ -296,6 +296,7 @@ fn superclasses(class: Class) -> u64 {
         // Every closure has a class of its own.
         Class::Closure => 3,
         class if class.is_number() && class != Class::Number => 2,
+        class if class.is_java() => 1 + class.superclass().map_or(0, superclasses),
         _ => 1,
     }
 }

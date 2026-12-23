@@ -6,6 +6,7 @@ mod call;
 mod category;
 mod eval;
 mod exec;
+mod java;
 mod machine;
 mod meta;
 mod names;
@@ -15,9 +16,11 @@ mod proxy;
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::io::Write;
+use std::rc::Rc;
 
 use rustgroovy_ast::Literal;
 use rustgroovy_diagnostics::{Diagnostic, Span};
+use rustgroovy_jvm::Jvm;
 use rustgroovy_runtime::{BigDecimal, Class, Fault, Heap, Host, Object, Text, Value};
 
 use rustgroovy_sema::hir;
@@ -50,6 +53,9 @@ pub struct State {
     statics: Vec<Option<Vec<Value>>>,
     /// What scripts added through `metaClass`.
     meta: meta::Meta,
+    java: Option<Rc<Jvm>>,
+    /// The objects in the JVM that the script has seen, by their number.
+    java_objects: Vec<Value>,
 }
 
 /// Runs a script that prints to `out`.
@@ -62,6 +68,15 @@ pub fn run(
 }
 
 impl State {
+    /// Starts without any variables. The scripts can use the classes that
+    /// `java` found for them.
+    pub fn new(java: Option<Rc<Jvm>>) -> Self {
+        Self {
+            java,
+            ..Self::default()
+        }
+    }
+
     /// The names of the variables that exist or were mentioned. A script that
     /// goes on with them is resolved with these names first.
     pub fn names(&self) -> &[String] {
@@ -280,6 +295,7 @@ impl<'a> Interpreter<'a> {
                 .chain(statics)
                 .chain(records)
                 .chain(faults)
+                .chain(&self.state.java_objects)
                 .copied()
                 .chain(self.state.meta.values());
             self.state.heap.collect(roots);

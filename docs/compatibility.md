@@ -5,7 +5,8 @@ change, because even patch releases change behavior.
 
 ## Not possible without a JVM
 
-- Java libraries, `@Grab`, JDBC, Swing
+- Java libraries, except for what the next section describes
+- `@Grab`, JDBC, Swing
 - Gradle, Jenkins, Spock, Grails
 - AST transformations written by users
 - Java reflection beyond the classes implemented here
@@ -13,6 +14,35 @@ change, because even patch releases change behavior.
 Rejected with an error until implemented: threads, `async`/`await`, and
 `@CompileStatic`, which cannot simply be ignored because it can change which
 method is called.
+
+## Java classes with `--classpath`
+
+This is in progress. `rustgroovy --classpath lib.jar script.groovy` needs Java 17
+or later and starts a JVM once the script uses a class that does not exist here.
+Classes of Java itself work in the same way, with any class path. What works:
+imports, `new`, methods and static methods with a variable number of arguments,
+nested classes, `==`, `<=>`, `println` and the other operators. Numbers, strings,
+booleans, classes and `null` are copied; other objects stay in the JVM.
+
+Refused with an error for now:
+
+- fields, properties such as `date.time`, and constants such as `TimeUnit.DAYS`
+- passing or returning lists, maps, arrays, a `GString` that is not converted to
+  a `String`, closures, files, and values of `java.time`
+- objects that Groovy treats in a special way: subclasses of `Number`, and
+  everything that is `Iterable`, a map, an iterator, a `CharSequence` or an exception
+- exceptions of Java code, also inside `try`
+- methods that are not public
+- script classes that extend or implement Java types
+
+Differences to Apache Groovy:
+
+- A missing method is reported as not supported instead of throwing
+  `MissingMethodException`, because Groovy could have added it. Inside of a closure
+  with a delegate, such a method is looked up in the owner.
+- Java code that reads `System.in` gets an `IOException`.
+- Java code that ends the JVM ends the script with exit code 3.
+- Java objects are only released at the end of the script.
 
 ## How it is tested
 
@@ -40,7 +70,8 @@ Apache Groovy next to it. Compared are:
 `tests/conformance/origin.json` names the versions used for recording. Locale
 and time zone are fixed to `en_US` and UTC, because even `toUpperCase()`
 depends on them, and messages of the operating system are in English. Each
-script starts in an empty working directory.
+script starts in an empty working directory. The cases in `jvm` run with
+`--classpath .` and need Java 17 or later.
 
 `crates/regex/tests` compares regular expressions with recorded results of
 `java.util.regex`. `java.groovy` there records them again.
@@ -51,6 +82,9 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
 
 ## Known differences
 
+- For an argument that the call itself casts to a primitive type, such as
+  `x.f((byte) 1)`, Apache Groovy prefers parameters of primitive types. Here the
+  call can choose a method for `Comparable` or another interface instead.
 - A constructor whose default value uses another parameter with a default value
   (`A(a, b = a + 1, c = b)`) works here as in a method. The compiler of Apache
   Groovy refuses it unless the value is just that parameter and its default is a

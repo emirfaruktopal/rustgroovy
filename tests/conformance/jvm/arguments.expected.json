@@ -1,0 +1,7 @@
+{
+  "script_hash": "d87bac474c03e77a",
+  "stdout": "1047305\n1\nnull\ndefault\na1\n3\nfalse\n3\nclass java.lang.Long\n2.0\n12345678901234567891\n1.10\nclass java.lang.Character\nclass java.lang.Float\ntrue\nclass java.lang.String\ntrue\nfalse\n1\ntrue\ntrue\n[00000000-0000-0001-0000-000000000002, 123e4567-e89b-12d3-a456-426614174000]\nfound\n2\ntrue\n<123e4567-e89b-12d3-a456-426614174000>\n36\nid\nprecision=5 roundingMode=HALF_UP\n5\n",
+  "ending": {
+    "status": "completed"
+  }
+}

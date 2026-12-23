@@ -758,6 +758,12 @@ impl<'a> Interpreter<'a> {
         if let Some(value) = self.call_library_added(receiver, name, start)? {
             return Ok(value);
         }
+        if self.java_class(receiver).is_some() {
+            return match self.call_java(receiver, name, start)? {
+                Some(value) => Ok(value),
+                None => Err(self.missing_java(receiver, name)),
+            };
+        }
         let args = self.args(start);
         call_method(self, receiver, name, &args)
     }
@@ -857,6 +863,9 @@ impl<'a> Interpreter<'a> {
         }
         if let Some(value) = self.call_library_added(target, name, start)? {
             return Ok(Some(value));
+        }
+        if self.java_class(target).is_some() {
+            return self.call_java(target, name, start);
         }
         if let Some(value) = self.print_call(name, start)? {
             return Ok(Some(value));

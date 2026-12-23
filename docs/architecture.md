@@ -22,7 +22,7 @@ placeholders.
 | `runtime` | Values, heap, operators, conversions, overload selection | exists |
 | `interp` | Compiles the HIR to bytecode and runs it | exists |
 | `stdlib` | GDK methods and the supported JDK classes | exists |
-| `jvm-bridge` | Optional access to Java libraries | 7 |
+| `jvm` | Optional access to Java classes | in progress |
 
 Dependencies point one way: `runtime` does not know about `interp`. Library
 methods that call closures do so through a trait that `interp` implements.
@@ -36,6 +36,7 @@ The reasons are in the [design decisions](adr).
   interpreter](adr/0002-tree-walking-interpreter.md) that came first.
 - Objects live in a [handle-based heap with mark-sweep collection](adr/0003-handle-based-heap.md).
 - Values [keep Java's types](adr/0004-java-value-model.md).
+- Java libraries run in [a JVM in its own process](adr/0008-jvm-in-its-own-process.md).
 - The first versions are [single-threaded](adr/0005-single-threaded.md).
 
 ## Bytecode
@@ -111,6 +112,18 @@ Groovy exceptions are values of the running program, not diagnostics.
 
 ## JVM bridge
 
-The runtime reserves one value kind for foreign objects. A later, optional
-crate can use it to load a JVM through JNI. The hard parts are cycles that
-span two garbage collectors, and Java code calling back into closures.
+With `--classpath`, scripts can use Java classes, which run in a JVM [in a process
+of its own](adr/0008-jvm-in-its-own-process.md). `sema` asks the crate `jvm` for
+names that no other class has, and the first question starts the JVM. The class
+gets a `Definition` like any other, marked with `is_java`, with its superclass and
+interfaces; a class that also exists here is that one.
+
+`interp/src/java.rs` calls methods. The JVM lists the signatures for a name once,
+`runtime` chooses one, and the arguments are copied. An object that stays in the
+JVM is an `Instance` whose only field is its number there, so equality, order,
+text and operators reach its methods like those of a script class. For now such
+objects stay until the end of the script. `jvm/java/Bridge.java` is the other half;
+its compiled class is embedded in the program.
+
+Still to come are the hard parts: collections that both sides change, and cycles
+that span two garbage collectors.

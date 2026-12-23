@@ -1,0 +1,7 @@
+{
+  "script_hash": "ddfdd702c73718d2",
+  "stdout": "30\n8\n-5843495416241995736\n0.30871945533265976\nfalse\n30\n3554254475\nclass java.lang.Long\na\nbc\nç€😀\ntrue\nx\nnull\nclass java.util.Random\ntrue\ntrue\njava.util.Random Random\ntrue\njava.util.Base64$Encoder Encoder\n5000\ntrue\n6\na-b\n34\n[5, 8, 4]\n87\nDice with 6 sides\n[5, 3, 4, 5, 5]\nfalse\n",
+  "ending": {
+    "status": "completed"
+  }
+}

@@ -1,9 +1,11 @@
 //! Reads code line by line and shows its value.
 
 use std::io::{self, BufRead, IsTerminal, Write};
+use std::rc::Rc;
 
 use rustgroovy_diagnostics::{Diagnostic, SourceFile};
 use rustgroovy_interp::{Options, State};
+use rustgroovy_jvm::Jvm;
 use rustgroovy_sema::Session;
 
 const HELP: &str = "\
@@ -16,7 +18,12 @@ stay. As in a script, methods do not see variables declared with a type or `def`
 ";
 
 /// Runs the code that `input` contains until it ends.
-pub fn run(input: &mut dyn BufRead, out: &mut dyn Write, options: &Options) -> io::Result<()> {
+pub fn run(
+    input: &mut dyn BufRead,
+    out: &mut dyn Write,
+    options: &Options,
+    java: Option<Rc<Jvm>>,
+) -> io::Result<()> {
     let is_terminal = io::stdin().is_terminal() && io::stdout().is_terminal();
     if is_terminal {
         writeln!(
@@ -25,8 +32,8 @@ pub fn run(input: &mut dyn BufRead, out: &mut dyn Write, options: &Options) -> i
             env!("CARGO_PKG_VERSION")
         )?;
     }
-    let mut session = Session::new(&options.class);
-    let mut state = State::default();
+    let mut session = Session::new(&options.class, java.clone());
+    let mut state = State::new(java);
     // All code that is still in use, so that messages can show it.
     let mut known = String::new();
     let mut code = String::new();

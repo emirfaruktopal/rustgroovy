@@ -1,0 +1,7 @@
+{
+  "script_hash": "b37eaf78eafff4cc",
+  "stdout": "-1\n1\n0\n-30\ntrue\n[1, 4]\n",
+  "ending": {
+    "status": "completed"
+  }
+}

@@ -19,6 +19,7 @@ harness = false
 clap.workspace = true
 rustgroovy-diagnostics.workspace = true
 rustgroovy-interp.workspace = true
+rustgroovy-jvm.workspace = true
 rustgroovy-parser.workspace = true
 rustgroovy-sema.workspace = true
 serde_json.workspace = true

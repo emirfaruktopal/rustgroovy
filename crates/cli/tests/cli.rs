@@ -117,6 +117,65 @@ fn unknown_options_are_usage_errors() {
     assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
 }
 
+#[test]
+fn java_classes_need_a_class_path_and_java() {
+    let code = "print new Random(1).nextInt(1)";
+    let output = rustgroovy(&["-e", code]);
+    assert!(stderr(&output).contains("not supported yet: the type Random"));
+    let output = rustgroovy(&["--classpath", ".", "-e", code]);
+    assert_eq!(output.stdout, b"0", "{}", stderr(&output));
+
+    let output = Command::new(env!("CARGO_BIN_EXE_rustgroovy"))
+        .args(["--classpath", ".", "-e", code])
+        .env("JAVA_HOME", "no_such_java")
+        .output()
+        .expect("the binary starts");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("cannot start no_such_java"));
+    // Without a Java class, nothing starts Java.
+    let output = Command::new(env!("CARGO_BIN_EXE_rustgroovy"))
+        .args(["--classpath", ".", "-e", "print 1"])
+        .env("JAVA_HOME", "no_such_java")
+        .output()
+        .expect("the binary starts");
+    assert_eq!(output.stdout, b"1", "{}", stderr(&output));
+}
+
+#[test]
+fn faults_in_java_end_the_script_with_a_message() {
+    for (code, expected) in [
+        (
+            "try { UUID.fromString('x') } catch (e) { print 1 }",
+            "exceptions of Java code (java.lang.IllegalArgumentException: Invalid UUID string: x)",
+        ),
+        ("Runtime.getRuntime().halt(4)", "Java ended, exit"),
+        (
+            "new Date(0).time",
+            "the property java.util.Date.time of Java",
+        ),
+        ("new Date(0).nope()", "the method java.util.Date.nope()"),
+        (
+            "new LinkedList()",
+            "objects of java.util.LinkedList from Java",
+        ),
+        (
+            "Objects.hash([1])",
+            "passing objects of java.util.ArrayList to Java",
+        ),
+        ("class A extends Random {}", "extending java.util.Random"),
+        (
+            "import a.B",
+            "the class a.B, which is not on the class path",
+        ),
+    ] {
+        let output = rustgroovy(&["--classpath", ".", "-e", code]);
+        assert_eq!(output.status.code(), Some(3), "{code}");
+        assert!(output.stdout.is_empty(), "{code}");
+        let message = stderr(&output);
+        assert!(message.contains(expected), "{message}");
+    }
+}
+
 /// Types lines into the REPL and returns what it shows.
 fn repl(lines: &str) -> (String, String) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_rustgroovy"))

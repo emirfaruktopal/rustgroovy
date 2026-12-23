@@ -1,0 +1,16 @@
+[package]
+name = "rustgroovy-jvm"
+description = "Reaches Java classes through a JVM in its own process"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+num-bigint.workspace = true
+rustgroovy-runtime.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

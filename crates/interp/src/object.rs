@@ -184,6 +184,9 @@ impl<'a> Interpreter<'a> {
 
     /// Creates a file, an object of `groovy.json` or an exception of a library.
     fn construct_library(&mut self, class: Class, start: usize) -> Result<Value> {
+        if class.is_java() {
+            return self.construct_java(class, start);
+        }
         let args = self.args(start);
         let made = match class {
             Class::File => rustgroovy_stdlib::new_file(self, &args)?,

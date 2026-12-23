@@ -268,6 +268,7 @@ dependencies = [
  "clap",
  "rustgroovy-diagnostics",
  "rustgroovy-interp",
+ "rustgroovy-jvm",
  "rustgroovy-parser",
  "rustgroovy-sema",
  "serde_json",
@@ -300,10 +301,20 @@ version = "0.0.0"
 dependencies = [
  "rustgroovy-ast",
  "rustgroovy-diagnostics",
+ "rustgroovy-jvm",
  "rustgroovy-parser",
  "rustgroovy-runtime",
  "rustgroovy-sema",
  "rustgroovy-stdlib",
+]
+
+[[package]]
+name = "rustgroovy-jvm"
+version = "0.0.0"
+dependencies = [
+ "num-bigint",
+ "rustgroovy-runtime",
+ "tempfile",
 ]
 
 [[package]]
@@ -341,6 +352,7 @@ version = "0.0.0"
 dependencies = [
  "rustgroovy-ast",
  "rustgroovy-diagnostics",
+ "rustgroovy-jvm",
  "rustgroovy-parser",
  "rustgroovy-runtime",
 ]

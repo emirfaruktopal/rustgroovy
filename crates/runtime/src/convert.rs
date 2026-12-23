@@ -25,6 +25,7 @@ pub fn cast(host: &mut dyn Host, value: Value, class: Class) -> Result<Value> {
     if from.extends(class.boxed()) {
         return Ok(value);
     }
+    check_java(host, from, class)?;
     match class {
         Class::String => {
             let text = to_text(host, value)?;
@@ -63,6 +64,20 @@ pub fn cast(host: &mut dyn Host, value: Value, class: Class) -> Result<Value> {
         }
         _ => Err(cast_error(host, value, class)),
     }
+}
+
+/// Refuses the conversions to Java classes that are more than a check.
+fn check_java(host: &dyn Host, from: Class, class: Class) -> Result<()> {
+    let converts = from == Class::Closure
+        || from.element().is_some()
+        || [Class::Collection, Class::Map, Class::CharSequence]
+            .iter()
+            .any(|above| from.extends(*above));
+    if class.is_java() && converts {
+        let (from, class) = (from.name(), class.name());
+        return host.unsupported(&format!("converting {from} to the Java class {class}"));
+    }
+    Ok(())
 }
 
 /// Makes an object of an interface whose abstract methods call a closure.

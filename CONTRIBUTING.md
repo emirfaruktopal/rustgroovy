@@ -10,6 +10,9 @@ cargo conformance check
 cargo conformance check --always-collect
 ```
 
+The cases in `tests/conformance/jvm` and two tests of the command line need Java 17
+or later.
+
 ## Rules
 
 - **Never give a silently wrong result.** If something is not implemented,
@@ -31,6 +34,18 @@ absolute path of another build to compare both. Compare on one machine only.
 `crates/interp/tests/growth.rs` runs with the other tests. It fails if an
 operation on one item takes longer in a large collection. Add operations there
 that take constant time in Java.
+
+## Changing the Java half of the bridge
+
+`crates/jvm/java/Bridge.class` is embedded in the program, so that building needs
+no Java. After a change of `Bridge.java`, compile it with Java 17, because other
+versions give other bytes and CI compares them:
+
+```sh
+javac -g:none --release 17 crates/jvm/java/Bridge.java
+```
+
+It has to stay a single class without nested or anonymous ones.
 
 ## Adding a conformance case
 

@@ -340,6 +340,12 @@ impl Class {
         }
     }
 
+    /// Whether the class is in a JVM.
+    pub fn is_java(self) -> bool {
+        self.definition()
+            .is_some_and(|definition| definition.is_java)
+    }
+
     /// The number of a class in its script.
     pub fn index(self) -> Option<usize> {
         self.definition().and_then(|definition| definition.index)

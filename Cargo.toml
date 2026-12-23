@@ -14,6 +14,7 @@ publish = false
 rustgroovy-ast = { path = "crates/ast" }
 rustgroovy-diagnostics = { path = "crates/diagnostics" }
 rustgroovy-interp = { path = "crates/interp" }
+rustgroovy-jvm = { path = "crates/jvm" }
 rustgroovy-lexer = { path = "crates/lexer" }
 rustgroovy-parser = { path = "crates/parser" }
 rustgroovy-regex = { path = "crates/regex" }

@@ -252,7 +252,8 @@ impl Resolver<'_> {
                 let message = format!("the class {} cannot be extended", class.name());
                 return invalid(message, span);
             }
-            if own.is_none() && class != Class::Object && !class.is_throwable() {
+            let library = class == Class::Object || class.is_throwable() && !class.is_java();
+            if own.is_none() && !library {
                 return unsupported(format!("extending {}", class.name()), span);
             }
             if let Some(own) = own
@@ -271,7 +272,7 @@ impl Resolver<'_> {
                 class,
                 Class::Comparable | Class::Iterable | Class::Defined(_)
             );
-            if !known || class.name() == "java.lang.Cloneable" {
+            if !known || class.is_java() || class.name() == "java.lang.Cloneable" {
                 return unsupported(format!("implementing {}", class.name()), *span);
             }
         }
@@ -298,6 +299,7 @@ impl Resolver<'_> {
             superclass: above,
             interfaces,
             index: Some(index),
+            is_java: false,
             members: Vec::new(),
             element: None,
             functional: Default::default(),
@@ -1214,6 +1216,7 @@ impl Resolver<'_> {
                 .imports
                 .find(name)
                 .or_else(|| Class::find(name))
+                .or_else(|| self.imports.find_in_library(name))
                 .map(Found::Library),
         }
     }

@@ -30,7 +30,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Compare this implementation with the recorded results (needs no JVM)
+    /// Compare this implementation with the recorded results (needs no Groovy)
     Check {
         /// Only run cases whose name contains this text
         filter: Option<String>,
@@ -125,7 +125,7 @@ fn check(filter: &str, binary: Option<PathBuf>, always_collect: bool) -> Result<
     let mut problems = Vec::new();
     for case in &cases {
         let expected = case.expected()?;
-        let verdict = match subject::run(&binary, &case.script, always_collect) {
+        let verdict = match subject::run(&binary, case, always_collect) {
             Ok(actual) => compare(&expected, &actual),
             Err(error) => Verdict::Mismatch(error.to_string()),
         };

@@ -28,6 +28,7 @@ Grails and `@Grab` are out of scope because they need a JVM (`README.md`,
   `serde_json`, `tempfile`. Nothing else.
 - Apache Groovy 6.0.1 on a JDK is needed only to record expected results
   (`tests/conformance/origin.json` names Java 27.0.1.1).
+- Java 17 or later is needed to run scripts with `--classpath`, and for their tests.
 - License Apache-2.0, `publish = false`.
 
 ## Architecture
@@ -44,6 +45,7 @@ source -> lexer -> parser -> AST -> sema -> HIR -> interp (bytecode) -> runtime 
 | `runtime` | Values, handle-based heap with mark-sweep GC, operators, conversions, overload choice, method tables |
 | `interp` | Register bytecode and the machine that runs it; hooks, metaclass additions, categories, power assertions |
 | `stdlib` | GDK methods and the supported JDK classes (`File`, `printf`, JSON, `java.time`, regex, collections, ...) |
+| `jvm` | Finds and calls Java classes through a JVM in its own process (`--classpath`, in progress) |
 | `regex` | Backtracking matcher with the rules of `java.util.regex` |
 | `cli` | The `rustgroovy` binary: run a file, `-e`, `check`, `repl` |
 | `conformance` | Runs cases on rustgroovy and compares them with recorded Apache Groovy results |
@@ -56,13 +58,13 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/` — the crates above; integration tests in `crates/*/tests`.
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 163 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 166 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
-  `isolation`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
+  `isolation`, `jvm`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
   (currently none).
 - `docs/` — architecture, compatibility, roadmap, design decisions
-  (`docs/adr/0001`–`0007`), and the first approved plan in Turkish
+  (`docs/adr/0001`–`0008`), and the first approved plan in Turkish
   (`docs/tr/plan.md`, not updated).
 - `.github/workflows/ci.yml` (fmt, clippy, tests and conformance on Linux,
   macOS and Windows) and `oracle.yml` (checks records against a real Groovy).
@@ -94,11 +96,12 @@ pushes happen only on their explicit request, and commits carry no
 
 ## Status
 
-Current stage: **phase 6 is done**; the maintainer closed it on 2026-12-23. Phase 7
-has no plan yet and needs the maintainer's approval. Everything up to `3cf0f0a` is
-pushed; the parser fixes of step 12 (`a8aa526`), and the fixes of null in captured
-variables (`3a1c7c1`) and of `?:` (`c0e91e6`) are committed locally, not pushed. All code
-runs as bytecode, and the tree walker is gone.
+Current stage: **phase 6 is done**; the maintainer closed it on 2026-12-23.
+**Phase 7 is in progress, steps 1 and 2 of 6 done**: the decision in
+`docs/adr/0008`, and `--classpath` with imports, objects and method calls of Java
+classes. Everything up to `dc87206` is pushed; steps 1 and 2 are
+committed locally, not pushed. All code runs as
+bytecode, and the tree walker is gone.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -109,7 +112,7 @@ runs as bytecode, and the tree walker is gone.
 | 4 | Object hooks, `metaClass`, categories, traits, `@Canonical`, `@Immutable`, sample DSLs | Done |
 | 5 | JSON, files, dates, formatting | Done |
 | 6 | Profiling; move to bytecode, as the prototype was 1.5× faster or more | Done |
-| 7 | Optional JVM bridge | Not started |
+| 7 | Optional JVM bridge | In progress |
 
 Phase 5 steps, as approved by the maintainer on 2026-12-19:
 
@@ -159,15 +162,31 @@ results must not change, and no benchmark may get more than 5% slower:
 12. Final comparison — done, not pushed. It found wrong results in the parser and
     with null in captured variables and in `?:` (all fixed).
 
+Phase 7 steps, as approved by the maintainer on 2026-12-23. The maintainer
+approves each step before it starts:
+
+1. Prototype outside the repository, and a decision — done. Limits:
+   100 ms to the first Java result, 20 µs per call; both were met
+2. `--classpath`, imports of Java classes, new objects, method calls — done,
+   committed locally, not pushed
+3. Fields, properties, conversion of lists, maps, arrays and strings
+4. Java exceptions in `try`/`catch`; release of unused Java objects
+5. Closures as Java interfaces, called back by Java
+6. Three scripts with real libraries compared with Groovy, CI, documents
+
+Out of scope: `@Grab`, extending Java classes, closures called from other
+threads, Gradle and Jenkins.
+
 Last verified on 2026-12-23 on Linux: fmt and clippy clean; `cargo test
---workspace` 113 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 163 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 163 verified, 0 stale.
+--workspace` 115 passed, 0 failed; `cargo conformance check` (also with
+`--always-collect`, and with the release build) 166 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 166 verified, 0 stale. The bridge has only run on Linux,
+with Java 17, 21 and 27.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
 `errors/file_not_found` got the wording of Windows for a missing file. The CI
 runs since the fix (`7566a8c`, `d0b1434`, `b0673f6`, `439b187`, `8a7b2ff`, `141398d`,
-`9b114c8`, `38d3e53`, `2193d56`, `5261b08`, `9e55cd7`, `1276dde`, `aaf656b`, `6d57e98`, `3cf0f0a`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
+`9b114c8`, `38d3e53`, `2193d56`, `5261b08`, `9e55cd7`, `1276dde`, `aaf656b`, `6d57e98`, `3cf0f0a`, `dc87206`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
 GitHub had no runner, so those runs count as failed.
 
 ## Known limitations and issues
@@ -181,6 +200,11 @@ Verified on 2026-12-22:
   `@DelegatesTo`, `type`/`method`/`arguments` of a missing member's exception,
   and what `docs/compatibility.md` lists (for example `JsonGenerator`, script
   objects in `toJson`, `LocalDate.now()`, time zones, `Year`, `ChronoField`).
+- **Wrong method for a cast argument:** `x.f((byte) 1)` or `x.f('a' as char)` can
+  choose `f(Comparable)` where Apache Groovy chooses `f(int)` or `f(char)`. Concerns
+  classes of scripts and of Java. Older than the bridge. Not yet fixed.
+- **Bridge to Java:** `docs/compatibility.md` lists what is refused. Objects in the
+  JVM are only released at the end of the script.
 - **Accepted here, refused by Groovy:** `value.getProperty('name')` on objects of
   Java classes (`5.getProperty('class')`); Apache Groovy throws
   `MissingMethodException`. Not yet fixed.
@@ -214,7 +238,7 @@ Recorded in `docs/adr`: hand-written parser (0001), tree-walking interpreter
 before any bytecode (0002), handle-based heap with mark-sweep GC at safepoints
 (0003), Java's value types kept distinct (0004), single-threaded (0005),
 Apache-2.0 and a provisional name (0006), move to register bytecode in parts
-(0007). Decisions taken during development:
+(0007), a JVM in its own process for Java libraries (0008). Decisions taken during development:
 
 - **Unsupported, never wrong.** Where Groovy's exact behavior is not
   reproduced, the feature is refused (for example Java-rejected format flags,
@@ -315,8 +339,8 @@ Apache-2.0 and a provisional name (0006), move to register bytecode in parts
 ## Next steps
 
 - Check CI after every push.
-- Push the local commits when the maintainer asks.
-- Phase 7, the optional JVM bridge: propose a plan first.
+- Phase 7 step 3, after the maintainer's approval.
+- After the next push, check that CI passes with Java on all systems.
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
@@ -324,6 +348,29 @@ Apache-2.0 and a provisional name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-23** — Phase 7 step 2: scripts can use Java classes with
+  `--classpath`. New crate `jvm` (the process and its protocol, `Bridge.java` and its
+  embedded class) and `crates/interp/src/java.rs`. A Java class is a `Definition`
+  with `is_java`, and an object an `Instance` with its number in the JVM, so most
+  operators needed no new code. Everything that cannot cross over yet is refused.
+  248 expressions with a Java test library: 192 same as Groovy, 53 refused, the
+  time of day differs, and 2 show an older bug in the choice of methods (see Known
+  limitations). Found on the way: `<=>` of script objects returned what `compareTo`
+  gave instead of -1, 0 or 1; fixed. A script with one call of `commons-codec`
+  takes 41 ms (Groovy 627 ms), 200,000 calls of `Random.nextInt` 756 ms (Groovy
+  772 ms). `cargo speed` did not change by more than 5 %. Three new cases; those in
+  `tests/conformance/jvm` and two tests need Java 17. CI installs it with
+  `actions/setup-java` and compares `Bridge.class` with its source. `tempfile` is
+  now also a dependency of the program, for the directory from which the JVM loads
+  the class.
+- **2026-12-23** — Phase 7 step 1: prototype of the JVM bridge, a Rust program and
+  a Java program of about 120 lines each outside the repository. It called
+  `commons-codec`, and handled library errors, a missing class, nested closures,
+  output order, a stack overflow in Java and the end of the JVM. With Java 17, 21
+  and 27 the first result took 36–47 ms and calls 4–9 µs, within the limits. So the
+  JVM gets a process of its own instead of JNI (`docs/adr/0008`), which also needs
+  no unsafe code. `docs/architecture.md` claimed a value kind reserved for foreign
+  objects, which never existed; corrected. Only documents changed.
 - **2026-12-23** — Phase 6 closed by the maintainer. All code runs as bytecode with
   unchanged results, and the tree walker is gone, as the roadmap asked. Only
   documents changed.

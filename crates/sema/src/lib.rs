@@ -14,9 +14,11 @@ mod transform;
 pub use expression::is_closure_method;
 
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use rustgroovy_ast as ast;
 use rustgroovy_diagnostics::{Diagnostic, Span};
+use rustgroovy_jvm::Jvm;
 use rustgroovy_runtime::{Class, script_has_method};
 
 use scope::Scope;
@@ -26,8 +28,18 @@ type Result<T> = std::result::Result<T, Diagnostic>;
 /// Turns the syntax tree into a tree that can run. `class` is the name of the
 /// script's class, which is a part of the names of other classes.
 pub fn resolve(script: &ast::Script, class: &str) -> Result<hir::Program> {
+    resolve_with_java(script, class, None)
+}
+
+/// The same for a script that can use the classes of Java libraries.
+pub fn resolve_with_java(
+    script: &ast::Script,
+    class: &str,
+    java: Option<Rc<Jvm>>,
+) -> Result<hir::Program> {
     let mut resolved = Session {
         class: class.to_owned(),
+        imports: imports::Imports::new(java),
         ..Session::default()
     };
     resolved.add(script)?;
@@ -54,9 +66,10 @@ pub struct Session {
 
 impl Session {
     /// Starts without any code, in a class with this name.
-    pub fn new(class: &str) -> Self {
+    pub fn new(class: &str, java: Option<Rc<Jvm>>) -> Self {
         let mut session = Self {
             class: class.to_owned(),
+            imports: imports::Imports::new(java),
             ..Self::default()
         };
         session.program.kept = Some(0);

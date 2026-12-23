@@ -343,6 +343,17 @@ pub fn decapitalized(name: &str) -> String {
     }
 }
 
+/// Whether Groovy adds a method for a call on a value, which its class does not
+/// have in Java.
+pub fn adds_method(heap: &Heap, receiver: Value, name: &str, args: &[Value]) -> bool {
+    let args = classes(heap, args);
+    let members = receiver.class(heap).map(all_members).unwrap_or_default();
+    let mut methods = members
+        .into_iter()
+        .flat_map(|members| members.added.iter().chain(&members.hidden));
+    methods.any(|method| method.name == name && accepts(&method.params, &args))
+}
+
 /// Whether a class has a method with this name from a library.
 pub fn has_library_method(class: Class, name: &str) -> bool {
     let mut members = all_members(class).into_iter();

@@ -2,16 +2,19 @@
 
 mod repl;
 
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, BufWriter, IsTerminal, LineWriter, Write};
 use std::panic;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::rc::Rc;
 use std::thread;
 
 use clap::{Parser, Subcommand};
 use rustgroovy_diagnostics::{Diagnostic, Ending, SourceFile};
-use rustgroovy_interp::Options;
+use rustgroovy_interp::{Options, State};
+use rustgroovy_jvm::Jvm;
 
 /// Runs Groovy scripts without a JVM.
 #[derive(Parser)]
@@ -24,6 +27,11 @@ struct Cli {
     /// Run CODE instead of a file
     #[arg(short = 'e', value_name = "CODE")]
     code: Option<String>,
+
+    /// Let the script use the Java classes in these directories and JAR files.
+    /// Needs Java 17 or later, from `JAVA_HOME` or the `PATH`
+    #[arg(long, value_name = "PATHS", global = true)]
+    classpath: Option<OsString>,
 
     /// Write how the run ended to PATH as JSON (used by the conformance runner)
     #[arg(long, value_name = "PATH", hide = true, global = true)]
@@ -74,7 +82,8 @@ fn run(cli: Cli) -> Result<Ending, String> {
         let options = options("repl");
         return with_stack(|| {
             let mut out = LineWriter::new(io::stdout());
-            repl::run(&mut io::stdin().lock(), &mut out, &options)
+            let java = jvm(cli.classpath.as_deref());
+            repl::run(&mut io::stdin().lock(), &mut out, &options, java)
         })?
         .map(|()| Ending::Completed)
         .map_err(|e| format!("cannot read or write: {e}"));
@@ -88,7 +97,8 @@ fn run(cli: Cli) -> Result<Ending, String> {
     };
 
     let options = options(source.name());
-    let result = with_stack(|| execute(&source, check_only, &options))?;
+    let class_path = cli.classpath.as_deref();
+    let result = with_stack(|| execute(&source, check_only, &options, class_path))??;
     let ending = match result {
         Ok(()) => Ending::Completed,
         Err(diagnostic) => {
@@ -124,23 +134,42 @@ fn with_stack<T: Send>(call: impl FnOnce() -> T + Send) -> Result<T, String> {
     .map_err(|e| format!("cannot start a thread: {e}"))
 }
 
-/// Runs or checks a script.
-fn execute(source: &SourceFile, check_only: bool, options: &Options) -> Result<(), Diagnostic> {
-    let script = rustgroovy_parser::parse(source.text())?;
-    let program = rustgroovy_sema::resolve(&script, &options.class)?;
-    if check_only {
-        return Ok(());
+fn jvm(class_path: Option<&OsStr>) -> Option<Rc<Jvm>> {
+    class_path.map(|class_path| Rc::new(Jvm::new(class_path)))
+}
+
+/// Runs or checks a script. Fails with a message if there is no JVM for it.
+fn execute(
+    source: &SourceFile,
+    check_only: bool,
+    options: &Options,
+    class_path: Option<&OsStr>,
+) -> Result<Result<(), Diagnostic>, String> {
+    let java = jvm(class_path);
+    let script = rustgroovy_parser::parse(source.text());
+    let program = script.and_then(|script| {
+        rustgroovy_sema::resolve_with_java(&script, &options.class, java.clone())
+    });
+    if let Some(failure) = java.as_ref().and_then(|java| java.failure()) {
+        return Err(failure);
     }
+    let program = match program {
+        Ok(program) if !check_only => program,
+        program => return Ok(program.map(drop)),
+    };
     let stdout = io::stdout().lock();
     let mut out: Box<dyn Write> = if stdout.is_terminal() {
         Box::new(LineWriter::new(stdout))
     } else {
         Box::new(BufWriter::new(stdout))
     };
-    let result = rustgroovy_interp::run(&program, options, &mut out);
+    let result = State::new(java.clone()).run(&program, options, &mut out);
+    if let (Ok(_), Some(java)) = (&result, java) {
+        java.finish(&mut out);
+    }
     // Java ignores errors when printing as well.
     let _ = out.flush();
-    result
+    Ok(result.map(drop))
 }
 
 /// The class that Groovy would compile the script to.
