@@ -125,8 +125,6 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
   means, as in Apache Groovy. Refused are casts to interfaces, `Object` or `Number`
   if there are several methods, and a cast of null for a primitive parameter, as in
   `f((Integer) null)` for `f(int x)`.
-- If only null is given, a method for `BigInteger` or `BigDecimal` wins over one for
-  `Float`. Apache Groovy finds the first ambiguous and chooses `Float` in the second.
 - A constructor whose default value uses another parameter with a default value
   (`A(a, b = a + 1, c = b)`) works here as in a method. The compiler of Apache
   Groovy refuses it unless the value is just that parameter and its default is a

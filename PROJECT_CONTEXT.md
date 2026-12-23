@@ -98,8 +98,8 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `925ac4d` (casts in arguments) is pushed; array types are
-committed locally, not pushed. All code runs as bytecode, and the tree walker is gone.
+Groovy. Everything up to `e5e781e` (array types) is pushed; the choice of
+methods for null is fixed, committed locally, not pushed. All code runs as bytecode, and the tree walker is gone.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -179,15 +179,15 @@ Out of scope: `@Grab`, extending Java classes, closures called from other
 threads, Gradle and Jenkins.
 
 Last verified on 2026-12-23 on Linux: fmt and clippy clean; `cargo test
---workspace` 117 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 180 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 180 verified, 0 stale. Array types have only run on Linux, with
-Java 17, 21 and 27; everything before them also passed on Windows in CI.
+--workspace` 118 passed, 0 failed; `cargo conformance check` (also with
+`--always-collect`, and with the release build) 181 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 181 verified, 0 stale. The fix for null has only run on Linux,
+with Java 27; everything before them also passed on Windows in CI.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
 `errors/file_not_found` got the wording of Windows for a missing file. The CI
 runs since the fix (`7566a8c`, `d0b1434`, `b0673f6`, `439b187`, `8a7b2ff`, `141398d`,
-`9b114c8`, `38d3e53`, `2193d56`, `5261b08`, `9e55cd7`, `1276dde`, `aaf656b`, `6d57e98`, `3cf0f0a`, `dc87206`, `7e836e7`, `af08569`, `dfa41ac`, `669e1ed`, `925ac4d`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
+`9b114c8`, `38d3e53`, `2193d56`, `5261b08`, `9e55cd7`, `1276dde`, `aaf656b`, `6d57e98`, `3cf0f0a`, `dc87206`, `7e836e7`, `af08569`, `dfa41ac`, `669e1ed`, `925ac4d`, `e5e781e`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
 GitHub had no runner, so those runs count as failed.
 
 ## Known limitations and issues
@@ -200,11 +200,6 @@ Verified on 2026-12-22:
   `@DelegatesTo`, `type`/`method`/`arguments` of a missing member's exception,
   and what `docs/compatibility.md` lists (for example `JsonGenerator`, script
   objects in `toJson`, `LocalDate.now()`, time zones, `Year`, `ChronoField`).
-- **Null for `Float` or `BigDecimal`:** `f(null)` chooses `f(BigDecimal)` over
-  `f(Float)`; Apache Groovy chooses `Float`, and throws for `Float` and `BigInteger`.
-  Not yet fixed.
-- **`String.valueOf((Integer) null)`** returns null; Apache Groovy throws
-  `NullPointerException`. Not yet fixed.
 - **Bridge to Java:** `docs/compatibility.md` lists what is refused, for example
   a GString that a closure returns to Java. A call or callback gets slower with the size
   of the collections that both sides share.
@@ -356,6 +351,17 @@ Apache-2.0 and a provisional name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-23** — Fixed which method `f(null)` calls. All number classes are equally
+  far from null, and Groovy then drops a method that accepts more than another. `Float`
+  does not count as accepting `BigInteger` and `BigDecimal` there, and where two accept
+  each other (`Double` and `BigDecimal`, `Integer` and `BigInteger`) the first one is
+  dropped. "First" is the order of Groovy: superclasses first, then by the names of
+  the result and the parameters (`sorted_by`); constructors keep their order. Calls that
+  Groovy finds ambiguous are refused. `String.valueOf` of null that is cast to a number,
+  `Character`, `Boolean` or `char[]` throws `NullPointerException` now. The rules come from
+  the compiled `MetaClassHelper`, `MetaClassImpl` and `CachedMethod`; about 1,450 calls
+  with null show no difference. `cargo speed` is within 3 % of `e5e781e`. New case:
+  `objects/null_arguments`.
 - **2026-12-23** — Added array types: `int[] a`, `String[][]` for variables,
   parameters, fields and results, `new int[3]`, `new int[2][]`, `new int[]{1, 2}`,
   `as int[]`, casts, `instanceof`, `case int[]`. The rules come from the compiled code

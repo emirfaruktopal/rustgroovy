@@ -234,7 +234,7 @@ impl<'a> Interpreter<'a> {
         {
             return Ok(Some((function, used)));
         }
-        let overloads: Vec<Target<'a>> = functions
+        let mut overloads: Vec<Target<'a>> = functions
             .iter()
             .flat_map(|&index| {
                 let function = &program.functions[index];
@@ -244,6 +244,10 @@ impl<'a> Interpreter<'a> {
                     .map(move |used| (function, &used[..]))
             })
             .collect();
+        // The order only matters for null.
+        if self.stack[start..].contains(&Value::Null) {
+            overloads.sort_by_cached_key(sorted_by);
+        }
         let params: Vec<_> = overloads.iter().map(param_classes).collect();
         let params: Vec<&[Class]> = params.iter().map(|params| &params[..]).collect();
         let mut choice = self.choose(&params, start)?;
@@ -737,6 +741,13 @@ impl<'a> Interpreter<'a> {
         {
             return Ok(value);
         }
+        if let (Value::Class(Class::String), "valueOf", [Value::Null]) =
+            (receiver, name, &self.stack[start..])
+            && let Some((_, class)) = self.casts.iter().find(|(at, _)| *at == start)
+            && let Some(fault) = null_text(*class)
+        {
+            return Err(fault);
+        }
         let args = self.args(start);
         call_method(self, receiver, name, &args)
     }
@@ -903,6 +914,18 @@ fn param_classes((function, used): &Target<'_>) -> Vec<Class> {
     params.collect()
 }
 
+/// What Groovy sorts the methods of a class by that have the same name.
+pub(crate) fn sorted_by((function, used): &Target<'_>) -> (&'static str, usize, Vec<&'static str>) {
+    let returned = match function.returns {
+        hir::Returns::Void => "void",
+        hir::Returns::Value(class) => class.name(),
+    };
+    let names = used
+        .iter()
+        .map(|&param| function.params[param].class.name());
+    (returned, used.len(), names.collect())
+}
+
 /// The signatures of a method and of the variants with fewer parameters.
 pub(crate) fn signatures(function: &hir::Function) -> impl Iterator<Item = Signature<'_>> {
     function.overloads.iter().map(|used| Signature {
@@ -935,4 +958,27 @@ fn fits_in_java(heap: &Heap, arg: Value, class: Class) -> bool {
             Value::Float(_) => class == PrimitiveDouble,
             _ => false,
         }
+}
+
+/// What `String.valueOf` throws for null of a class that has a variant of its
+/// own.
+fn null_text(class: Class) -> Option<Box<Fault>> {
+    let method = match class {
+        Class::Long => "longValue",
+        Class::Float => "floatValue",
+        Class::Double => "doubleValue",
+        Class::Integer | Class::Short | Class::Byte | Class::Boolean | Class::Character => {
+            "intValue"
+        }
+        _ if Some(class) == Class::PrimitiveChar.array_of() => {
+            let message = "Cannot read the array length because \"value\" is null";
+            return Some(Fault::null_pointer(message));
+        }
+        _ => return None,
+    };
+    Some(Fault::null_pointer(format!(
+        "Cannot invoke \"java.lang.Number.{method}()\" because the return value of \
+         \"sun.invoke.util.ValueConversions.primitiveConversion(sun.invoke.util.Wrapper, \
+         Object, boolean)\" is null"
+    )))
 }

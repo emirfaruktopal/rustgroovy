@@ -13,7 +13,7 @@ use rustgroovy_sema::hir::{self, Action, OUTER_FIELD};
 use rustgroovy_stdlib::{call_method, get_property};
 
 use crate::bytecode::{Member, takes_registers};
-use crate::call::signatures;
+use crate::call::{signatures, sorted_by};
 use crate::names::is_missing_property;
 use crate::{Interpreter, default_value};
 
@@ -613,6 +613,19 @@ impl<'a> Interpreter<'a> {
             return Ok(None);
         }
         let program = self.program;
+        let mut sorted = Vec::new();
+        let mut candidates = candidates;
+        // The order only matters for null. The methods of superclasses are first.
+        if candidates.len() > 1 && self.stack[start..].contains(&Value::Null) {
+            sorted.extend_from_slice(candidates);
+            sorted.sort_by_cached_key(|&(class, method)| {
+                let function = &program.classes[class].methods[method].function;
+                let level = candidates.iter().position(|&(other, _)| other == class);
+                let used = function.overloads.last().map_or(&[][..], |used| used);
+                (std::cmp::Reverse(level), sorted_by(&(function, used)))
+            });
+            candidates = &sorted;
+        }
         let functions = candidates
             .iter()
             .map(|&(c, m)| &program.classes[c].methods[m].function);

@@ -1,0 +1,7 @@
+{
+  "script_hash": "f0f2035d6460d100",
+  "stdout": "Float\nBigDecimal\nInteger\n1\n1\nBigDecimal\nBigInteger\nFloat\nInteger\nDouble\nBigDecimal\nDouble\nCannot invoke \"java.lang.Number.intValue()\" because the return value of \"sun.invoke.util.ValueConversions.primitiveConversion(sun.invoke.util.Wrapper, Object, boolean)\" is null\nCannot invoke \"java.lang.Number.longValue()\" because the return value of \"sun.invoke.util.ValueConversions.primitiveConversion(sun.invoke.util.Wrapper, Object, boolean)\" is null\nCannot invoke \"java.lang.Number.doubleValue()\" because the return value of \"sun.invoke.util.ValueConversions.primitiveConversion(sun.invoke.util.Wrapper, Object, boolean)\" is null\nCannot invoke \"java.lang.Number.intValue()\" because the return value of \"sun.invoke.util.ValueConversions.primitiveConversion(sun.invoke.util.Wrapper, Object, boolean)\" is null\nCannot read the array length because \"value\" is null\nnull\nnull\n7\nnull\n",
+  "ending": {
+    "status": "completed"
+  }
+}

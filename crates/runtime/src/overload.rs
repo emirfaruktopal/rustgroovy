@@ -36,7 +36,7 @@ impl From<Option<Class>> for Argument {
 }
 
 /// Chooses the method for a call with these arguments. `methods` are the
-/// parameters of each method.
+/// parameters of each method, in the order that Groovy has them.
 pub fn choose(methods: &[&[Class]], args: &[Argument]) -> Choice {
     if args.is_empty() {
         return match methods {
@@ -93,14 +93,15 @@ pub fn choose(methods: &[&[Class]], args: &[Argument]) -> Choice {
             closest.push(index);
         }
     }
-    // Among equally close methods, one that accepts more than another loses.
+    // Among equally close methods, one that accepts more than another loses. If two
+    // accept each other, the first one does.
     let mut index = 0;
     while closest.len() > 1 && index < closest.len() {
         let wide = methods[closest[index]];
         let narrower = closest.iter().any(|&other| {
             let params = methods[other];
             let fits = |(wide, narrow): (&Class, &Class)| {
-                wide == narrow || methods::is_assignable(*wide, Some(narrow.boxed()))
+                wide == narrow || is_wider(*wide, narrow.boxed())
             };
             params != wide && wide.iter().zip(params).all(fits)
         });
@@ -119,6 +120,14 @@ pub fn choose(methods: &[&[Class]], args: &[Argument]) -> Choice {
 
 fn is_rest(params: &[Class]) -> bool {
     matches!(params, [only] if only.element().is_some())
+}
+
+/// Whether a parameter accepts all that another one does. Unlike for a call,
+/// `Float` does not accept the numbers that lose digits.
+fn is_wider(wide: Class, narrow: Class) -> bool {
+    let is_lossy =
+        wide.boxed() == Class::Float && matches!(narrow, Class::BigInteger | Class::BigDecimal);
+    !is_lossy && methods::is_assignable(wide, Some(narrow))
 }
 
 fn is_assignable(param: Class, arg: Option<Class>) -> bool {
@@ -386,6 +395,17 @@ mod tests {
         assert_eq!(method(methods, &[Some(Integer)]), 0);
         assert_eq!(method(methods, &[Some(Double)]), 0);
         assert_eq!(method(methods, &[Some(BigInteger)]), 1);
+    }
+
+    #[test]
+    fn breaks_ties_for_null() {
+        use Class::{BigDecimal, BigInteger, Double, Float, Integer};
+        assert_eq!(method(&[&[BigDecimal], &[Float]], &[None]), 1);
+        assert_eq!(method(&[&[Double], &[BigDecimal]], &[None]), 1);
+        assert_eq!(method(&[&[BigDecimal], &[Double]], &[None]), 1);
+        let methods: &[&[Class]] = &[&[Float], &[BigInteger]];
+        assert_eq!(choose(methods, &[None.into()]), Choice::Ambiguous);
+        assert_eq!(method(&[&[Integer], &[BigInteger]], &[None]), 1);
     }
 
     #[test]
