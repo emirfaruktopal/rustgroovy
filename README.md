@@ -1,3 +1,5 @@
+![rustgroovy: Groovy scripts without a JVM](assets/rustgroovy-banner.jpg)
+
 # rustgroovy
 
 A Groovy interpreter written in Rust that runs scripts without a JVM.

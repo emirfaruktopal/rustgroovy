@@ -374,6 +374,11 @@ licenses and the name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-23** — `README.md` starts with a banner, `assets/rustgroovy-banner.jpg`. The
+  maintainer had it and the logo in it made with Gemini. The logo combines the logos of Rust
+  and Apache Groovy, which are trademarks of others; no permission has been asked for. The
+  release archives contain `README.md` but not the picture. No checks were run.
+
 - **2026-12-23** — `README.md` now says that the conformance cases cover supported
   features and do not measure how much of Groovy is supported. That share has never been
   measured. Documents only, no checks were run.
