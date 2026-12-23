@@ -55,6 +55,16 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
   (`A(a, b = a + 1, c = b)`) works here as in a method. The compiler of Apache
   Groovy refuses it unless the value is just that parameter and its default is a
   constant.
+- A variable with a primitive type that a closure uses can hold null in Apache
+  Groovy (`double d = map.missing; def c = { d }`). Here it cannot: a `double`
+  becomes `NaN`, a `boolean` false, and other types throw
+  `GroovyCastException`.
+- `{ a, b = a -> }`, a default value right before the arrow, is refused, because
+  it is read as a lambda.
+- Exceptions of a few operators have another class or wording: a number `%`, `**`
+  or `*` a list, and `Integer + 1`. `e.class` of a missing method can be
+  `MissingMethodExceptionNoStack` in Apache Groovy and is always
+  `MissingMethodException` here.
 - `**` and `Math.pow` with fractions can differ in the last digit, because Java
   and Rust use different approximations.
 - "Possible solutions" in error messages can come in another order if several

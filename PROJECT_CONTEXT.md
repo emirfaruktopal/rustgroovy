@@ -56,7 +56,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/` — the crates above; integration tests in `crates/*/tests`.
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 160 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 161 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -94,9 +94,9 @@ pushes happen only on their explicit request, and commits carry no
 
 ## Status
 
-Current stage: **phase 6, step 11 of 12 done**: the last part of the move to
-bytecode (`docs/adr/0007`). Everything up to `6d57e98` is pushed; the fix of
-default values is committed locally, not pushed. All code runs as bytecode, and the tree walker is gone.
+Current stage: **phase 6, step 12 of 12**: the final comparison is done, and
+phase 6 stays open until the maintainer closes it. Everything up to `3cf0f0a` is
+pushed; the parser fixes of step 12 are committed locally, not pushed. All code runs as bytecode, and the tree walker is gone.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -154,17 +154,19 @@ results must not change, and no benchmark may get more than 5% slower:
     `objects` and `closures` should be at least 1.3× faster than `38d3e53`;
     if not, the rest of the move is reconsidered. They are 2.7× and 1.4× faster.
 11. The remaining expressions. The tree walker is removed. — done (`6d57e98`)
-12. Final comparison, and phase 6 is closed.
+12. Final comparison — done, not pushed. It found wrong results in the parser
+    (fixed) and with null in captured variables (open, see the known issues);
+    closing phase 6 is up to the maintainer.
 
 Last verified on 2026-12-23 on Linux: fmt and clippy clean; `cargo test
 --workspace` 113 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 160 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 160 verified, 0 stale.
+`--always-collect`, and with the release build) 161 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 161 verified, 0 stale.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
 `errors/file_not_found` got the wording of Windows for a missing file. The CI
 runs since the fix (`7566a8c`, `d0b1434`, `b0673f6`, `439b187`, `8a7b2ff`, `141398d`,
-`9b114c8`, `38d3e53`, `2193d56`, `5261b08`, `9e55cd7`, `1276dde`, `aaf656b`, `6d57e98`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
+`9b114c8`, `38d3e53`, `2193d56`, `5261b08`, `9e55cd7`, `1276dde`, `aaf656b`, `6d57e98`, `3cf0f0a`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
 GitHub had no runner, so those runs count as failed.
 
 ## Known limitations and issues
@@ -178,14 +180,16 @@ Verified on 2026-12-22:
   `@DelegatesTo`, `type`/`method`/`arguments` of a missing member's exception,
   and what `docs/compatibility.md` lists (for example `JsonGenerator`, script
   objects in `toJson`, `LocalDate.now()`, time zones, `Year`, `ChronoField`).
+- **Silently wrong: null in captured variables with a primitive type.** Groovy
+  keeps such a variable as an object, so it can be null. With `double d =
+  map.missing` and a closure that uses `d`, it is `NaN` here and null there; a
+  `boolean` is false here. Other types throw here. Not yet fixed.
 - **Accepted here, refused by Groovy:** `value.getProperty('name')` on objects of
   Java classes (`5.getProperty('class')`); Apache Groovy throws
   `MissingMethodException`. Not yet fixed.
 - **Wrong error:** a property that starts with a capital letter by mistake
   (`file.Directory`) throws `MissingPropertyException`; Apache Groovy finds the
   getter.
-- **`list.add` with `list.removeLast`** was about 19% slower in `d0b1434` than in
-  `7566a8c`; not measured again since.
 - **Slow on large collections:** `substring` and `indexOf` of a `StringBuilder`
   copy its text, `asImmutable()` copies the list, and `hashCode()` of a string is
   computed every time. The results are right.
@@ -314,14 +318,31 @@ Apache-2.0 and a provisional name (0006), move to register bytecode in parts
 ## Next steps
 
 - Check CI after every push.
-- Phase 6 step 12, the final comparison that closes the phase, after the
-  maintainer approves it.
+- Null in captured variables with a primitive type (see the known issues), then
+  the maintainer decides about closing phase 6.
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-23** — Phase 6 step 12: final comparison with Groovy 6.0.1. Medians of
+  3 runs with the start of the JVM, `d0b1434` (before phase 6) → `38d3e53` → now |
+  Groovy: `fib(32)` 2.13 → 0.86 → 0.24 s | 0.98; 20 million rounds of a loop 2.78 →
+  1.77 → 0.70 | 1.14; 6 million method calls 2.37 → 1.05 → 0.39 | 0.96; 2 million
+  map updates 3.62 → 2.07 → 1.63 | 1.21; `each` over 5 million numbers 0.55 → 0.31 →
+  0.25 | 1.35; `groupBy`, `findAll` and `sort` 0.53 → 0.50 → 0.45 | 1.34; start 1 ms |
+  1.0 s. Only the map updates are slower than in Groovy.
+  Random programs of the whole language were compared with Groovy itself. They
+  found errors in the parser, some of them silent: `as` and `instanceof` had the
+  level of `<`, so `3 > 2 as String` was `"true"` instead of `false`; `(a) + -2 ** 2`
+  read the `-` after `**`; `x as Integer < y` and `(m.a) + 1` were refused. New
+  case `core/type_operators`. After the fixes about 1,600 programs with classes,
+  methods and default values and 2,700 expressions without parentheses printed
+  the same; the remaining differences are listed in `docs/compatibility.md`. CI for
+  `3cf0f0a`: lint, Linux and Windows passed (160 cases, also with
+  `--always-collect`); the macOS job was cancelled without a machine.
 
 - **2026-12-23** — Default values that change or capture a parameter: `def f(a, b =
   (a = 5)) { a }` gave 5 for `f(1)`, and Groovy gives 1. The rule comes from the

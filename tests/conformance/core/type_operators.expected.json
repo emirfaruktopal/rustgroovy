@@ -1,0 +1,7 @@
+{
+  "script_hash": "68536e7cb33e519b",
+  "stdout": "false Boolean\ntrue Boolean\ntrue Boolean\ntrue Boolean\ntrue Boolean\ntrue Boolean\ntrue Boolean\nfalse Boolean\nfalse Boolean\ntrue Boolean\ntrue Boolean\n-1 Integer\ntrue Boolean\ntrue Boolean\ny String\n5 String\ntrue Boolean\ntrue Boolean\n3 String\n4 String\n-5 String\nfalse String\n[1, 2, 3] LinkedHashSet\ntrue Boolean\nCannot compare java.lang.Integer with value '1' and java.lang.Boolean with value 'true'\nCannot compare java.lang.Integer with value '1' and java.lang.Boolean with value 'false'\nfalse Boolean\ntrue Boolean\n9 Integer\n-20 Integer\n9 Integer\n10 Integer\n6 Integer\n1 Integer\n1 Integer\n1 Integer\n-20 Integer\n3 Integer\n1 Integer\n5 Integer\n",
+  "ending": {
+    "status": "completed"
+  }
+}

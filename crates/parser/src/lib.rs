@@ -259,10 +259,10 @@ impl Parser<'_> {
                 name.push('.');
                 name += &self.expect_name()?.0;
             }
-            if self.is_symbol(Symbol::Less) {
-                let Some(end) = self.after_type_arguments(0) else {
-                    return Err(self.unexpected());
-                };
+            // Without type arguments it is a comparison, as in `a as Long < b`.
+            if self.is_symbol(Symbol::Less)
+                && let Some(end) = self.after_type_arguments(0)
+            {
                 // Type arguments have no effect.
                 for _ in 0..end {
                     self.advance();

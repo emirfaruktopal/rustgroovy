@@ -17,12 +17,14 @@ mod level {
     pub const REGEX: u8 = 9;
     pub const EQUALITY: u8 = 10;
     pub const RELATION: u8 = 11;
-    pub const SHIFT: u8 = 12;
-    pub const SUM: u8 = 13;
-    pub const PRODUCT: u8 = 14;
-    pub const SIGN: u8 = 15;
-    pub const POWER: u8 = 16;
-    pub const NOT: u8 = 17;
+    /// `as` and `instanceof`
+    pub const TYPE: u8 = 12;
+    pub const SHIFT: u8 = 13;
+    pub const SUM: u8 = 14;
+    pub const PRODUCT: u8 = 15;
+    pub const SIGN: u8 = 16;
+    pub const POWER: u8 = 17;
+    pub const NOT: u8 = 18;
 }
 
 #[derive(Clone, Copy)]
@@ -283,9 +285,9 @@ impl Parser<'_> {
         let symbol = match &self.token().kind {
             TokenKind::Symbol(symbol) => *symbol,
             TokenKind::Keyword(Keyword::In) => return one(Binary(Op::In), level::RELATION),
-            TokenKind::Keyword(Keyword::As) => return one(Infix::As, level::RELATION),
+            TokenKind::Keyword(Keyword::As) => return one(Infix::As, level::TYPE),
             TokenKind::Keyword(Keyword::Instanceof) => {
-                return one(Infix::InstanceOf { negated: false }, level::RELATION);
+                return one(Infix::InstanceOf { negated: false }, level::TYPE);
             }
             _ => return None,
         };
@@ -311,7 +313,7 @@ impl Parser<'_> {
                 Some((Binary(Op::NotIn), level::RELATION, 2))
             }
             Symbol::Not if self.is_keyword_ahead(1, Keyword::Instanceof) => {
-                Some((Infix::InstanceOf { negated: true }, level::RELATION, 2))
+                Some((Infix::InstanceOf { negated: true }, level::TYPE, 2))
             }
             Symbol::Equal => one(Binary(Op::Equal), level::EQUALITY),
             Symbol::NotEqual => one(Binary(Op::NotEqual), level::EQUALITY),
@@ -374,6 +376,9 @@ impl Parser<'_> {
             Symbol::Plus => self.unary(UnaryOp::Plus, level::SIGN)?,
             Symbol::Minus => match self.negative_number()? {
                 Some(literal) => ExprKind::Literal(literal),
+                None if self.follows_name_in_parentheses() => {
+                    self.unary(UnaryOp::Minus, level::NOT)?
+                }
                 None => self.unary(UnaryOp::Minus, level::SIGN)?,
             },
             Symbol::Increment | Symbol::Decrement => {
@@ -390,7 +395,9 @@ impl Parser<'_> {
                 return self.unsupported("`(x) in (y)`, which Groovy takes for a cast");
             }
             Symbol::ParenOpen if self.casts_to_intersection() => {
-                return self.unsupported("`(x & y)` before a value, which Groovy takes for a cast");
+                return self.unsupported(
+                    "`(x & y)` or `(x.y)` before a value, which Groovy takes for a cast",
+                );
             }
             Symbol::ParenOpen if self.cast_starts() => {
                 self.advance();
@@ -414,6 +421,39 @@ impl Parser<'_> {
     fn unary(&mut self, op: UnaryOp, level: u8) -> Result<ExprKind> {
         self.advance();
         Ok(ExprKind::Unary(op, self.operand(level)?))
+    }
+
+    /// Whether `(x) +` or `(x) -` is in front of this `-`. Groovy starts to read
+    /// that as a cast, and the `-` then binds more tightly than `**`.
+    fn follows_name_in_parentheses(&self) -> bool {
+        let mut before = self.tokens[..self.at].iter().rev().map(|token| &token.kind);
+        if !matches!(
+            before.next(),
+            Some(TokenKind::Symbol(Symbol::Plus | Symbol::Minus))
+        ) || before.next() != Some(&TokenKind::Symbol(Symbol::ParenClose))
+        {
+            return false;
+        }
+        loop {
+            if !matches!(before.next(), Some(TokenKind::Name(_))) {
+                return false;
+            }
+            match before.next() {
+                Some(TokenKind::Symbol(Symbol::Dot)) => {}
+                Some(TokenKind::Symbol(Symbol::ParenOpen)) => break,
+                _ => return false,
+            }
+        }
+        // `f(x) + -y` is a call.
+        !matches!(
+            before.next(),
+            Some(
+                TokenKind::Name(_)
+                    | TokenKind::Symbol(
+                        Symbol::ParenClose | Symbol::BracketClose | Symbol::BraceClose
+                    )
+            )
+        )
     }
 
     /// Takes a `-` and a number, if they form a literal by themselves.
@@ -469,10 +509,11 @@ impl Parser<'_> {
             && self.is_symbol_ahead(length + 3, Symbol::ParenOpen)
     }
 
-    /// Whether this is `(x & y)` in front of a value. Groovy reads it as a cast
-    /// to several types.
+    /// Whether this is `(x & y)` or `(x.y)` in front of a value. Groovy reads it
+    /// as a cast, but takes `(x.y) + 1` for a sum.
     fn casts_to_intersection(&self) -> bool {
         let mut length = 0;
+        let mut types = 0;
         loop {
             length += 1;
             while self.is_symbol_ahead(1 + length, Symbol::Dot) {
@@ -481,17 +522,24 @@ impl Parser<'_> {
             if self.name_ahead(length).is_none() {
                 return false;
             }
+            types += 1;
             length += 1;
             if !self.is_symbol_ahead(length, Symbol::BitAnd) {
                 break;
             }
         }
-        let is_operator = [Keyword::As, Keyword::In]
-            .iter()
-            .any(|keyword| self.is_keyword_ahead(length + 1, *keyword));
-        length > 2
-            && self.is_symbol_ahead(length, Symbol::ParenClose)
-            && (is_operator || self.castable(length + 1))
+        let next = length + 1;
+        let is_cast = if types > 1 {
+            self.is_keyword_ahead(next, Keyword::As)
+                || self.is_keyword_ahead(next, Keyword::In)
+                || self.castable(next)
+        } else {
+            self.castable(next)
+                && !self.is_symbol_ahead(next, Symbol::Plus)
+                && !self.is_symbol_ahead(next, Symbol::Minus)
+                && !self.cast_starts()
+        };
+        length > 2 && self.is_symbol_ahead(length, Symbol::ParenClose) && is_cast
     }
 
     /// Whether `(` starts a cast. Groovy decides this by the case of the name.
