@@ -1,0 +1,115 @@
+# Builds and tests the program for Linux and Windows. For a tag such as
+# `v0.1.0` it also makes a draft release, which only maintainers see until one
+# of them publishes it.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            system: x86_64-linux
+            program: rustgroovy
+          - os: windows-latest
+            system: x86_64-windows
+            program: rustgroovy.exe
+    runs-on: ${{ matrix.os }}
+    env:
+      PROGRAM: target/release/${{ matrix.program }}
+      # The C library of this image is old, so that the program starts on older
+      # systems too.
+      IMAGE: quay.io/pypa/manylinux_2_28_x86_64@sha256:70ef1f19865cfe172f19bc340a8937d119f29a00822803ae3f1880a6e5ae4de7
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: rustup toolchain install
+
+      - name: Build for Linux
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" \
+            --volume "$PWD:$PWD" --workdir "$PWD" \
+            --volume "$HOME/.cargo:$HOME/.cargo" --volume "$HOME/.rustup:$HOME/.rustup" \
+            --env HOME --env PROGRAM "$IMAGE" sh -ec '
+              PATH=$HOME/.cargo/bin:$PATH
+              cargo build --release --locked --package rustgroovy-cli
+              "$PROGRAM" -e "println 6 * 7"'
+      - name: Build for Windows
+        if: runner.os == 'Windows'
+        env:
+          # Otherwise the program needs a DLL that Windows does not come with.
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          cargo build --release --locked --package rustgroovy-cli
+          if grep --quiet --ignore-case --text vcruntime140 "$PROGRAM"; then exit 1; fi
+
+      - run: cargo conformance check --bin "$PROGRAM"
+      - run: cargo conformance check --bin "$PROGRAM" --always-collect
+
+      - name: Pack
+        run: |
+          version=$("$PROGRAM" --version | tr -d '\r' | cut -d ' ' -f 2)
+          if [[ $GITHUB_REF_TYPE == tag && $GITHUB_REF_NAME != "v$version" ]]; then
+            echo "::error::the tag $GITHUB_REF_NAME does not fit version $version"
+            exit 1
+          fi
+          name=rustgroovy-$version-${{ matrix.system }}
+          mkdir -p "dist/$name"
+          cp "$PROGRAM" README.md CHANGELOG.md LICENSE NOTICE THIRD-PARTY-LICENSES.md \
+            "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "dist/$name"
+          cd dist
+          if [[ $RUNNER_OS == Windows ]]; then
+            7z a "$name.zip" "$name"
+          else
+            tar --create --gzip --file "$name.tar.gz" "$name"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.system }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+          if-no-files-found: error
+
+  draft:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Make the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          awk -v version="${GITHUB_REF_NAME#v}" \
+            '/^## /{found = $2 == version; next} found' CHANGELOG.md > notes.md
+          grep --quiet . notes.md
+          cd dist
+          sha256sum rustgroovy-* > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+            --title "$GITHUB_REF_NAME" --notes-file ../notes.md rustgroovy-* SHA256SUMS

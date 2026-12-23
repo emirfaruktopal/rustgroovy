@@ -63,3 +63,12 @@ the `PATH`.
 
 Scripts must give the same output every time, and must not call `System.exit`,
 because all cases share one JVM while recording.
+
+## Releases
+
+1. Set the version in `Cargo.toml`, run `cargo check` for `Cargo.lock`, and give
+   the version a heading `## x.y.z` in `CHANGELOG.md`.
+2. Run the workflow `Release` by hand to build and test the programs without a
+   release.
+3. Push the tag `vx.y.z`. The workflow makes a draft release with the programs.
+4. Try the files, then publish the draft on GitHub.

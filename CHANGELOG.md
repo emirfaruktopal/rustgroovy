@@ -20,7 +20,8 @@ yet" message and exit code 3.
 
 Not supported are, among others, static imports, `@Grab`, threads, script classes
 that extend Java classes, and most of the Java library without `--classpath`.
-[docs/compatibility.md](docs/compatibility.md) lists the known differences.
+[docs/compatibility.md](https://github.com/emirfaruktopal/rustgroovy/blob/main/docs/compatibility.md)
+lists the known differences.
 
 It is developed and tested on Linux and Windows. It has not been tested on macOS
 lately.

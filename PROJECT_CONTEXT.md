@@ -68,7 +68,8 @@ the `Host` trait (`docs/architecture.md`).
   (`docs/adr/0001`–`0008`), and the first approved plan in Turkish
   (`docs/tr/plan.md`, not updated).
 - `.github/workflows/ci.yml` (fmt, clippy, tests and conformance on Linux,
-  macOS and Windows) and `oracle.yml` (checks records against a real Groovy).
+  macOS and Windows), `oracle.yml` (checks records against a real Groovy) and
+  `release.yml` (programs for Linux and Windows, draft releases).
 - `CLAUDE.md` — working rules for agents. It is the maintainer's untracked
   file and must not be committed or edited.
 
@@ -100,8 +101,8 @@ pushes happen only on their explicit request, and commits carry no
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
 Groovy. Everything up to `6cf726f` (methods for null) is pushed. The first
-release, `0.1.0`, is being prepared: step 1 of 4 is committed locally, not
-pushed. All code runs as bytecode, and the tree walker is gone.
+release, `0.1.0`, is being prepared: step 1 of 4 is pushed (`0626850`),
+step 2 is written and being tried on GitHub. All code runs as bytecode, and the tree walker is gone.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -189,7 +190,7 @@ passed on Windows in CI.
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
 `errors/file_not_found` got the wording of Windows for a missing file. The CI
 runs since the fix (`7566a8c`, `d0b1434`, `b0673f6`, `439b187`, `8a7b2ff`, `141398d`,
-`9b114c8`, `38d3e53`, `2193d56`, `5261b08`, `9e55cd7`, `1276dde`, `aaf656b`, `6d57e98`, `3cf0f0a`, `dc87206`, `7e836e7`, `af08569`, `dfa41ac`, `669e1ed`, `925ac4d`, `e5e781e`, `6cf726f`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
+`9b114c8`, `38d3e53`, `2193d56`, `5261b08`, `9e55cd7`, `1276dde`, `aaf656b`, `6d57e98`, `3cf0f0a`, `dc87206`, `7e836e7`, `af08569`, `dfa41ac`, `669e1ed`, `925ac4d`, `e5e781e`, `6cf726f`, `0626850`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
 GitHub had no runner, so those runs count as failed.
 
 ## Known limitations and issues
@@ -348,11 +349,9 @@ Apache-2.0 and the name (0006), move to register bytecode in parts
 - First release `0.1.0`, as planned with the maintainer on 2026-12-23, who approves
   each step before it starts:
   1. Version, name decision, release notes, licenses — done
-  2. A workflow that builds the program for Linux and Windows from a tag, tests it
-     and makes a draft release. The Linux program must also start on older systems;
-     one built here needs glibc 2.39.
-     The archive must contain `LICENSE`, `NOTICE`, `THIRD-PARTY-LICENSES.md` and
-     `COPYRIGHT-library.html` of the Rust toolchain. — planned
+  2. `.github/workflows/release.yml` — written, has not run on GitHub yet. A tag
+     builds and tests the program for Linux and Windows and makes a draft release;
+     started by hand, it only builds and tests.
   3. Try the files, add a download section to the README, publish — planned
   4. crates.io, only after a separate decision — planned
 - Rerun the macOS job when GitHub has runners.
@@ -362,6 +361,14 @@ Apache-2.0 and the name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-23** — Release step 2: the workflow `release.yml`. The Linux program is
+  built in the image `manylinux_2_28`, because a program built on a current system
+  asks for its C library (glibc 2.34, and optionally 2.39); it should start with
+  glibc 2.28 or later. The Windows program contains the C runtime of Microsoft, so
+  that it needs no other DLL. Both run all conformance cases as release builds, which
+  CI did not do. The steps for Linux, the archive, the check of the tag and the notes
+  were run here, with another image and without GitHub. Not tried yet: the
+  workflow on GitHub, the real image and everything on Windows.
 - **2026-12-23** — Release step 1: version `0.1.0`, `CHANGELOG.md` and
   `THIRD-PARTY-LICENSES.md`. The maintainer keeps the name `rustgroovy` despite the
   trademark policy of the ASF (0006); the README now says at the top that the project
