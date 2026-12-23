@@ -94,10 +94,10 @@ pushes happen only on their explicit request, and commits carry no
 
 ## Status
 
-Current stage: **phase 6, step 12 of 12**: the final comparison is done, and
-phase 6 stays open until the maintainer closes it. Everything up to `3cf0f0a` is
+Current stage: **phase 6 is done**; the maintainer closed it on 2026-12-23. Phase 7
+has no plan yet and needs the maintainer's approval. Everything up to `3cf0f0a` is
 pushed; the parser fixes of step 12 (`a8aa526`), and the fixes of null in captured
-variables (`3a1c7c1`) and of `?:` are committed locally, not pushed. All code
+variables (`3a1c7c1`) and of `?:` (`c0e91e6`) are committed locally, not pushed. All code
 runs as bytecode, and the tree walker is gone.
 
 | Phase | Scope | State |
@@ -108,7 +108,7 @@ runs as bytecode, and the tree walker is gone.
 | 3 | Classes, inheritance, dispatch, properties, enums, exceptions, power assertions | Done |
 | 4 | Object hooks, `metaClass`, categories, traits, `@Canonical`, `@Immutable`, sample DSLs | Done |
 | 5 | JSON, files, dates, formatting | Done |
-| 6 | Profiling; move to bytecode, as the prototype was 1.5× faster or more | In progress |
+| 6 | Profiling; move to bytecode, as the prototype was 1.5× faster or more | Done |
 | 7 | Optional JVM bridge | Not started |
 
 Phase 5 steps, as approved by the maintainer on 2026-12-19:
@@ -157,8 +157,7 @@ results must not change, and no benchmark may get more than 5% slower:
     if not, the rest of the move is reconsidered. They are 2.7× and 1.4× faster.
 11. The remaining expressions. The tree walker is removed. — done (`6d57e98`)
 12. Final comparison — done, not pushed. It found wrong results in the parser and
-    with null in captured variables and in `?:` (all fixed);
-    closing phase 6 is up to the maintainer.
+    with null in captured variables and in `?:` (all fixed).
 
 Last verified on 2026-12-23 on Linux: fmt and clippy clean; `cargo test
 --workspace` 113 passed, 0 failed; `cargo conformance check` (also with
@@ -316,7 +315,8 @@ Apache-2.0 and a provisional name (0006), move to register bytecode in parts
 ## Next steps
 
 - Check CI after every push.
-- The maintainer decides about closing phase 6.
+- Push the local commits when the maintainer asks.
+- Phase 7, the optional JVM bridge: propose a plan first.
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
@@ -324,6 +324,9 @@ Apache-2.0 and a provisional name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-23** — Phase 6 closed by the maintainer. All code runs as bytecode with
+  unchanged results, and the tree walker is gone, as the roadmap asked. Only
+  documents changed.
 - **2026-12-23** — Types of both results of `?:`. Groovy converts them to a common
   number type, but its compiler knows the types of operators only in the classes
   of closures (`OptimizingStatementWriter.OptVisitor`): with an `int v`,
