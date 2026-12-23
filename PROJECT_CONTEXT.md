@@ -374,6 +374,10 @@ licenses and the name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-23** — Shortened `README.md`: no uninstalling, no links to the finished roadmap
+  and the first plan, no commands that `CONTRIBUTING.md` has. The related projects became
+  credits, together with Apache Groovy. Documents only, no checks were run.
+
 - **2026-12-23** — `README.md` starts with a banner, `assets/rustgroovy-banner.jpg`. The
   maintainer had it and the logo in it made with Gemini. The logo combines the logos of Rust
   and Apache Groovy, which are trademarks of others; no permission has been asked for. The

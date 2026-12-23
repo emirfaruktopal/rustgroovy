@@ -49,10 +49,6 @@ This needs a current stable Rust toolchain from [rustup](https://rustup.rs/). It
 cargo install --git https://github.com/emirfaruktopal/rustgroovy rustgroovy-cli
 ```
 
-### Uninstalling
-
-Delete the program. It keeps no settings or other files.
-
 ## Features
 
 - **Language:** Closures, classes, interfaces, traits, enums, records, exceptions, arrays, GStrings, ranges, regular expressions, `switch` as a value, static imports, and `assert` with the values of its condition.
@@ -106,24 +102,15 @@ Short scripts gain the most. In long computations the JVM compiles the code and 
 - [Compatibility and how it is tested](docs/compatibility.md)
 - [Architecture](docs/architecture.md) and [design decisions](docs/adr)
 - [Changes in each version](CHANGELOG.md)
-- [Roadmap](docs/roadmap.md)
-- [Türkçe: onaylanan ilk plan](docs/tr/plan.md)
-
-## Related Projects
-
-- [groovyrs](https://github.com/MenkeTechnologies/groovyrs) also runs Groovy without a JVM, as a frontend for the fusevm virtual machine.
-- [Ristretto](https://github.com/theseus-rs/ristretto) is a JVM written in Rust that states it can run Groovy.
 
 ## Contributing
 
 Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup, the checks and how to add a conformance case, and follow our [Code of Conduct](CODE_OF_CONDUCT.md).
 
-```sh
-cargo test
-cargo conformance check    # Compare with the recorded results of Apache Groovy
-```
+## Credits
 
-Neither needs Groovy, but the tests of `--classpath` need Java 17 or later.
+- [Apache Groovy](https://groovy-lang.org/) defines the language and the results that this project follows. Some parts are translated from its source code, see [NOTICE](NOTICE).
+- [groovyrs](https://github.com/MenkeTechnologies/groovyrs), which also runs Groovy without a JVM, and [Ristretto](https://github.com/theseus-rs/ristretto), a JVM written in Rust, were studied while this project was planned.
 
 ## License
 
