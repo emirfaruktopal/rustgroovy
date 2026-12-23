@@ -32,6 +32,20 @@ It will not run Gradle builds, Jenkins pipelines, Spock, Grails or `@Grab`:
 those need a JVM. It also does not aim to beat a warmed-up JVM in long
 computations. [Compatibility](docs/compatibility.md) has the details.
 
+## Download
+
+The [releases](https://github.com/emirfaruktopal/rustgroovy/releases) have the
+program for 64-bit Linux (`.tar.gz`) and Windows (`.zip`). Unpack the archive and
+run the program in a terminal:
+
+```sh
+./rustgroovy script.groovy    # on Windows: .\rustgroovy.exe script.groovy
+```
+
+The Windows program is not signed, so Windows may warn when it starts for the
+first time. `SHA256SUMS` has the checksums of the archives. On other systems,
+build it yourself.
+
 ## Building
 
 You need a current stable Rust toolchain from [rustup](https://rustup.rs/).

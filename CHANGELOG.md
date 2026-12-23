@@ -1,6 +1,6 @@
 # Changes
 
-## 0.1.0 (not released yet)
+## 0.1.0 (2026-12-23)
 
 The first version. It runs a subset of Groovy without a JVM and is checked
 against Apache Groovy 6.0.1. What it does not support ends with a "not supported

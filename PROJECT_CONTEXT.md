@@ -101,8 +101,8 @@ pushes happen only on their explicit request, and commits carry no
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
 Groovy. Everything up to `6cf726f` (methods for null) is pushed. The first
-release, `0.1.0`, is being prepared: step 1 of 4 is pushed (`0626850`),
-step 2 is written and being tried on GitHub. All code runs as bytecode, and the tree walker is gone.
+release, `0.1.0`, is being prepared: steps 1 and 2 of 4 are pushed (`0626850`,
+`7d68e1e`); step 3 is a draft release until the maintainer publishes it. All code runs as bytecode, and the tree walker is gone.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -190,7 +190,7 @@ passed on Windows in CI.
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
 `errors/file_not_found` got the wording of Windows for a missing file. The CI
 runs since the fix (`7566a8c`, `d0b1434`, `b0673f6`, `439b187`, `8a7b2ff`, `141398d`,
-`9b114c8`, `38d3e53`, `2193d56`, `5261b08`, `9e55cd7`, `1276dde`, `aaf656b`, `6d57e98`, `3cf0f0a`, `dc87206`, `7e836e7`, `af08569`, `dfa41ac`, `669e1ed`, `925ac4d`, `e5e781e`, `6cf726f`, `0626850`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
+`9b114c8`, `38d3e53`, `2193d56`, `5261b08`, `9e55cd7`, `1276dde`, `aaf656b`, `6d57e98`, `3cf0f0a`, `dc87206`, `7e836e7`, `af08569`, `dfa41ac`, `669e1ed`, `925ac4d`, `e5e781e`, `6cf726f`, `0626850`, `7d68e1e`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
 GitHub had no runner, so those runs count as failed.
 
 ## Known limitations and issues
@@ -349,10 +349,11 @@ Apache-2.0 and the name (0006), move to register bytecode in parts
 - First release `0.1.0`, as planned with the maintainer on 2026-12-23, who approves
   each step before it starts:
   1. Version, name decision, release notes, licenses — done
-  2. `.github/workflows/release.yml` — written, has not run on GitHub yet. A tag
-     builds and tests the program for Linux and Windows and makes a draft release;
-     started by hand, it only builds and tests.
-  3. Try the files, add a download section to the README, publish — planned
+  2. `.github/workflows/release.yml` — done (`7d68e1e`). A tag builds and tests the
+     program for Linux and Windows and makes a draft release; started by hand, it only
+     builds and tests.
+  3. Release notes and a download section in the README — done. The tag `v0.1.0`
+     makes the draft; the maintainer publishes it.
   4. crates.io, only after a separate decision — planned
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
@@ -361,6 +362,11 @@ Apache-2.0 and the name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-23** — Release step 3: the date in `CHANGELOG.md` and a download section in
+  the README. Before that, the release workflow ran on GitHub by hand
+  (`7d68e1e`): both programs pass 181 of 181 cases, also with `--always-collect`. The
+  Linux program asks for glibc 2.17 only, started on Debian 12 and Fedora 41, and is as
+  fast as one built here (within 5 %).
 - **2026-12-23** — Release step 2: the workflow `release.yml`. The Linux program is
   built in the image `manylinux_2_28`, because a program built on a current system
   asks for its C library (glibc 2.34, and optionally 2.39); it should start with
