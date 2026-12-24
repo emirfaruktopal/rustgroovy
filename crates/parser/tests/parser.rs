@@ -106,6 +106,7 @@ fn expr(e: &Expr) -> String {
         ExprKind::Or(a, b) => format!("(Or {} {})", expr(a), expr(b)),
         ExprKind::Ternary(a, b, c) => format!("(if {} {} {})", expr(a), expr(b), expr(c)),
         ExprKind::Elvis(a, b) => format!("(?: {} {})", expr(a), expr(b)),
+        ExprKind::ElvisAssign(a, b) => format!("(?= {} {})", expr(a), expr(b)),
         ExprKind::Assign { op, target, value } => match op {
             Some(op) => format!("({op:?}= {} {})", expr(target), expr(value)),
             None => format!("(= {} {})", expr(target), expr(value)),

@@ -1,5 +1,15 @@
 # Changes
 
+## Unreleased
+
+- `?=`, as in `name ?= 'default'`.
+- `inspect()`, which shows strings in quotes.
+- A property whose name starts with a capital letter, as in `file.Directory`, is found when
+  it is read. Setting one, as in `point.X = 1`, throws a `MissingPropertyException`.
+  Before, it set `x`.
+- `getProperty('name')` on objects that do not have this method in Groovy, such as numbers
+  and strings, throws a `MissingMethodException`. Before, it returned the property.
+
 ## 0.1.2 (2026-12-24)
 
 - Reading dates and times with a pattern works in cases that were refused before: a text

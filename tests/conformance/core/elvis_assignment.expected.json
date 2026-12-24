@@ -1,0 +1,9 @@
+{
+  "script_hash": "854ddafa29ff6922",
+  "stdout": "[5, x, x, x]\n2 2.5 java.lang.Double\n3 3.0 java.lang.Double\njava.lang.String\nfilled 4\nstatic\n[self, get, self, set 1, self, get, self, set 1] 1 7\n[9, 2, 8, null, end] 1\n[b:y, c:1, a:x]\n[2, 1]\n1\nnull 1\n1\nclosure\n8\nset\n",
+  "ending": {
+    "status": "exception",
+    "class": "groovy.lang.MissingPropertyException",
+    "message": "No such property: missing for class: elvis_assignment\nPossible solutions: binding"
+  }
+}

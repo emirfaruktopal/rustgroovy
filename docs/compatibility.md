@@ -188,9 +188,8 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
   system gives `3,14`.
 - `File.deleteDir()` removes a symbolic link inside the directory but not what it
   points to. Apache Groovy also empties a directory behind a link.
-- Properties whose name starts with a capital letter by mistake, as in
-  `file.Directory`, throw `MissingPropertyException`. Apache Groovy finds the
-  getter.
+- `getProperty('a')` on a record returns the component. Apache Groovy throws a
+  `MissingMethodException`.
 - `switch (x) { ... }.method()` and `case 1 -> x -> x + 1` are accepted. Apache Groovy
   finds a syntax error there.
 - `new P(null)` for a record with one component throws a `NullPointerException` with

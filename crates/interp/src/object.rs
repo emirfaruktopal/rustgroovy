@@ -7,7 +7,7 @@ use rustgroovy_ast::Visibility;
 use rustgroovy_runtime::{
     Array, Choice, Class, ClassKind, Fault, Instance, Object, Result, Value, capitalized, cast,
     cast_argument, decapitalized, entry_value, has_library_method, has_method, items_of,
-    library_overloads, missing_in_class, missing_in_object, to_text, type_list,
+    library_overloads, missing_in_class, missing_in_object, other_spelling, to_text, type_list,
 };
 use rustgroovy_sema::hir::{self, Action, OUTER_FIELD};
 use rustgroovy_stdlib::{call_method, get_property};
@@ -506,6 +506,13 @@ impl<'a> Interpreter<'a> {
         if is_class && let Some(value) = self.call_on_enum(index, name, start)? {
             return Ok(Some(value));
         }
+        if !is_class
+            && let ("getProperty", [property]) = (name, &args[..])
+            && property.is_text(&self.state.heap)
+        {
+            let property = to_text(self, *property)?.to_output();
+            return self.read_property(receiver, &property).map(Some);
+        }
         if has_method(&self.state.heap, receiver, name, &args) {
             return self.call_library(receiver, name, start).map(Some);
         }
@@ -908,7 +915,10 @@ impl<'a> Interpreter<'a> {
     #[inline(never)]
     pub(crate) fn writable(&self, index: usize, name: &str) -> Member<'a> {
         let own = self.code(index);
-        if name == "metaClass" || self.declares(own.class, "setProperty") {
+        if name == "metaClass"
+            || self.declares(own.class, "setProperty")
+            || self.is_only_read(index, name, false)
+        {
             return Member::Other;
         }
         let setters = self.methods(index, &format!("set{}", capitalized(name)), false);
@@ -930,6 +940,12 @@ impl<'a> Interpreter<'a> {
             }
             _ => Member::Other,
         }
+    }
+
+    /// Whether a name with a capital letter finds a property only when it is
+    /// read, because `setName` belongs to `name`.
+    fn is_only_read(&self, index: usize, name: &str, only_static: bool) -> bool {
+        other_spelling(name).is_some() && self.visible_field(index, name, only_static).is_none()
     }
 
     fn has_member_property(&self, index: usize, name: &str, only_static: bool) -> bool {
@@ -965,6 +981,15 @@ impl<'a> Interpreter<'a> {
             }));
         }
         let code = self.code(index);
+        if let Some(other) = other_spelling(name)
+            && (self.has_member_property(index, &other, is_class)
+                || match is_class {
+                    true => matches!(&*other, "name" | "simpleName"),
+                    false => rustgroovy_runtime::has_property(code.class.library_class(), &other),
+                })
+        {
+            return self.read_member(receiver, &other);
+        }
         match name {
             "MIN_VALUE" | "MAX_VALUE" if is_class && is_enum(code.class) && code.constants > 0 => {
                 let slot = if name == "MIN_VALUE" {
@@ -1053,6 +1078,9 @@ impl<'a> Interpreter<'a> {
         if self.write_added(receiver, name, value, &has_own)? {
             return Ok(true);
         }
+        if self.is_only_read(index, name, is_class) {
+            return self.write_missing(receiver, index, is_class, name, value);
+        }
         let setter = format!("set{}", capitalized(name));
         let setters = self.methods(index, &setter, is_class);
         let program = self.program;
@@ -1099,6 +1127,18 @@ impl<'a> Interpreter<'a> {
                 format!("Cannot set read-only property: {name} for class: {class}"),
             ));
         }
+        self.write_missing(receiver, index, is_class, name, value)
+    }
+
+    /// Writes a property that the class does not have itself.
+    fn write_missing(
+        &mut self,
+        receiver: Value,
+        index: usize,
+        is_class: bool,
+        name: &str,
+        value: Value,
+    ) -> Result<bool> {
         if !is_class {
             for hook in ["set", "propertyMissing"] {
                 if self

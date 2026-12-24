@@ -129,7 +129,7 @@ impl Resolver<'_> {
             E::Assign {
                 op: None, target, ..
             } if matches!(target.kind, E::Name(_)) => assertion.next_token(end(target)),
-            E::Assign { .. } | E::Step { .. } => {
+            E::Assign { .. } | E::ElvisAssign(..) | E::Step { .. } => {
                 assertion.missing = Some(
                     "the message of a failed `assert` with `++`, `--` or an assignment \
                      other than `x = y`",

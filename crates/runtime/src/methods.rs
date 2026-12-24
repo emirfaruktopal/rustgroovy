@@ -373,6 +373,16 @@ pub fn decapitalized(name: &str) -> String {
     }
 }
 
+/// The property that Groovy reads for a name with a capital letter, such as
+/// `name` for `Name`, if there is none with the name itself.
+pub fn other_spelling(name: &str) -> Option<String> {
+    if !name.starts_with(char::is_uppercase) {
+        return None;
+    }
+    let other = decapitalized(name);
+    (other != name && !matches!(&*other, "class" | "metaClass")).then_some(other)
+}
+
 /// Whether Groovy adds a method for a call on a value, which its class does not
 /// have in Java.
 pub fn adds_method(heap: &Heap, receiver: Value, name: &str, args: &[Value]) -> bool {

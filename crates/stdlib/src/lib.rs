@@ -32,8 +32,9 @@ pub use printf::sprintf;
 use rustgroovy_runtime::{
     BigDecimal, Buffer, Class, Fault, GString, Heap, Host, List, Object, Operator, Result, Table,
     TextBuilder, Value, binary, capitalized, cast, compare, convert_as, equal, has_method,
-    has_property, identity, is_case, is_true, items_of, java_equals, java_hash, map_put,
-    missing_method, missing_property, new_set, step, takes_interface, to_java_text, to_text,
+    has_property, identity, inspect, is_case, is_true, items_of, java_equals, java_hash, map_put,
+    missing_method, missing_property, new_set, other_spelling, static_member, step,
+    takes_interface, to_java_text, to_text,
 };
 
 /// The copy of a list or map that an object of an `@Immutable` class keeps.
@@ -151,7 +152,15 @@ fn is_lazy(heap: &Heap, string: &GString) -> bool {
 fn has_own_version(name: &str) -> bool {
     matches!(
         name,
-        "plus" | "leftShift" | "equals" | "hashCode" | "getClass" | "is" | "with" | "tap"
+        "plus"
+            | "leftShift"
+            | "equals"
+            | "hashCode"
+            | "getClass"
+            | "is"
+            | "with"
+            | "tap"
+            | "inspect"
     ) || name.starts_with("each")
         || name.starts_with("get")
 }
@@ -339,7 +348,12 @@ fn call_on_any(host: &mut dyn Host, receiver: Value, name: &str, args: &[Value])
         {
             return Err(Fault::bare("java.util.NoSuchElementException"));
         }
-        ("getProperty", [property]) if receiver != Value::Null => {
+        ("getProperty", [property])
+            if matches!(
+                receiver.class(host.heap()),
+                Some(Class::Closure | Class::GStringImpl)
+            ) =>
+        {
             if let Some(property) = property.as_string(host.heap()) {
                 let property = property.to_output();
                 return host.property(receiver, &property);
@@ -417,6 +431,10 @@ fn call_on_any(host: &mut dyn Host, receiver: Value, name: &str, args: &[Value])
         }
         ("asBoolean", []) => Value::Boolean(is_true(host, receiver)?),
         ("getClass", []) if receiver != Value::Null => return class_of(host, receiver),
+        ("inspect", []) => {
+            let text = inspect(host, receiver)?;
+            host.string(text)
+        }
         ("hashCode", []) if matches!(host.object(receiver), Some(Object::Array(_))) => {
             Value::Integer(identity(receiver))
         }
@@ -574,6 +592,10 @@ fn read_property(host: &mut dyn Host, receiver: Value, name: &str) -> Result<Val
         )));
     };
     if class.extends(Class::Map) {
+        // Groovy only finds `isEmpty()` with a capital letter, before any key.
+        if name == "Empty" {
+            return dispatch(host, receiver, "isEmpty", &[]);
+        }
         let key = host.string(name);
         host.keep(key);
         return map::get(host, receiver, key);
@@ -587,7 +609,19 @@ fn read_property(host: &mut dyn Host, receiver: Value, name: &str) -> Result<Val
         return class_of(host, receiver);
     }
     if let Value::Class(class) = receiver {
-        return class::static_property(host, class, name);
+        return match other_spelling(name) {
+            Some(other) if !static_member(class, name) && has_property(Class::Class, &other) => {
+                class::static_property(host, class, &other)
+            }
+            _ => class::static_property(host, class, name),
+        };
+    }
+    if class != Class::Closure
+        && let Some(other) = other_spelling(name)
+        && !has_property(class, name)
+        && has_property(class, &other)
+    {
+        return read_property(host, receiver, &other);
     }
     if let Some(value) = list::range_property(host, receiver, name)? {
         return Ok(value);

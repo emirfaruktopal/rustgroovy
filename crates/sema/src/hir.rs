@@ -489,6 +489,8 @@ pub enum ExprKind {
     },
     /// `place op= value`
     UpdatePlace(Box<Place>, Operator, Box<Expr>),
+    /// `object[index] ?= value`
+    ElvisPlace(Box<Place>, Box<Expr>),
     /// `place++` and the like.
     StepPlace {
         /// What changes.

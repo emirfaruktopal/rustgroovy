@@ -62,7 +62,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`, and `statics.txt`, the
   static members for static imports, by `statics.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 188 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 191 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `jvm`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -190,8 +190,8 @@ threads, Gradle and Jenkins.
 
 Last verified on 2026-12-24 on Linux: fmt and clippy clean; `cargo test
 --workspace` 120 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 188 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 188 verified, 0 stale. Everything up to `e8a8f69` also
+`--always-collect`, and with the release build) 191 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 191 verified, 0 stale. Everything up to `e8a8f69` also
 passed on Windows in CI.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -204,9 +204,8 @@ GitHub had no runner, so those runs count as failed.
 
 Verified on 2026-12-22:
 
-- **Refused as unsupported:** `?=`, most Java classes (for example `Date`),
-  `setProperty()` on objects of script classes, `inspect()` on lists,
-  annotations that generate code other than `@Canonical` and `@Immutable` (for example
+- **Refused as unsupported:** most Java classes (for example `Date`),
+  `setProperty()` on objects of script classes, annotations that generate code other than `@Canonical` and `@Immutable` (for example
   `@ToString`, `@Field`), `type`/`method`/`arguments` of a missing member's exception,
   and what `docs/compatibility.md` lists (for example `JsonGenerator`, script
   objects in `toJson`, `LocalDate.now()`, time zones, `Year`, `ChronoField`).
@@ -215,12 +214,13 @@ Verified on 2026-12-22:
 - **Bridge to Java:** `docs/compatibility.md` lists what is refused, for example
   a GString that a closure returns to Java. A call or callback gets slower with the size
   of the collections that both sides share.
-- **Accepted here, refused by Groovy:** `value.getProperty('name')` on objects of
-  Java classes (`5.getProperty('class')`); Apache Groovy throws
-  `MissingMethodException`. Not yet fixed.
-- **Wrong error:** a property that starts with a capital letter by mistake
-  (`file.Directory`) throws `MissingPropertyException`; Apache Groovy finds the
-  getter.
+- **`?=` in static code** is refused where its two values have types that `?:` is
+  refused for too, for example `Object x = null; x ?= 5`.
+- **Accepted here, refused by Groovy:** `getProperty('a')` on a record, which throws
+  `MissingMethodException` in Apache Groovy. Not yet fixed.
+- **Wrong error:** reading a property that only has a setter throws `No such property`
+  instead of `Cannot get write-only property`, and a `GString` that cannot be cast is
+  called a `java.lang.String` in the message. Not yet fixed.
 - **Slow on large collections:** `substring` and `indexOf` of a `StringBuilder`
   copy its text, `asImmutable()` copies the list, and `hashCode()` of a string is
   computed every time. The results are right.
@@ -297,6 +297,11 @@ licenses and the name (0006), move to register bytecode in parts
   thrown by the interpreter keeps the name as a third field.
 - **`RoundingMode` and `Locale` constants are `Object::Time` values**, like the
   enums of `java.time`. Only the three locales that format like `en_US` exist.
+- **`target ?= value` becomes `target = target ?: value`** in `sema`, as in Groovy, so
+  `a().x ?= b` calls `a()` twice and always sets `x`. Only `a[i] ?= b` evaluates `a` and
+  `i` once (`ExprKind::ElvisPlace`).
+- **A name with a capital letter is another spelling only for reading**
+  (`other_spelling`): `file.Name` finds `getName()`, but `file.Name = x` finds nothing.
 - **The right side of `a().x = b()` is evaluated before `a()`**, as in Groovy.
 - **A sub list is a view** (`Object::SubList`): it keeps its `ArrayList` and the
   number of changes it knows about, and every use after another change throws
@@ -388,6 +393,20 @@ licenses and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-24** — Added `?=` and `inspect()`, and corrected two differences from Groovy.
+  A property with a capital letter (`file.Directory`) is found when it is read; setting
+  one (`object.Size = 1`, `new Point(X: 1)`) was accepted silently and now throws
+  `MissingPropertyException`. `getProperty('name')` only works on objects of script
+  classes, closures and GStrings; on others, such as `5`, it throws
+  `MissingMethodException`. Affected: parser, AST, `sema`, the bytecode compiler,
+  `object.rs` and `stdlib`. New cases: `core/elvis_assignment`, `core/inspect`,
+  `objects/capital_properties`. 4,000 random programs with `?=` and `inspect()` give the
+  same as in Groovy, except 18 that call `inspect()` on a class, which is refused, and 12
+  with the name of a `GString` in a cast message, which was wrong before too. On Linux: fmt
+  and clippy clean, 120 tests passed, 191 of 191 cases passed with the debug and the
+  release build, also with `--always-collect`, `cargo conformance verify` found no stale
+  record, and `cargo speed` shows no change from `0.1.2`. Not run in CI yet.
 
 - **2026-12-24** — Published `v0.1.2` on GitHub, after the maintainer approved it. Both
   programs passed 188 of 188 cases in the release workflow, also with `--always-collect`.

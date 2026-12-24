@@ -33,6 +33,7 @@ enum Infix {
     And,
     Or,
     Assign(Option<BinaryOp>),
+    ElvisAssign,
     Conditional,
     Elvis,
     Range {
@@ -217,7 +218,7 @@ impl Parser<'_> {
                 self.expect(Symbol::Colon)?;
                 ExprKind::Ternary(left, then, self.operand(level)?)
             }
-            Infix::Assign(op) => {
+            Infix::Assign(_) | Infix::ElvisAssign => {
                 if matches!(&left.kind, ExprKind::Call { name, .. } if name == "var") {
                     return Err(Diagnostic::unsupported("multiple assignment", left_span));
                 }
@@ -227,10 +228,13 @@ impl Parser<'_> {
                     return Err(Diagnostic::unsupported("multiple assignment", left_span));
                 }
                 let value = Box::new(self.statement_expression()?);
-                ExprKind::Assign {
-                    op,
-                    target: left,
-                    value,
+                match infix {
+                    Infix::Assign(op) => ExprKind::Assign {
+                        op,
+                        target: left,
+                        value,
+                    },
+                    _ => ExprKind::ElvisAssign(left, value),
                 }
             }
             Infix::InstanceOf { negated } => {
@@ -257,7 +261,8 @@ impl Parser<'_> {
             ExprKind::Property { .. }
             | ExprKind::Computed { .. }
             | ExprKind::Index { .. }
-            | ExprKind::Assign { .. } => text.starts_with('(') && text.ends_with(')'),
+            | ExprKind::Assign { .. }
+            | ExprKind::ElvisAssign(..) => text.starts_with('(') && text.ends_with(')'),
             _ => false,
         }
     }
@@ -347,7 +352,7 @@ impl Parser<'_> {
             Symbol::ShiftRightUnsignedAssign => {
                 one(Assign(Some(Op::ShiftRightUnsigned)), level::ASSIGN)
             }
-            Symbol::ElvisAssign => one(Unsupported("`?=`"), level::ASSIGN),
+            Symbol::ElvisAssign => one(Infix::ElvisAssign, level::ASSIGN),
             _ => None,
         }
     }

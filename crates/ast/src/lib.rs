@@ -539,6 +539,8 @@ pub enum ExprKind {
         /// The new value or the right operand.
         value: Box<Expr>,
     },
+    /// `target ?= value`
+    ElvisAssign(Box<Expr>, Box<Expr>),
     /// `++` and `--`
     Step {
         /// Whether the operator comes first, so the new value is the result.

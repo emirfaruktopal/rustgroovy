@@ -195,6 +195,7 @@ impl Resolver<'_> {
                 ExprKind::Elvis(value, otherwise)
             }
             E::Assign { op, target, value } => self.assign(*op, target, value)?,
+            E::ElvisAssign(target, value) => self.elvis_assign(target, value)?,
             E::Step {
                 prefix,
                 increment,
@@ -718,6 +719,28 @@ impl Resolver<'_> {
             right,
             primitive,
         })
+    }
+
+    /// `target ?= value`. Groovy makes `target = target ?: value` of it, which
+    /// evaluates an object twice, but only once if it is `object[index]`.
+    fn elvis_assign(&mut self, target: &ast::Expr, value: &ast::Expr) -> Result<ExprKind> {
+        if let ast::ExprKind::Index { .. } = target.kind {
+            return match self.target(target)? {
+                Target::Place(place) => {
+                    Ok(ExprKind::ElvisPlace(Box::new(place), self.boxed(value)?))
+                }
+                Target::Variable(_) => unreachable!("an item is no variable"),
+            };
+        }
+        if self.imported_target(target).is_some() {
+            let feature = "changing what a static import brings in";
+            return Err(Diagnostic::unsupported(feature, target.span));
+        }
+        let elvis = ast::Expr {
+            kind: ast::ExprKind::Elvis(Box::new(target.clone()), Box::new(value.clone())),
+            span: target.span.to(value.span),
+        };
+        self.assign(None, target, &elvis)
     }
 
     fn assign(

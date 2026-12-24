@@ -969,6 +969,21 @@ impl<'a> Compiler<'a, '_> {
                 self.emit(op, span);
                 self.write_place(place, parts, dst, span);
             }
+            ExprKind::ElvisPlace(place, value) => {
+                let old = self.temporary();
+                let parts = self.open_place(place, changes_locals(value), old, span);
+                let end = self.label();
+                let op = Op::JumpIf {
+                    when: true,
+                    src: old,
+                    to: end as u32,
+                };
+                self.emit(op, span);
+                self.value_in(value, old);
+                self.place(end);
+                self.write_place(place, parts, old, span);
+                self.emit(Op::Move { dst, src: old }, span);
+            }
             ExprKind::StepPlace {
                 place,
                 prefix,
