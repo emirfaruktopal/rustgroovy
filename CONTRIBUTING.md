@@ -74,5 +74,6 @@ because all cases share one JVM while recording.
    release.
 3. Push the tag `vx.y.z`. The workflow makes a draft release with the programs.
 4. Try the files, then publish the draft on GitHub.
-5. Publish the crates with `cargo publish --workspace`, after `--dry-run`. This cannot be
-   undone: a version can only be yanked.
+5. Publish the crates with `cargo publish --workspace`, after `--dry-run`. A
+   published version cannot be replaced, only yanked. Deleting a whole crate is possible
+   only under the conditions in https://crates.io/policies.

@@ -20,9 +20,10 @@ Groovy or follow OpenJDK, and stay under the Apache License 2.0 only. So does th
 program as a whole, and `license` in `Cargo.toml`.
 
 **Update, 2026-12-24.** The maintainer decided to publish on crates.io under the name
-`rustgroovy`, which cannot be changed or deleted there, although the policy above may still
-require a new name. The program is the crate `rustgroovy`, before `rustgroovy-cli`. crates.io
-takes no dependencies by path, so the ten libraries are published as `rustgroovy-*` too.
+`rustgroovy`, although the policy above may still require a new name. A crate cannot be
+renamed there. Its owner can delete it within 72 hours, later only while it has a single
+owner, few downloads and no crate that depends on it (https://crates.io/policies).
+The program is the crate `rustgroovy`, before `rustgroovy-cli`. crates.io takes no dependencies by path, so the ten libraries are published as `rustgroovy-*` too.
 They are internal parts without a stable interface and require each other in the exact same
 version. `rustgroovy-conformance` keeps `publish = false`.
 

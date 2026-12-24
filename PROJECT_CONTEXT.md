@@ -418,10 +418,8 @@ licenses and the name (0006), move to register bytecode in parts
      builds and tests.
   3. Release notes and a download section in the README — done. Published
      as `v0.1.0`.
-  4. crates.io — prepared, not published. The maintainer chose the name `rustgroovy` on
-     2026-12-24 (0006). Left: commit and push, `cargo login` by the maintainer, `cargo publish
-     --workspace`, and a test of `cargo install`. crates.io limits how many new crates one
-     account may publish at once, so the eleven may need several runs.
+  4. crates.io — done. The eleven crates are published as `0.1.4` since 2026-12-24 under
+     the name `rustgroovy`, chosen by the maintainer (0006).
 - Package 3, chosen by the maintainer on 2026-12-24, then `0.1.4`. Each step needs approval:
   1. `@EqualsAndHashCode` and `@TupleConstructor` — done
   2. `MissingFieldException` for `object.@x`, and the message of a failed cast of a
@@ -435,6 +433,12 @@ licenses and the name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-24** — Published the eleven crates on crates.io as `0.1.4`, from `5351902`,
+  whose lint, Linux and Windows jobs passed in CI. crates.io accepted five new crates at once
+  and then one every ten minutes, so it took an hour. The program installed with the command
+  in the README passed 207 of 207 cases, and all links of the README on crates.io work. Corrected
+  `CONTRIBUTING.md` and 0006, which said that a crate can never be deleted. Only
+  documentation changed, so the other checks were not run again.
 - **2026-12-24** — Prepared the crates for crates.io. `rustgroovy-cli` is now `rustgroovy`
   (the directory stays `crates/cli`), also in the release workflow, `cargo speed` and the
   conformance runner. The ten libraries have a version requirement, `=0.1.4`, and each
