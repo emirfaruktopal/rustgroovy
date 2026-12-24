@@ -1,0 +1,19 @@
+$schema: https://raw.githubusercontent.com/CodSpeedHQ/codspeed/refs/heads/main/schemas/codspeed.schema.json
+
+benchmarks:
+  - name: calls
+    exec: target/release/rustgroovy crates/cli/benches/speed/calls.groovy
+  - name: closures
+    exec: target/release/rustgroovy crates/cli/benches/speed/closures.groovy
+  - name: decimals
+    exec: target/release/rustgroovy crates/cli/benches/speed/decimals.groovy
+  - name: lists
+    exec: target/release/rustgroovy crates/cli/benches/speed/lists.groovy
+  - name: loop
+    exec: target/release/rustgroovy crates/cli/benches/speed/loop.groovy
+  - name: maps
+    exec: target/release/rustgroovy crates/cli/benches/speed/maps.groovy
+  - name: objects
+    exec: target/release/rustgroovy crates/cli/benches/speed/objects.groovy
+  - name: text
+    exec: target/release/rustgroovy crates/cli/benches/speed/text.groovy

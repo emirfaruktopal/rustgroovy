@@ -590,7 +590,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "rustgroovy"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "clap",
  "rustgroovy-diagnostics",
@@ -604,14 +604,14 @@ dependencies = [
 
 [[package]]
 name = "rustgroovy-ast"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "rustgroovy-diagnostics",
 ]
 
 [[package]]
 name = "rustgroovy-bench"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "codspeed-divan-compat",
  "rustgroovy-interp",
@@ -621,7 +621,7 @@ dependencies = [
 
 [[package]]
 name = "rustgroovy-conformance"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "clap",
  "rustgroovy-diagnostics",
@@ -632,7 +632,7 @@ dependencies = [
 
 [[package]]
 name = "rustgroovy-diagnostics"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "annotate-snippets",
  "serde",
@@ -641,7 +641,7 @@ dependencies = [
 
 [[package]]
 name = "rustgroovy-interp"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "rustgroovy-ast",
  "rustgroovy-diagnostics",
@@ -654,7 +654,7 @@ dependencies = [
 
 [[package]]
 name = "rustgroovy-jvm"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "num-bigint",
  "rustgroovy-runtime",
@@ -663,14 +663,14 @@ dependencies = [
 
 [[package]]
 name = "rustgroovy-lexer"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "rustgroovy-diagnostics",
 ]
 
 [[package]]
 name = "rustgroovy-parser"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "rustgroovy-ast",
  "rustgroovy-diagnostics",
@@ -679,11 +679,11 @@ dependencies = [
 
 [[package]]
 name = "rustgroovy-regex"
-version = "0.1.4"
+version = "0.1.5"
 
 [[package]]
 name = "rustgroovy-runtime"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "num-bigint",
  "rustgroovy-diagnostics",
@@ -692,7 +692,7 @@ dependencies = [
 
 [[package]]
 name = "rustgroovy-sema"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "rustgroovy-ast",
  "rustgroovy-diagnostics",
@@ -703,7 +703,7 @@ dependencies = [
 
 [[package]]
 name = "rustgroovy-stdlib"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "chrono",
  "num-bigint",

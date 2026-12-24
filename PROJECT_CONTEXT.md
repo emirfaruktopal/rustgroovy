@@ -51,7 +51,7 @@ source -> lexer -> parser -> AST -> sema -> HIR -> interp (bytecode) -> runtime 
 | `stdlib` | GDK methods and the supported JDK classes (`File`, `printf`, JSON, `java.time`, regex, collections, ...) |
 | `jvm` | Finds and calls Java classes through a JVM in its own process (`--classpath`) |
 | `regex` | Backtracking matcher with the rules of `java.util.regex` |
-| `cli` | The crate `rustgroovy` with the binary: run a file, `-e`, `check`, `repl` |
+| `cli` | The crate `rustgroovy`: the binary (run a file, `-e`, `check`, `repl`; `command.rs`) and a small public library (`lib.rs`) |
 | `conformance` | Runs cases on rustgroovy and compares them with recorded Apache Groovy results |
 
 `runtime` does not depend on `interp`; library code calls closures through
@@ -72,7 +72,8 @@ the `Host` trait (`docs/architecture.md`).
   (`docs/adr/0001`–`0008`), and the first approved plan in Turkish
   (`docs/tr/plan.md`, not updated).
 - `.github/workflows/ci.yml` (fmt, clippy, tests and conformance on Linux,
-  macOS and Windows), `oracle.yml` (checks records against a real Groovy) and
+  macOS and Windows, line coverage for Codecov), `codspeed.yml` (speed of the scripts
+  that `codspeed.yml` in the root lists, and the benchmarks in `crates/bench`), `oracle.yml` (checks records against a real Groovy) and
   `release.yml` (programs for Linux and Windows, draft releases).
 - `CLAUDE.md` — working rules for agents. It is the maintainer's untracked
   file and must not be committed or edited.
@@ -104,7 +105,7 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `8200625` is pushed. The first
+Groovy. Everything up to `ba3cbd6` is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
 Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
 as a value, records and annotations such as `@CompileStatic` came after it; they are
@@ -113,7 +114,8 @@ published on 2026-12-23. Version `v0.1.2` (`e8a8f69`), with rewritten code for
 dates and `BitSet`, was published on 2026-12-24. Version `v0.1.3` (`a5d69fa`), with
 `@ToString`, `@Field`, `?=`, `now()` and corrections, was published on 2026-12-24. Version
 `v0.1.4` (`8200625`), with `@EqualsAndHashCode`, `@TupleConstructor`, objects in `toJson` and
-`JsonGenerator`, was published on 2026-12-24.
+`JsonGenerator`, was published on 2026-12-24, also on crates.io. Version `0.1.5`, with the
+library, is prepared but not tagged or published.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -193,9 +195,9 @@ Out of scope: `@Grab`, extending Java classes, closures called from other
 threads, Gradle and Jenkins.
 
 Last verified on 2026-12-24 on Linux: fmt and clippy clean; `cargo test
---workspace` 121 passed, 0 failed; `cargo conformance check` (also with
+--workspace` 129 passed, 0 failed; `cargo conformance check` (also with
 `--always-collect`, and with the release build) 207 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 207 verified, 0 stale. Everything up to `8200625` also
+`cargo conformance verify` 207 verified, 0 stale. Everything up to `34ed553` also
 passed on Windows in CI.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -427,6 +429,8 @@ licenses and the name (0006), move to register bytecode in parts
      `GString` — done
   3. `toJson` for objects of script classes and dates, and `JsonGenerator` — done
   4. Release `0.1.4` — done
+- Release `0.1.5` — prepared. Commit, tag `v0.1.5`, try the files of the draft, publish on
+  GitHub and on crates.io, and look at the page on docs.rs are left.
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
@@ -434,12 +438,50 @@ licenses and the name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-24** — Added `crates/bench` (not published) and the job `parts` to the workflow
+  `codspeed.yml`. Its divan benchmarks time the parser, the resolver and the interpreter on
+  their own, on nine examples of `tests/conformance/scripts` (`organize_files` writes files),
+  and all steps for a short script (`startup`). CodSpeed measures each benchmark once in a
+  process of its own, so each runs its script once before it is measured: the library builds
+  its tables on first use, which made some `resolve` results 15 times larger. Only `startup`
+  includes that. The only new dependency is `codspeed-divan-compat`, a dev dependency of this
+  crate, not in the program. No code of the program changed.
+
+- **2026-12-24** — Prepared version `0.1.5`: the version number, also of the ten parts, and the
+  release notes. Corrected a new test and the examples of the library, which failed on Windows
+  in CI: `println` ends lines with `\r\n` there, as in Java, but they expected `\n`. The
+  documentation of `run` now says so. No code changed. On Linux: fmt and clippy clean, 129
+  tests passed, 207 of 207 cases passed with the debug and the release build, also with
+  `--always-collect`, `cargo conformance verify` found no stale record, and `cargo publish
+  --workspace --dry-run` built all eleven crates. Not run in CI yet.
+
+- **2026-12-24** — Made the crate `rustgroovy` a library too, so that docs.rs has a page for it
+  and Rust programs can run scripts, as the maintainer asked. Public are `run`, `Script`
+  (`name`, `args`, `check`, `run`), `Error` and `ErrorKind`. They have types of their own,
+  because the other crates have no stable interface; changing them breaks other people's code.
+  Each run gets a thread with the stack that scripts need. `--classpath` is not offered,
+  because Java classes print to the standard output of the process. The command line moved
+  from `main.rs` to `command.rs` and runs scripts through the same function `execute`. It
+  works as before. New tests: `crates/cli/tests/library.rs` and three examples in the
+  documentation. Needs a new version to reach docs.rs. On Linux: fmt and clippy clean, 129
+  tests passed, 207 of 207 cases passed with the debug and the release build, also with
+  `--always-collect`. `cargo speed` is within 5 % of `0.1.4`. Failed on Windows in CI
+  (`ba3cbd6`), see above.
+
+- **2026-12-24** — Added the workflow `codspeed.yml` for CodSpeed, as the maintainer asked.
+  It runs the eight scripts of `cargo speed`, listed in `codspeed.yml` in the root, with the
+  release build. The mode `simulation` counts the work of a simulated processor, so the noise
+  of the CI machines does not matter, but it is not elapsed time; `cargo speed` stays for
+  that. No dependency is added and the upload uses OIDC. A new script must also be added to
+  `codspeed.yml`. The first run measured and uploaded all eight (`34ed553`). No code changed.
+
 - **2026-12-24** — Added the job `coverage` to `ci.yml`, which sends the line coverage to
   Codecov, as the maintainer asked. It runs the tests and the conformance cases with
   `-C instrument-coverage` and writes `lcov.info` with the LLVM tools of the Rust toolchain,
   so no coverage tool is added. The upload signs in with OIDC, so the repository keeps no
   token. Tests, benchmarks and `crates/conformance` are left out. Measured locally: 88.3 % of
-  the lines (`stdlib` 79 %, the lowest). The upload itself has not run yet. No code changed.
+  the lines (`stdlib` 79 %, the lowest). The first upload worked (`6568ed3`, 88.4 %). No code
+  changed.
 
 - **2026-12-24** — Published the eleven crates on crates.io as `0.1.4`, from `5351902`,
   whose lint, Linux and Windows jobs passed in CI. crates.io accepted five new crates at once

@@ -33,23 +33,22 @@ or later.
 `cargo speed` times the scripts in `crates/cli/benches/speed`. Give it the
 absolute path of another build to compare both. Compare on one machine only.
 
-`crates/bench` has benchmarks for [CodSpeed](https://codspeed.io), which runs
-them in CI on every pull request and reports changes against `main`. They time
-the interpreter on the scripts of `cargo speed` and on the examples in
-`tests/conformance/scripts`, and the parser and the resolver on the examples.
-CodSpeed counts the work of the CPU in a simulation, so the results do not depend
-on the machine. To run them locally:
+`crates/interp/tests/growth.rs` runs with the other tests. It fails if an
+operation on one item takes longer in a large collection. Add operations there
+that take constant time in Java.
+
+CodSpeed measures the same scripts in CI. List a new one in `codspeed.yml` too.
+It also runs the benchmarks in `crates/bench`, which time the parser, the
+resolver and the interpreter on their own, on the examples in
+`tests/conformance/scripts`. To run them with the CodSpeed CLI:
 
 ```sh
-cargo bench -p rustgroovy-bench                 # Times them on this machine
-cargo install --locked cargo-codspeed           # Or, with the CodSpeed CLI:
+cargo install --locked cargo-codspeed
 cargo codspeed build -m simulation -p rustgroovy-bench
 codspeed run -m simulation -- cargo codspeed run -p rustgroovy-bench
 ```
 
-`crates/interp/tests/growth.rs` runs with the other tests. It fails if an
-operation on one item takes longer in a large collection. Add operations there
-that take constant time in Java.
+`cargo bench -p rustgroovy-bench` times them without CodSpeed.
 
 ## Changing the Java half of the bridge
 

@@ -1,10 +1,10 @@
-//! Benchmarks for CodSpeed. Run them with `cargo bench -p rustgroovy-bench`, or
-//! as `CONTRIBUTING.md` describes.
+//! Benchmarks for CodSpeed, of the parts of the program on their own.
+//! `codspeed.yml` in the root has the scripts of `cargo speed`, run by the
+//! whole program. Run these as `CONTRIBUTING.md` describes.
 //!
-//! - `run` times the interpreter alone, on parsed and resolved scripts: the
-//!   scripts of `cargo speed` and the longer examples in
-//!   `tests/conformance/scripts`.
-//! - `parse` and `resolve` time the two steps before it, on the examples.
+//! - `run` times the interpreter alone, on the examples in
+//!   `tests/conformance/scripts`, parsed and resolved before.
+//! - `parse` and `resolve` time the two steps before it, on the same examples.
 //! - `startup` times all steps for a short script that uses the library.
 //!
 //! The library builds its tables of classes and methods on first use, once per
@@ -17,35 +17,8 @@
 use std::thread;
 
 use divan::Bencher;
-use rustgroovy_interp::{Options, run};
+use rustgroovy_interp::Options;
 use rustgroovy_sema::hir;
-
-/// The scripts of `cargo speed`, each about one thing.
-const SPEED: &[(&str, &str)] = &[
-    (
-        "calls",
-        include_str!("../../cli/benches/speed/calls.groovy"),
-    ),
-    (
-        "closures",
-        include_str!("../../cli/benches/speed/closures.groovy"),
-    ),
-    (
-        "decimals",
-        include_str!("../../cli/benches/speed/decimals.groovy"),
-    ),
-    (
-        "lists",
-        include_str!("../../cli/benches/speed/lists.groovy"),
-    ),
-    ("loop", include_str!("../../cli/benches/speed/loop.groovy")),
-    ("maps", include_str!("../../cli/benches/speed/maps.groovy")),
-    (
-        "objects",
-        include_str!("../../cli/benches/speed/objects.groovy"),
-    ),
-    ("text", include_str!("../../cli/benches/speed/text.groovy")),
-];
 
 macro_rules! example {
     ($name:literal) => {
@@ -71,7 +44,6 @@ const EXAMPLES: &[(&str, &str)] = &[
     ("text_statistics", example!("text_statistics")),
 ];
 
-const SPEED_NAMES: [&str; SPEED.len()] = names(SPEED);
 const EXAMPLE_NAMES: [&str; EXAMPLES.len()] = names(EXAMPLES);
 
 const fn names<const N: usize>(scripts: &[(&'static str, &str)]) -> [&'static str; N] {
@@ -84,8 +56,8 @@ const fn names<const N: usize>(scripts: &[(&'static str, &str)]) -> [&'static st
     names
 }
 
-fn source(scripts: &[(&str, &'static str)], name: &str) -> &'static str {
-    let found = scripts.iter().find(|(n, _)| *n == name);
+fn source(name: &str) -> &'static str {
+    let found = EXAMPLES.iter().find(|(n, _)| *n == name);
     found.map(|(_, source)| *source).expect("a script")
 }
 
@@ -109,7 +81,7 @@ fn program(source: &str) -> hir::Program {
 /// Runs a script and returns what it prints.
 fn execute(program: &hir::Program, options: &Options) -> Vec<u8> {
     let mut out = Vec::new();
-    run(program, options, &mut out).expect("the script to finish");
+    rustgroovy_interp::run(program, options, &mut out).expect("the script to finish");
     out
 }
 
@@ -123,36 +95,24 @@ fn main() {
         .expect("no panic");
 }
 
-mod run {
-    use super::*;
-
-    #[divan::bench(args = SPEED_NAMES)]
-    fn speed(bencher: Bencher, name: &str) {
-        let program = program(source(SPEED, name));
-        let options = options();
-        execute(&program, &options);
-        bencher.bench_local(|| execute(&program, &options));
-    }
-
-    #[divan::bench(args = EXAMPLE_NAMES)]
-    fn examples(bencher: Bencher, name: &str) {
-        let program = program(source(EXAMPLES, name));
-        let options = options();
-        execute(&program, &options);
-        bencher.bench_local(|| execute(&program, &options));
-    }
+#[divan::bench(args = EXAMPLE_NAMES)]
+fn run(bencher: Bencher, name: &str) {
+    let program = program(source(name));
+    let options = options();
+    execute(&program, &options);
+    bencher.bench_local(|| execute(&program, &options));
 }
 
 #[divan::bench(args = EXAMPLE_NAMES)]
 fn parse(bencher: Bencher, name: &str) {
-    let source = source(EXAMPLES, name);
+    let source = source(name);
     execute(&program(source), &options());
     bencher.bench_local(|| rustgroovy_parser::parse(divan::black_box(source)).expect("a script"));
 }
 
 #[divan::bench(args = EXAMPLE_NAMES)]
 fn resolve(bencher: Bencher, name: &str) {
-    let source = source(EXAMPLES, name);
+    let source = source(name);
     execute(&program(source), &options());
     let script = rustgroovy_parser::parse(source).expect("a script");
     bencher.bench_local(|| rustgroovy_sema::resolve(divan::black_box(&script), "bench"));

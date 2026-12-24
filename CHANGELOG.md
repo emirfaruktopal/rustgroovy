@@ -1,5 +1,14 @@
 # Changes
 
+## 0.1.5 (2026-12-24)
+
+New:
+
+- The crate `rustgroovy` is also a library. `rustgroovy::run` and `Script` run or check
+  scripts from a Rust program.
+
+Scripts and the command line work as in 0.1.4.
+
 ## 0.1.4 (2026-12-24)
 
 New:
