@@ -11,8 +11,8 @@
 //! This library runs scripts from a Rust program:
 //!
 //! ```
-//! let output = rustgroovy::run("println([1, 2, 3].collect { it * 2 })")?;
-//! assert_eq!(output, "[2, 4, 6]\n");
+//! let output = rustgroovy::run("print([1, 2, 3].collect { it * 2 })")?;
+//! assert_eq!(output, "[2, 4, 6]");
 //! # Ok::<(), rustgroovy::Error>(())
 //! ```
 //!
@@ -22,12 +22,12 @@
 //! ```
 //! use rustgroovy::Script;
 //!
-//! let script = Script::new("println \"Hello, ${args[0]}\"").args(["Ada"]);
+//! let script = Script::new("print \"Hello, ${args[0]}\"").args(["Ada"]);
 //! script.check()?;
 //!
 //! let mut output = Vec::new();
 //! script.run(&mut output)?;
-//! assert_eq!(output, b"Hello, Ada\n");
+//! assert_eq!(output, b"Hello, Ada");
 //! # Ok::<(), rustgroovy::Error>(())
 //! ```
 //!
@@ -71,7 +71,8 @@ use rustgroovy_jvm::Jvm;
 #[doc(hidden)]
 pub use command::main;
 
-/// Runs a script and returns what it prints.
+/// Runs a script and returns what it prints. As in Java, `println` ends lines with
+/// `\r\n` on Windows.
 ///
 /// If the script fails, its output until then is lost. [`Script::run`] keeps it.
 ///

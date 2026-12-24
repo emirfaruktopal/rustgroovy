@@ -91,7 +91,7 @@ rustgroovy --classpath a.jar x.groovy  # Use Java libraries
 From version 0.1.5, the crate is also a library:
 
 ```rust
-let output = rustgroovy::run("println([1, 2, 3].sum())")?;
+let output = rustgroovy::run("print([1, 2, 3].sum())")?;
 ```
 
 Scripts are not isolated: they have the rights of your program. See the [documentation](https://docs.rs/rustgroovy).

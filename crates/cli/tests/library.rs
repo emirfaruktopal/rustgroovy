@@ -7,11 +7,11 @@ use rustgroovy::{ErrorKind, Script};
 #[test]
 fn output_before_an_exception_stays() {
     let mut output = Vec::new();
-    let error = Script::new("println 'before'\nthrow new IllegalStateException('no')")
+    let error = Script::new("print 'before'\nthrow new IllegalStateException('no')")
         .name("dir/a.groovy")
         .run(&mut output)
         .unwrap_err();
-    assert_eq!(output, b"before\n");
+    assert_eq!(output, b"before");
     assert_eq!(error.line(), Some(2));
     let kind = ErrorKind::Exception {
         class: "java.lang.IllegalStateException".into(),
@@ -42,7 +42,7 @@ fn the_name_gives_the_class() {
         (script.name("dir/report.groovy"), "report"),
     ] {
         let error = script.run(&mut Vec::new()).unwrap_err();
-        let message = format!("No such property: missing for class: {class}\n");
+        let message = format!("No such property: missing for class: {class}");
         assert!(error.to_string().contains(&message), "{error}");
     }
 }

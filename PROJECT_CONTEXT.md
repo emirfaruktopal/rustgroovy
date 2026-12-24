@@ -104,7 +104,7 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `8200625` is pushed. The first
+Groovy. Everything up to `ba3cbd6` is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
 Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
 as a value, records and annotations such as `@CompileStatic` came after it; they are
@@ -113,7 +113,8 @@ published on 2026-12-23. Version `v0.1.2` (`e8a8f69`), with rewritten code for
 dates and `BitSet`, was published on 2026-12-24. Version `v0.1.3` (`a5d69fa`), with
 `@ToString`, `@Field`, `?=`, `now()` and corrections, was published on 2026-12-24. Version
 `v0.1.4` (`8200625`), with `@EqualsAndHashCode`, `@TupleConstructor`, objects in `toJson` and
-`JsonGenerator`, was published on 2026-12-24.
+`JsonGenerator`, was published on 2026-12-24, also on crates.io. Version `0.1.5`, with the
+library, is prepared but not tagged or published.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -193,9 +194,9 @@ Out of scope: `@Grab`, extending Java classes, closures called from other
 threads, Gradle and Jenkins.
 
 Last verified on 2026-12-24 on Linux: fmt and clippy clean; `cargo test
---workspace` 121 passed, 0 failed; `cargo conformance check` (also with
+--workspace` 129 passed, 0 failed; `cargo conformance check` (also with
 `--always-collect`, and with the release build) 207 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 207 verified, 0 stale. Everything up to `8200625` also
+`cargo conformance verify` 207 verified, 0 stale. Everything up to `34ed553` also
 passed on Windows in CI.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -427,12 +428,22 @@ licenses and the name (0006), move to register bytecode in parts
      `GString` — done
   3. `toJson` for objects of script classes and dates, and `JsonGenerator` — done
   4. Release `0.1.4` — done
+- Release `0.1.5` — prepared. Commit, tag `v0.1.5`, try the files of the draft, publish on
+  GitHub and on crates.io, and look at the page on docs.rs are left.
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-24** — Prepared version `0.1.5`: the version number, also of the ten parts, and the
+  release notes. Corrected a new test and the examples of the library, which failed on Windows
+  in CI: `println` ends lines with `\r\n` there, as in Java, but they expected `\n`. The
+  documentation of `run` now says so. No code changed. On Linux: fmt and clippy clean, 129
+  tests passed, 207 of 207 cases passed with the debug and the release build, also with
+  `--always-collect`, `cargo conformance verify` found no stale record, and `cargo publish
+  --workspace --dry-run` built all eleven crates. Not run in CI yet.
 
 - **2026-12-24** — Made the crate `rustgroovy` a library too, so that docs.rs has a page for it
   and Rust programs can run scripts, as the maintainer asked. Public are `run`, `Script`
@@ -444,7 +455,8 @@ Newest first. Dates and hashes are from `git log`.
   works as before. New tests: `crates/cli/tests/library.rs` and three examples in the
   documentation. Needs a new version to reach docs.rs. On Linux: fmt and clippy clean, 129
   tests passed, 207 of 207 cases passed with the debug and the release build, also with
-  `--always-collect`. `cargo speed` is within 5 % of `0.1.4`. Not run in CI yet.
+  `--always-collect`. `cargo speed` is within 5 % of `0.1.4`. Failed on Windows in CI
+  (`ba3cbd6`), see above.
 
 - **2026-12-24** — Added the workflow `codspeed.yml` for CodSpeed, as the maintainer asked.
   It runs the eight scripts of `cargo speed`, listed in `codspeed.yml` in the root, with the
