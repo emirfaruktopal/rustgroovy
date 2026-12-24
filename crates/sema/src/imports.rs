@@ -36,6 +36,7 @@ const ANNOTATIONS: &[&str] = &[
     "groovy.transform.CompileStatic",
     "groovy.transform.Field",
     "groovy.transform.Immutable",
+    "groovy.transform.ToString",
     "groovy.transform.TypeChecked",
     "groovy.transform.TypeCheckingMode",
 ];

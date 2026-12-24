@@ -1,8 +1,8 @@
 //! Classes, interfaces and enums.
 
 use rustgroovy_ast::{
-    Class, ClassKind, EnumConstant, Expr, Function, Member, Modifiers, Record, TypeParam, TypeRef,
-    Variable, Visibility,
+    Annotation, Class, ClassKind, EnumConstant, Expr, Function, Member, Modifiers, Record,
+    TypeParam, TypeRef, Variable, Visibility,
 };
 use rustgroovy_diagnostics::{Diagnostic, Span};
 use rustgroovy_lexer::{Keyword, Symbol, TokenKind};
@@ -65,7 +65,7 @@ impl Parser<'_> {
     }
 
     /// Takes an annotation. Returns it if it could change its class.
-    pub(crate) fn annotation(&mut self) -> Result<Option<TypeRef>> {
+    pub(crate) fn annotation(&mut self) -> Result<Option<Annotation>> {
         self.expect(Symbol::At)?;
         let ty = self.type_ref()?;
         let name = ty.name.strip_prefix("java.lang.").unwrap_or(&ty.name);
@@ -80,10 +80,22 @@ impl Parser<'_> {
                 | "SuppressWarnings"
         );
         if !is_compilation && !is_harmless {
+            let mut args = Vec::new();
             if self.is_symbol(Symbol::ParenOpen) {
-                return self.unsupported("the arguments of this annotation");
+                if name != "ToString" {
+                    return self.unsupported("the arguments of this annotation");
+                }
+                self.advance();
+                while !self.eat(Symbol::ParenClose) {
+                    if !args.is_empty() {
+                        self.expect(Symbol::Comma)?;
+                    }
+                    let (name, _) = self.expect_name()?;
+                    self.expect(Symbol::Assign)?;
+                    args.push((name, self.expression()?));
+                }
             }
-            return Ok(Some(ty));
+            return Ok(Some(Annotation { ty, args }));
         }
         if self.is_symbol(Symbol::ParenOpen)
             && let Some(end) = self.closing(0)

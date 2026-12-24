@@ -62,7 +62,7 @@ cargo install --git https://github.com/emirfaruktopal/rustgroovy rustgroovy-cli
 
 - Gradle builds, Jenkins pipelines, Spock, Grails and `@Grab`, which need a JVM
 - Threads, time zones and the current time, such as `new Date()`
-- Most annotations that generate code, such as `@ToString`
+- Most annotations that generate code, such as `@EqualsAndHashCode`
 - Script classes that extend Java classes, and most of the Java library without `--classpath`
 
 ## CLI Usage

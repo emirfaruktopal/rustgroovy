@@ -48,7 +48,7 @@ pub struct Class {
     /// The names that the code in the body uses.
     pub names: BTreeSet<String>,
     /// The annotations in front of it, such as `@Canonical`.
-    pub annotations: Vec<TypeRef>,
+    pub annotations: Vec<Annotation>,
     /// What only a record has.
     pub record: Option<Record>,
 }
@@ -210,6 +210,15 @@ pub struct Import {
     pub alias: Option<String>,
     /// Where it is.
     pub span: Span,
+}
+
+/// An annotation such as `@ToString(includeNames = true)`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Annotation {
+    /// Its name.
+    pub ty: TypeRef,
+    /// The arguments with their names.
+    pub args: Vec<(String, Expr)>,
 }
 
 /// A type as written, such as `int` or `java.math.BigDecimal`. Type arguments

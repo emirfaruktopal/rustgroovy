@@ -1,0 +1,7 @@
+{
+  "script_hash": "92c9468dd83a18ca",
+  "stdout": "Point(10, it's, null, [null, a, [1]], [1, 2], ab, false, last, true, own, 4)\nPoint(20, it's, by hand, [null, a, [1]], [1, 2], ab, true, last, true, own, 4)\nFields(c:3, e:5, a:1)\nChild(own:x, super:Fields(c:3, e:5, a:1))\nOrdered(2, Fields(c:3, e:1, a:1), 1)\n[Sparse(b:false, d:d), Sparse(a:1, d:d)]\n4\nNode(1, (this), null)\nNode(1, Node(2, null, null), Node(2, null, null)) [a:Node(1, Node(2, null, null), Node(2, null, null))]\nby hand\nHIGH(2) [LOW(1), HIGH(2)]\nBoth(a:1) false Fixed(7)\nCircle(null, 2, 12)\nCircle((this), 2, 12)\ntrue\noverflow\n",
+  "ending": {
+    "status": "completed"
+  }
+}

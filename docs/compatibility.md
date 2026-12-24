@@ -217,6 +217,11 @@ until they behave the same:
   Apache Groovy often throws a `WrongMethodTypeException`; the names `args`, `it`, `owner`,
   `delegate` and those of classes and static imports; and `this`, closures, methods of the
   script and fields that are not static in the first value of a static field
+- for `@ToString`: other arguments than `includeNames`, `includes`,
+  `excludes`, `includeFields`, `includeSuper`, `includePackage` and `ignoreNulls`, such as
+  `includeSuperProperties` and `cache`; its use on records, traits, classes with traits
+  and classes in other classes; and a getter that returns `void`, has the name of a static
+  field, or exists as both `getX()` and `isX()`
 - in records: components with the names of their methods, such as `size`; own
   `getX()` for a component `x`; a constructor for a map; `return` in a constructor
   without parameters; and annotations that generate code

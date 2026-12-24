@@ -44,7 +44,7 @@ source -> lexer -> parser -> AST -> sema -> HIR -> interp (bytecode) -> runtime 
 |---|---|
 | `diagnostics` | Source locations, errors (invalid vs. unsupported), run reports |
 | `lexer`, `ast`, `parser` | Hand-written lexer and recursive descent parser |
-| `sema` | Scopes, name and import resolution, traits, `@Canonical`/`@Immutable` expansion, lowering to HIR |
+| `sema` | Scopes, name and import resolution, traits, `@Canonical`/`@Immutable`/`@ToString` expansion, lowering to HIR |
 | `runtime` | Values, handle-based heap with mark-sweep GC, operators, conversions, overload choice, method tables |
 | `interp` | Register bytecode and the machine that runs it; hooks, metaclass additions, categories, power assertions |
 | `stdlib` | GDK methods and the supported JDK classes (`File`, `printf`, JSON, `java.time`, regex, collections, ...) |
@@ -62,7 +62,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`, and `statics.txt`, the
   static members for static imports, by `statics.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 193 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 195 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `jvm`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -103,7 +103,7 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `e8a8f69` is pushed. The first
+Groovy. Everything up to `e645dc6` is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
 Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
 as a value, records and annotations such as `@CompileStatic` came after it; they are
@@ -190,8 +190,8 @@ threads, Gradle and Jenkins.
 
 Last verified on 2026-12-24 on Linux: fmt and clippy clean; `cargo test
 --workspace` 120 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 193 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 193 verified, 0 stale. Everything up to `e8a8f69` also
+`--always-collect`, and with the release build) 195 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 195 verified, 0 stale. Everything up to `e645dc6` also
 passed on Windows in CI.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -205,8 +205,8 @@ GitHub had no runner, so those runs count as failed.
 Verified on 2026-12-22:
 
 - **Refused as unsupported:** most Java classes (for example `Date`),
-  `setProperty()` on objects of script classes, annotations that generate code other than `@Canonical` and `@Immutable` (for example
-  `@ToString`), `type`/`method`/`arguments` of a missing member's exception,
+  `setProperty()` on objects of script classes, annotations that generate code other than `@Canonical`, `@Immutable`
+  and `@ToString` (for example `@EqualsAndHashCode`), `type`/`method`/`arguments` of a missing member's exception,
   and what `docs/compatibility.md` lists (for example `JsonGenerator`, script
   objects in `toJson`, `LocalDate.now()`, time zones, `Year`, `ChronoField`).
 - **Static code runs like dynamic code.** `docs/compatibility.md` lists what can differ in
@@ -271,6 +271,9 @@ licenses and the name (0006), move to register bytecode in parts
   compiles statically, about ten printed something else then. Overloads and `?:` with
   numbers matter most, so scripts with static code are refused there
   (`check_static_code`, `unified`); the rest is documented.
+- **`toString` of `@ToString`, `@Canonical` and `@Immutable` has one writer**
+  (`transform/to_string.rs`). Groovy shows the properties, then those that only have a
+  getter, then fields, and calls a getter once for each check and for the text.
 - **Records become classes** in `transform.rs`, like `@Canonical`. Their components are public
   final fields, because records have no getters; only an own accessor adds one.
 - **Every case must pass** unless listed in `pending.txt`, so a case cannot
@@ -402,6 +405,18 @@ licenses and the name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-24** — Added `@ToString` for classes and enums, and corrected the text of
+  `@Canonical` and `@Immutable`: properties that only have a getter were missing, an object
+  that contains itself overflowed the stack instead of showing `(this)`, and names with `$`
+  were shown and were parameters of the constructor of `@Canonical`. Annotations of classes
+  keep their arguments now (`ast::Annotation`). Affected: AST, parser and `sema`
+  (`transform.rs`, new `transform/to_string.rs`). New cases: `objects/to_string`,
+  `errors/to_string_name`. A test in `sema` that expected `@ToString` to be refused now
+  uses `cache`. 1,620 random classes give the same as in Groovy. On Linux: fmt and clippy
+  clean, 120 tests passed, 195 of 195 cases passed with the debug and the release build,
+  also with `--always-collect`, and `cargo conformance verify` found no stale record. Not
+  run in CI yet.
+
 - **2026-12-24** — Added `@Field`, also `static` and `final`, with several variables and with
   a type that converts values. Affected: parser, AST, `sema` (new `field.rs`), and how the
   interpreter starts and writes shared variables. New cases: `core/field`,
@@ -410,8 +425,8 @@ Newest first. Dates and hashes are from `git log`.
   use something that is refused, and 6 differ in the known message about casting a
   `GString`. On Linux: fmt and clippy clean, 120 tests passed, 193 of 193 cases passed with
   the debug and the release build, also with `--always-collect`, `cargo conformance verify`
-  found no stale record, and `cargo speed` shows no clear change from `0.1.2`. Not run in CI
-  yet.
+  found no stale record, and `cargo speed` shows no clear change from `0.1.2`. Passed on Linux and
+  Windows in CI (`e645dc6`).
 
 - **2026-12-24** — Added `?=` and `inspect()`, and corrected two differences from Groovy.
   A property with a capital letter (`file.Directory`) is found when it is read; setting

@@ -114,7 +114,7 @@ fn imports_are_checked() {
 fn annotations_of_classes_are_checked() {
     assert_invalid("@Canonical class A { }", "Canonical");
     for source in [
-        "import groovy.transform.*\n@ToString class A { }",
+        "import groovy.transform.*\n@ToString(cache = true) class A { }",
         "import groovy.transform.*\n@Canonical @Immutable class A { }",
         "import groovy.transform.Canonical\n@Canonical enum E { X }",
         "import groovy.transform.Canonical\ntrait T { }\n@Canonical class A implements T { }",

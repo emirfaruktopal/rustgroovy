@@ -3,13 +3,17 @@
 //! Groovy's do, in the order that Groovy does it.
 
 use rustgroovy_ast::{
-    self as ast, Access, BinaryOp, ClassKind, Declaration, Expr, ExprKind, Function, Literal,
-    Member, Modifiers, Param, Record, Stmt, StmtKind, TypeRef, UnaryOp, Variable, Visibility,
+    self as ast, Access, Annotation, BinaryOp, ClassKind, Declaration, Expr, ExprKind, Function,
+    Literal, Member, Modifiers, Param, Record, Stmt, StmtKind, TypeRef, UnaryOp, Variable,
+    Visibility,
 };
 use rustgroovy_diagnostics::{Diagnostic, Span};
 use rustgroovy_runtime::{capitalized, decapitalized};
 
 use crate::Result;
+use to_string::Options;
+
+mod to_string;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Transform {
@@ -24,15 +28,16 @@ pub(crate) fn expand(
     imports: &[&str],
     is_trait: impl Fn(&str) -> bool,
 ) -> Result<Vec<ast::Class>> {
-    let transforms = classes
+    let found = classes
         .iter()
-        .map(|class| transform_of(class, imports))
+        .map(|class| transforms_of(class, imports))
         .collect::<Result<Vec<_>>>()?;
     let immutable: Vec<&str> = classes
         .iter()
-        .zip(&transforms)
+        .zip(&found)
         .filter(|(class, found)| {
-            class.kind == ClassKind::Enum || matches!(found, Some((Transform::Immutable, _)))
+            class.kind == ClassKind::Enum
+                || matches!(found.transform, Some((Transform::Immutable, _)))
         })
         .map(|(class, _)| class.name.as_str())
         // A class of the script hides the one of a library.
@@ -42,20 +47,45 @@ pub(crate) fn expand(
         }))
         .collect();
     let mut expanded = Vec::new();
-    for (class, found) in classes.iter().zip(transforms) {
-        let Some((transform, span)) = found else {
-            expanded.push(class.clone());
+    for (class, found) in classes.iter().zip(found) {
+        let has_trait = class.interfaces.iter().any(|ty| is_trait(&ty.name));
+        let mut class = class.clone();
+        if let Some(annotation) = found.to_string {
+            let span = annotation.ty.span;
+            if !matches!(class.kind, ClassKind::Class | ClassKind::Enum) {
+                return unsupported("@ToString on this kind of class", span);
+            }
+            if has_trait {
+                return unsupported("@ToString with traits", span);
+            }
+            let options = Options::new(annotation)?;
+            let writer = Writer {
+                class: &class,
+                classes,
+                span,
+            };
+            let text = writer.to_string(&options)?;
+            if !writer.declares("toString", 0) {
+                class.members.push(text);
+            }
+        }
+        let Some((transform, span)) = found.transform else {
+            expanded.push(class);
             continue;
         };
         if class.kind != ClassKind::Class {
             return unsupported("@Canonical and @Immutable on this kind of class", span);
         }
-        if class.interfaces.iter().any(|ty| is_trait(&ty.name)) {
+        if has_trait {
             return unsupported("@Canonical and @Immutable with traits", span);
         }
-        let writer = Writer { class, span };
+        let writer = Writer {
+            class: &class,
+            classes,
+            span,
+        };
         expanded.push(match transform {
-            Transform::Canonical => writer.canonical(classes)?,
+            Transform::Canonical => writer.canonical()?,
             Transform::Immutable => writer.immutable(&immutable)?,
         });
     }
@@ -79,10 +109,11 @@ pub(crate) fn expand_records(classes: &[ast::Class]) -> Result<Vec<ast::Class>> 
         };
         let span = class.name_span;
         if let Some(annotation) = class.annotations.first() {
-            return unsupported("this annotation on a record", annotation.span);
+            return unsupported("this annotation on a record", annotation.ty.span);
         }
         Writer {
             class: &class,
+            classes,
             span,
         }
         .record(&record)
@@ -197,25 +228,42 @@ pub(crate) fn check_imported(name: &str, imports: &[&str], span: Span) -> Result
     Err(Diagnostic::invalid(message, span))
 }
 
-fn transform_of(class: &ast::Class, imports: &[&str]) -> Result<Option<(Transform, Span)>> {
-    let mut found = None;
+/// The annotations of a class that add members.
+#[derive(Default)]
+struct Found<'c> {
+    transform: Option<(Transform, Span)>,
+    to_string: Option<&'c Annotation>,
+}
+
+fn transforms_of<'c>(class: &'c ast::Class, imports: &[&str]) -> Result<Found<'c>> {
+    let mut found = Found::default();
     for annotation in &class.annotations {
-        let transform = match annotation.name.as_str() {
-            "groovy.transform.Canonical" => Transform::Canonical,
-            "groovy.transform.Immutable" => Transform::Immutable,
-            name @ ("Canonical" | "Immutable") => {
-                check_imported(name, imports, annotation.span)?;
-                match name {
-                    "Canonical" => Transform::Canonical,
-                    _ => Transform::Immutable,
+        let span = annotation.ty.span;
+        let name = match annotation.ty.name.strip_prefix("groovy.transform.") {
+            Some(name) => name,
+            None => {
+                let name = annotation.ty.name.as_str();
+                if matches!(name, "Canonical" | "Immutable" | "ToString") {
+                    check_imported(name, imports, span)?;
                 }
+                name
             }
-            _ => return unsupported("annotations", annotation.span),
         };
-        if found.is_some() {
-            return unsupported("several annotations on a class", annotation.span);
+        let is_first = match name {
+            "Canonical" => found
+                .transform
+                .replace((Transform::Canonical, span))
+                .is_none(),
+            "Immutable" => found
+                .transform
+                .replace((Transform::Immutable, span))
+                .is_none(),
+            "ToString" => found.to_string.replace(annotation).is_none(),
+            _ => return unsupported("annotations", span),
+        };
+        if !is_first {
+            return unsupported("these annotations together on a class", span);
         }
-        found = Some((transform, annotation.span));
     }
     Ok(found)
 }
@@ -231,11 +279,13 @@ struct Property<'c> {
 /// Writes the members of a class, all at the place of its annotation.
 struct Writer<'c> {
     class: &'c ast::Class,
+    /// The classes around it, which it may name.
+    classes: &'c [ast::Class],
     span: Span,
 }
 
 impl<'c> Writer<'c> {
-    fn canonical(&self, classes: &[ast::Class]) -> Result<ast::Class> {
+    fn canonical(&self) -> Result<ast::Class> {
         let properties = self.properties();
         let mut class = self.class.clone();
         if self.first_constructor().is_none() {
@@ -252,7 +302,7 @@ impl<'c> Writer<'c> {
             if let Some(first) = properties.first()
                 && takes_map(first.ty)
             {
-                let known = self.known_names(classes)?;
+                let known = self.known_names(self.classes)?;
                 let mut body: Vec<_> = properties
                     .iter()
                     .map(|property| {
@@ -265,7 +315,7 @@ impl<'c> Writer<'c> {
                 class.members.push(self.constructor(vec![param], body));
             }
         }
-        class.members.extend(self.object_methods(&properties));
+        class.members.extend(self.object_methods(&properties)?);
         Ok(class)
     }
 
@@ -615,7 +665,7 @@ impl<'c> Writer<'c> {
                 continue;
             }
             let span = variable.span;
-            if modifiers.visibility.is_some() {
+            if modifiers.visibility.is_some() || variable.name.contains('$') {
                 return unsupported("fields that are not properties in @Immutable classes", span);
             }
             if variable.value.is_some() {
@@ -677,7 +727,7 @@ impl<'c> Writer<'c> {
             let body = vec![self.statement(self.expr(call))];
             class.members.push(self.constructor(Vec::new(), body));
         }
-        class.members.extend(self.object_methods(&properties));
+        class.members.extend(self.object_methods(&properties)?);
         Ok(class)
     }
 
@@ -695,15 +745,21 @@ impl<'c> Writer<'c> {
                 modifiers,
                 ty,
                 variable,
-            } if modifiers.visibility.is_none() && !modifiers.is_static => {
+            } if modifiers.visibility.is_none()
+                && !modifiers.is_static
+                && !variable.name.contains('$') =>
+            {
                 Some((ty.as_ref(), variable))
             }
             _ => None,
         });
         fields
             .map(|(ty, variable)| {
+                let has = |prefix: &str| {
+                    self.declares(&format!("{prefix}{}", capitalized(&variable.name)), 0)
+                };
                 let prefix = match ty {
-                    Some(ty) if ty.name == "boolean" => "is",
+                    Some(ty) if ty.name == "boolean" && (has("is") || !has("get")) => "is",
                     _ => "get",
                 };
                 Property {
@@ -773,18 +829,10 @@ impl<'c> Writer<'c> {
 
     /// `toString`, `canEqual`, `equals` and `hashCode`, those that the class
     /// does not declare.
-    fn object_methods(&self, properties: &[Property]) -> Vec<Member> {
+    fn object_methods(&self, properties: &[Property]) -> Result<Vec<Member>> {
         let mut methods = Vec::new();
         if !self.declares("toString", 0) {
-            let mut text = self.string(&format!("{}(", self.class.name));
-            for (number, property) in properties.iter().enumerate() {
-                if number > 0 {
-                    text = self.binary(BinaryOp::Add, text, self.string(", "));
-                }
-                text = self.binary(BinaryOp::Add, text, self.get(None, property));
-            }
-            text = self.binary(BinaryOp::Add, text, self.string(")"));
-            methods.push(self.method("String", "toString", Vec::new(), vec![self.ret(text)]));
+            methods.push(self.to_string(&Options::default())?);
         }
         let other = || self.param(Some(self.ty("Object")), "other", None);
         if !self.declares("canEqual", 1) {
@@ -827,7 +875,7 @@ impl<'c> Writer<'c> {
             body.push(self.ret(self.name("hash")));
             methods.push(self.method("int", "hashCode", Vec::new(), body));
         }
-        methods
+        Ok(methods)
     }
 
     /// What `HashCodeHelper.updateHash` does with the value of a property.

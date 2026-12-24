@@ -3,6 +3,12 @@
 ## Unreleased
 
 - `@Field`, for variables of the script that its methods can use.
+- `@ToString` with `includeNames`, `includes`, `excludes`, `includeFields`, `includeSuper`,
+  `includePackage` and `ignoreNulls`, also together with `@Canonical` or `@Immutable`.
+- The text of `@Canonical` and `@Immutable` objects also shows properties that only have a
+  getter, shows `(this)` for the object itself if the type of the property says so, and
+  leaves out names with `$`. Before, the first were missing, and an object that contains
+  itself threw a `StackOverflowError`.
 - `?=`, as in `name ?= 'default'`.
 - `inspect()`, which shows strings in quotes.
 - A property whose name starts with a capital letter, as in `file.Directory`, is found when

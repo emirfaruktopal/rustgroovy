@@ -863,7 +863,7 @@ impl Parser<'_> {
             Some(Declared::Variables(StmtKind::Declare(mut declaration))) => {
                 declaration.is_final |= is_final;
                 Ok(StmtKind::Field {
-                    annotation,
+                    annotation: annotation.ty,
                     is_static,
                     declaration,
                 })
