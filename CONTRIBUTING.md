@@ -37,6 +37,8 @@ absolute path of another build to compare both. Compare on one machine only.
 operation on one item takes longer in a large collection. Add operations there
 that take constant time in Java.
 
+CodSpeed measures the same scripts in CI. List a new one in `codspeed.yml` too.
+
 ## Changing the Java half of the bridge
 
 `crates/jvm/java/Bridge.class` is embedded in the program, so that building needs

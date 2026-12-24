@@ -71,7 +71,8 @@ the `Host` trait (`docs/architecture.md`).
   (`docs/adr/0001`–`0008`), and the first approved plan in Turkish
   (`docs/tr/plan.md`, not updated).
 - `.github/workflows/ci.yml` (fmt, clippy, tests and conformance on Linux,
-  macOS and Windows), `oracle.yml` (checks records against a real Groovy) and
+  macOS and Windows, line coverage for Codecov), `codspeed.yml` (speed of the scripts
+  that `codspeed.yml` in the root lists), `oracle.yml` (checks records against a real Groovy) and
   `release.yml` (programs for Linux and Windows, draft releases).
 - `CLAUDE.md` — working rules for agents. It is the maintainer's untracked
   file and must not be committed or edited.
@@ -433,12 +434,20 @@ licenses and the name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-24** — Added the workflow `codspeed.yml` for CodSpeed, as the maintainer asked.
+  It runs the eight scripts of `cargo speed`, listed in `codspeed.yml` in the root, with the
+  release build. The mode `simulation` counts the work of a simulated processor, so the noise
+  of the CI machines does not matter, but it is not elapsed time; `cargo speed` stays for
+  that. No dependency is added and the upload uses OIDC. A new script must also be added to
+  `codspeed.yml`. The workflow has not run yet. No code changed.
+
 - **2026-12-24** — Added the job `coverage` to `ci.yml`, which sends the line coverage to
   Codecov, as the maintainer asked. It runs the tests and the conformance cases with
   `-C instrument-coverage` and writes `lcov.info` with the LLVM tools of the Rust toolchain,
   so no coverage tool is added. The upload signs in with OIDC, so the repository keeps no
   token. Tests, benchmarks and `crates/conformance` are left out. Measured locally: 88.3 % of
-  the lines (`stdlib` 79 %, the lowest). The upload itself has not run yet. No code changed.
+  the lines (`stdlib` 79 %, the lowest). The first upload worked (`6568ed3`, 88.4 %). No code
+  changed.
 
 - **2026-12-24** — Published the eleven crates on crates.io as `0.1.4`, from `5351902`,
   whose lint, Linux and Windows jobs passed in CI. crates.io accepted five new crates at once
