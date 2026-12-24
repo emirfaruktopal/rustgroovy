@@ -25,7 +25,8 @@ Grails and `@Grab` are out of scope because they need a JVM (`README.md`,
   `all`, `unwrap_used`, `todo` and `dbg_macro` warn; CI denies warnings.
   `clippy.toml` allows `unwrap` in tests.
 - Dependencies: `num-bigint`, `chrono` (only for the current local time), `clap`, `annotate-snippets`, `serde`,
-  `serde_json`, `tempfile`. Nothing else.
+  `serde_json`, `tempfile`. Nothing else. Only the unpublished benchmarks in
+  `crates/bench` also use `codspeed-divan-compat`, which is not in the program.
 - Apache Groovy 6.0.1 on a JDK is needed only to record expected results
   (`tests/conformance/origin.json` names Java 27.0.1.1).
 - Java 17 or later is needed to run scripts with `--classpath`, and for their tests.
