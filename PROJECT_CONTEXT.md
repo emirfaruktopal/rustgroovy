@@ -386,6 +386,15 @@ licenses and the name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-24** — `whole_months` in `crates/stdlib/src/time.rs` subtracts the months and
+  takes one back if the last is not complete. The version of the entry below, with 32
+  places for the days of a month, is as far as known also the calculation of OpenJDK; this
+  comes from general knowledge, its source was not opened. `until` and `period_between`
+  use the function. 4,000 random pairs of dates and of dates with times, with `Period` and
+  eight units, give the same as in Groovy and as before. fmt and clippy clean, 120 tests
+  passed, 188 of 188 cases passed, also with `--always-collect`, and `cargo conformance
+  verify` found no stale record.
+
 - **2026-12-24** — Rewrote `period_between`, `until` and `minus` in
   `crates/stdlib/src/time.rs` and `BitSet::reserve` in `crates/runtime/src/bits.rs`, because
   a comparison found that they followed the GPL source of OpenJDK closely or partly. The

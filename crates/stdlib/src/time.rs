@@ -479,11 +479,16 @@ fn until(start: &Time, end: &Time, unit: u8) -> Result<i64> {
     }
 }
 
-/// The months that fit between two dates, negative if the end is earlier. Every
-/// month has 32 places for its days, so that only the day decides.
+/// The months that fit between two dates, negative if the end is earlier.
 fn whole_months(start: Date, end: Date) -> i64 {
-    let place = |date: Date| month_number(date) * 32 + i64::from(date.day);
-    (place(end) - place(start)) / 32
+    let months = month_number(end) - month_number(start);
+    if months > 0 && end.day < start.day {
+        months - 1
+    } else if months < 0 && end.day > start.day {
+        months + 1
+    } else {
+        months
+    }
 }
 
 /// `Period.between(start, end)`
