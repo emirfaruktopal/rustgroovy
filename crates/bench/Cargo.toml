@@ -1,0 +1,25 @@
+[package]
+name = "rustgroovy-bench"
+description = "Benchmarks of the parser, the resolver and the interpreter for CodSpeed"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+path = "src/lib.rs"
+bench = false
+
+[[bench]]
+name = "interpreter"
+harness = false
+
+[dev-dependencies]
+divan = { version = "6.2.0", package = "codspeed-divan-compat" }
+rustgroovy-interp.workspace = true
+rustgroovy-parser.workspace = true
+rustgroovy-sema.workspace = true
+
+[lints]
+workspace = true

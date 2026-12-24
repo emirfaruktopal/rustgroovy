@@ -2,6 +2,8 @@
 
 # rustgroovy
 
+[![CodSpeed](https://img.shields.io/endpoint?url=https://codspeed.io/badge.json)](https://app.codspeed.io/emirfaruktopal/rustgroovy?utm_source=badge)
+
 A Groovy interpreter written in Rust that runs scripts without a JVM.
 
 `rustgroovy` runs as a single binary with its own parser, bytecode interpreter, garbage collector and libraries. It covers a large subset of Groovy, is checked against [Apache Groovy](https://groovy-lang.org/) 6.0.1, starts in a few milliseconds, and can use Java libraries if Java is installed.

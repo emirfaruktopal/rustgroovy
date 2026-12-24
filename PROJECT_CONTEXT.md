@@ -25,7 +25,8 @@ Grails and `@Grab` are out of scope because they need a JVM (`README.md`,
   `all`, `unwrap_used`, `todo` and `dbg_macro` warn; CI denies warnings.
   `clippy.toml` allows `unwrap` in tests.
 - Dependencies: `num-bigint`, `chrono` (only for the current local time), `clap`, `annotate-snippets`, `serde`,
-  `serde_json`, `tempfile`. Nothing else.
+  `serde_json`, `tempfile`. Nothing else. Only the unpublished benchmarks in
+  `crates/bench` also use `codspeed-divan-compat`, which is not in the program.
 - Apache Groovy 6.0.1 on a JDK is needed only to record expected results
   (`tests/conformance/origin.json` names Java 27.0.1.1).
 - Java 17 or later is needed to run scripts with `--classpath`, and for their tests.
@@ -72,7 +73,7 @@ the `Host` trait (`docs/architecture.md`).
   (`docs/tr/plan.md`, not updated).
 - `.github/workflows/ci.yml` (fmt, clippy, tests and conformance on Linux,
   macOS and Windows, line coverage for Codecov), `codspeed.yml` (speed of the scripts
-  that `codspeed.yml` in the root lists), `oracle.yml` (checks records against a real Groovy) and
+  that `codspeed.yml` in the root lists, and the benchmarks in `crates/bench`), `oracle.yml` (checks records against a real Groovy) and
   `release.yml` (programs for Linux and Windows, draft releases).
 - `CLAUDE.md` — working rules for agents. It is the maintainer's untracked
   file and must not be committed or edited.
@@ -436,6 +437,15 @@ licenses and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-24** — Added `crates/bench` (not published) and the job `parts` to the workflow
+  `codspeed.yml`. Its divan benchmarks time the parser, the resolver and the interpreter on
+  their own, on nine examples of `tests/conformance/scripts` (`organize_files` writes files),
+  and all steps for a short script (`startup`). CodSpeed measures each benchmark once in a
+  process of its own, so each runs its script once before it is measured: the library builds
+  its tables on first use, which made some `resolve` results 15 times larger. Only `startup`
+  includes that. The only new dependency is `codspeed-divan-compat`, a dev dependency of this
+  crate, not in the program. No code of the program changed.
 
 - **2026-12-24** — Prepared version `0.1.5`: the version number, also of the ten parts, and the
   release notes. Corrected a new test and the examples of the library, which failed on Windows
