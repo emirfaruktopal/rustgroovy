@@ -1,12 +1,12 @@
 //! `java.time.format.DateTimeFormatter`: patterns, and writing and reading
 //! dates and times with them. Names are those of US English.
 //!
-//! The rules follow `DateTimeFormatterBuilder` and `Parsed` of OpenJDK.
+//! The behavior is that of `DateTimeFormatter` in OpenJDK 27.
 
 use rustgroovy_runtime::{Class, DAYS, Date, Fault, MONTHS, Result, SECOND, Text, Time};
 
 use crate::time::{
-    Field, HOUR, MINUTE, date_error, get, new_date, plus, unsupported_type, year_day,
+    Field, HOUR, MINUTE, date_error, days_of_month, get, new_date, plus, unsupported_type, year_day,
 };
 
 /// When a number has a sign, by the names of `SignStyle`.
@@ -58,31 +58,36 @@ struct Formatter {
 #[derive(Default)]
 struct Section {
     parts: Vec<Part>,
-    /// The number that leaves digits to the numbers after it.
-    first_number: Option<usize>,
 }
 
 impl Section {
     fn push(&mut self, part: Part) {
         self.parts.push(part);
-        self.first_number = None;
     }
 
-    /// Adds a number, whose width is fixed if it is given.
-    fn push_number(&mut self, part: Part, fixed: Option<usize>) {
-        let first = self.first_number;
-        self.push(part);
-        let Some(index) = first else {
-            self.first_number = Some(self.parts.len() - 1);
-            return;
-        };
-        if let Part::Number(number) = &mut self.parts[index] {
-            number.reserved = fixed.map_or(0, |width| number.reserved + width);
+    /// The parts, where numbers of variable width leave digits to the numbers of
+    /// fixed width that follow directly, unless another one of variable width
+    /// comes directly after those.
+    fn finish(mut self) -> Vec<Part> {
+        let mut following = Some(0);
+        for part in self.parts.iter_mut().rev() {
+            following = match part {
+                Part::Number(number)
+                    if number.min == number.max && number.sign == Sign::NotNegative =>
+                {
+                    following.map(|width| width + number.max)
+                }
+                Part::Fraction {
+                    max, point: false, ..
+                } => following.map(|width| width + *max),
+                Part::Number(number) => {
+                    number.reserved = following.unwrap_or(0);
+                    None
+                }
+                _ => Some(0),
+            };
         }
-        self.first_number = Some(match fixed {
-            Some(_) => index,
-            None => self.parts.len() - 1,
-        });
+        self.parts
     }
 
     fn number(&mut self, field: Field, min: usize, max: usize, sign: Sign) {
@@ -99,8 +104,7 @@ impl Section {
             reduced,
             reserved: 0,
         };
-        let fixed = (min == max && sign == Sign::NotNegative).then_some(max);
-        self.push_number(Part::Number(number), fixed);
+        self.push(Part::Number(number));
     }
 }
 
@@ -165,11 +169,11 @@ fn formatter(pattern: &str) -> Result<Formatter> {
             section.number(Field::Hour, 2, 2, Sign::NotNegative);
             section.push(literal(":"));
             section.number(Field::Minute, 2, 2, Sign::NotNegative);
-            section.push(Part::Optional(seconds.parts));
+            section.push(Part::Optional(seconds.finish()));
         }
     }
     Ok(Formatter {
-        parts: section.parts,
+        parts: section.finish(),
         strict: true,
         offset: !name.contains("LOCAL"),
     })
@@ -214,7 +218,6 @@ fn compile(pattern: &str) -> Result<Vec<Part>> {
                 section.push(literal(if text.is_empty() { "'" } else { &text }));
             }
             '[' => {
-                section.first_number = None;
                 open.push(Section::default());
             }
             ']' => {
@@ -236,16 +239,15 @@ fn compile(pattern: &str) -> Result<Vec<Part>> {
     while open.len() > 1 {
         close(&mut open);
     }
-    Ok(open.pop().map(|section| section.parts).unwrap_or_default())
+    Ok(open.pop().map(Section::finish).unwrap_or_default())
 }
 
 /// Ends the innermost optional section.
 fn close(open: &mut Vec<Section>) {
     if let Some(section) = open.pop()
         && let Some(outer) = open.last_mut()
-        && !section.parts.is_empty()
     {
-        outer.push(Part::Optional(section.parts));
+        outer.push(Part::Optional(section.finish()));
     }
 }
 
@@ -279,7 +281,7 @@ fn push_letters(section: &mut Section, letter: char, count: usize) -> Result<()>
                 max: count,
                 point: false,
             };
-            section.push_number(part, Some(count));
+            section.push(part);
             return Ok(());
         }
         'b' | 'f' | 'i' | 'j' | 'l' | 'o' | 'r' | 't' | 'C' | 'I' | 'J' | 'P' | 'R' | 'T' | 'U' => {
@@ -600,7 +602,11 @@ fn resolve(mut fields: Fields, strict: bool, class: Class) -> Parsing<Time> {
             "a date with several errors",
         ))),
     };
-    let times = left.iter().filter(|(field, _)| field.is_of_time());
+    // Java does not check a time that has an hour but lacks a part in between.
+    let unchecked = fields[Field::Hour as usize].is_some();
+    let times = left
+        .iter()
+        .filter(|(field, _)| field.is_of_time() && !unchecked);
     let invalid = times.filter_map(|(field, value)| field.check(*value).err());
     let invalid = invalid.map(|fault| match Failure::from(fault) {
         Failure::Invalid(message) => message,
@@ -647,7 +653,8 @@ fn resolve(mut fields: Fields, strict: bool, class: Class) -> Parsing<Time> {
             .is_none_or(|whole| get(whole, *field).is_none())
     });
     let left: Vec<_> = left.collect();
-    if left.len() > 1 {
+    // Java also lists the milliseconds and microseconds next to the seconds.
+    if left.len() > 1 || matches!(left[..], [(Field::Second, _)]) {
         let feature = "the message for a text without a whole date or time";
         return Err(Failure::Fault(Fault::unsupported(feature)));
     }
@@ -663,103 +670,109 @@ fn resolve(mut fields: Fields, strict: bool, class: Class) -> Parsing<Time> {
     )))
 }
 
+/// The date that the fields give, if they give a whole one.
+///
+/// Fields that only repeat a part of it stay, so that `resolve` can compare them.
 fn resolve_date(fields: &mut Fields, strict: bool) -> Parsing<Option<Date>> {
-    let mut take = |field: Field| fields[field as usize].take();
-    let mut year = take(Field::Year);
-    if let Some(of_era) = take(Field::YearOfEra) {
-        Field::YearOfEra.check(of_era)?;
-        let value = match year {
+    if let Some(of_era) = fields[Field::YearOfEra as usize].take() {
+        let of_era = Field::YearOfEra.check(of_era)?;
+        let known = fields[Field::Year as usize];
+        // Without a year that tells the era, it is the current one.
+        let year = match known {
             Some(..=0) => 1 - of_era,
             _ => of_era,
         };
-        if let Some(old) = year.filter(|old| *old != value) {
+        if let Some(known) = known.filter(|known| *known != year) {
             return Err(Failure::Invalid(format!(
-                "Conflict found: Year {old} differs from Year {value}"
+                "Conflict found: Year {known} differs from Year {year}"
             )));
         }
-        year = Some(value);
+        fields[Field::Year as usize] = Some(year);
     }
-    let (month, day) = (Field::Month as usize, Field::DayOfMonth as usize);
-    let date = match (
-        year,
-        fields[month],
-        fields[day],
-        fields[Field::DayOfYear as usize],
-    ) {
-        (Some(year), Some(of_year), Some(of_month), _) => {
-            (fields[month], fields[day]) = (None, None);
-            let year = Field::Year.check(year)?;
-            let of_year = Field::Month.check(of_year)?;
-            let mut of_month = Field::DayOfMonth.check(of_month)?;
+    let [year, month, day, day_of_year] = [
+        Field::Year,
+        Field::Month,
+        Field::DayOfMonth,
+        Field::DayOfYear,
+    ]
+    .map(|field| fields[field as usize]);
+    let date = match (year, month, day, day_of_year) {
+        (Some(year), Some(month), Some(mut day), _) => {
             if !strict {
-                let days = crate::time::days_of_month(year as i32, of_year as u8);
-                of_month = of_month.min(days.into());
+                let year = Field::Year.check(year)? as i32;
+                let month = Field::Month.check(month)? as u8;
+                let last = days_of_month(year, month);
+                day = Field::DayOfMonth.check(day)?.min(last.into());
             }
-            new_date(year, of_year, of_month)?
+            // The day can differ from that of the date now.
+            fields[Field::DayOfMonth as usize] = None;
+            new_date(year, month, day)?
         }
-        (Some(year), _, _, Some(day)) => {
-            fields[Field::DayOfYear as usize] = None;
-            year_day(year, day)?
-        }
-        _ => {
-            fields[Field::Year as usize] = year;
-            return Ok(None);
-        }
+        (Some(year), _, _, Some(day)) => year_day(year, day)?,
+        _ => return Ok(None),
     };
     Ok(Some(date))
 }
 
+/// Sets an hour that follows from another field, unless the text has a different one.
+fn derive_hour(fields: &mut Fields, field: Field, hour: i64, from: Field) -> Parsing<()> {
+    match fields[field as usize].replace(hour) {
+        Some(known) if known != hour => {
+            let (field, from) = (field.name(), from.name());
+            Err(Failure::Invalid(format!(
+                "Conflict found: {field} {known} differs from {field} {hour} while resolving  \
+                 {from}"
+            )))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// The time, and whether it is the midnight after the date.
 fn resolve_time(fields: &mut Fields, strict: bool) -> Parsing<Option<(i64, bool)>> {
-    let conflict = || Failure::Fault(Fault::unsupported("a time with several hours"));
-    for (clock, field, last) in [
+    // These hours count from 1, and only patterns have them, which accept 0 too.
+    for (field, hour, count) in [
         (Field::ClockHour, Field::Hour, 24),
         (Field::ClockHourOfAmPm, Field::HourOfAmPm, 12),
     ] {
-        if let Some(hour) = fields[clock as usize].take() {
-            if strict || hour != 0 {
-                clock.check(hour)?;
+        if let Some(value) = fields[field as usize].take() {
+            if value != 0 {
+                field.check(value)?;
             }
-            store(fields, field, hour % last, 0).map_err(|_| conflict())?;
+            derive_hour(fields, hour, value % count, field)?;
         }
     }
     let half = fields[Field::AmPm as usize];
     if let (Some(half), Some(hour)) = (half, fields[Field::HourOfAmPm as usize]) {
+        let hour = 12 * half + Field::HourOfAmPm.check(hour)?;
         fields[Field::AmPm as usize] = None;
         fields[Field::HourOfAmPm as usize] = None;
-        Field::HourOfAmPm.check(hour)?;
-        store(fields, Field::Hour, half * 12 + hour, 0).map_err(|_| conflict())?;
+        derive_hour(fields, Field::Hour, hour, Field::AmPm)?;
     }
-    let all = [Field::Hour, Field::Minute, Field::Second, Field::Nano];
-    let values = all.map(|field| fields[field as usize]);
-    if values == [None; 4] && half.is_some() && fields[Field::AmPm as usize].is_some() {
-        // Java takes the middle of the morning or afternoon.
-        let feature = "a time that is only AM or PM";
-        return Err(Failure::Fault(Fault::unsupported(feature)));
-    }
-    let [Some(hour), minute, second, nano] = values else {
-        return Ok(None);
+
+    let smaller = [Field::Minute, Field::Second, Field::Nano].map(|field| fields[field as usize]);
+    let Some(hour) = fields[Field::Hour as usize] else {
+        // AM or PM alone stands for the middle of that half of the day.
+        let alone = half.filter(|_| smaller == [None; 3]);
+        return Ok(alone.map(|half| ((12 * half + 6) * HOUR, false)));
     };
-    if (minute.is_none() && (second.is_some() || nano.is_some()))
-        || (second.is_none() && nano.is_some())
-    {
+    // Only the smallest parts of a time can be missing.
+    if !smaller.is_sorted_by_key(Option::is_none) {
         return Ok(None);
     }
-    for field in all {
+    let [minute, second, nano] = smaller.map(Option::unwrap_or_default);
+    for field in [Field::Hour, Field::Minute, Field::Second, Field::Nano] {
         fields[field as usize] = None;
     }
-    let minute = Field::Minute.check(minute.unwrap_or(0))?;
-    let nano = nano.unwrap_or(0);
-    let second = second.unwrap_or(0);
     if !strict && (hour, minute, second, nano) == (24, 0, 0, 0) {
         return Ok(Some((0, true)));
     }
+    // Java reports a wrong minute before a wrong hour.
+    let minute = Field::Minute.check(minute)?;
     let hour = Field::Hour.check(hour)?;
     let second = Field::Second.check(second)?;
-    Ok(Some((
-        hour * HOUR + minute * MINUTE + second * SECOND + nano,
-        false,
-    )))
+    let clock = hour * HOUR + minute * MINUTE + second * SECOND + nano;
+    Ok(Some((clock, false)))
 }
 
 #[cfg(test)]
@@ -778,6 +791,8 @@ mod tests {
         assert_eq!(read_date("240305", "yyMMdd"), date);
         assert_eq!(read_date("2024065", "yyyyDDD"), date);
         assert_eq!(read_date("2024305", "yyyyMMdd"), None);
+        assert_eq!(read_date("5032024", "dMMyyyy"), None);
+        assert_eq!(read_date("50324", "dMMyy"), date);
     }
 
     #[test]

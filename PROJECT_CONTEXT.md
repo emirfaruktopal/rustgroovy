@@ -62,7 +62,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`, and `statics.txt`, the
   static members for static imports, by `statics.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 185 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 186 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `jvm`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -187,10 +187,10 @@ approves each step before it starts:
 Out of scope: `@Grab`, extending Java classes, closures called from other
 threads, Gradle and Jenkins.
 
-Last verified on 2026-12-23 on Linux: fmt and clippy clean; `cargo test
+Last verified on 2026-12-24 on Linux: fmt and clippy clean; `cargo test
 --workspace` 120 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 185 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 185 verified, 0 stale. Everything up to `a9257f9` also
+`--always-collect`) 186 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 186 verified, 0 stale. Everything up to `a9257f9` also
 passed on Windows in CI.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -237,11 +237,10 @@ Verified on 2026-12-22:
   often than in Groovy before the same `ConcurrentModificationException`.
 - **Refused, but an exception in Groovy:** `[x] as Set contains x` is reported as not
   supported here; Apache Groovy throws `MissingPropertyException` at run time.
-- **License risk in `crates/stdlib/src/time_format.rs`:** a comparison with the source
-  of OpenJDK (GPL) on 2026-12-23 found that `push_number`, `resolve_time` and parts of
-  `resolve_date` follow it closely. The maintainer postponed the rewrite. Whoever does
-  it should work from the documented behavior and tests, without reading that source.
-  `sort.rs`, `bits.rs` and `time.rs` have not been compared.
+- **Similarity to the source of OpenJDK (GPL):** a comparison on 2026-12-23 found that
+  three functions of `crates/stdlib/src/time_format.rs` followed it closely. They were
+  rewritten on 2026-12-24 without that source (see the history); the new code has not
+  been compared with it. `sort.rs`, `bits.rs` and `time.rs` have not been compared either.
 - Formatting always follows `en_US`; `File` follows Unix path rules, also on
   Windows (`docs/compatibility.md` lists all known differences).
 - `java.time` and everything after `b15fef1` has never run on macOS.
@@ -373,14 +372,32 @@ licenses and the name (0006), move to register bytecode in parts
      builds and tests.
   3. Release notes and a download section in the README — done. Published
      as `v0.1.0`.
-  4. crates.io, only after a separate decision — planned. The license risk in
-     `time_format.rs` (known limitations) should be solved before.
+  4. crates.io, only after a separate decision — planned. The functions of
+     `time_format.rs` that followed OpenJDK are rewritten; `sort.rs`, `bits.rs` and
+     `time.rs` should be compared with it before (known limitations).
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-24** — Rewrote `push_number` (now `Section::finish`), `resolve_time` and
+  `resolve_date` in `time_format.rs`, because they followed the GPL source of OpenJDK. The
+  sources were the documented behavior of `java.time.format`, the callers and types here,
+  and what Groovy 6.0.1 prints. Neither the source of OpenJDK nor the old bodies were read;
+  a review of the new code showed only its added lines. An AI agent did it, and what its
+  training contained cannot be ruled out. Digits are now shared in one pass
+  over the finished parts instead of while the pattern is read. New results that agree
+  with Groovy: the messages for different hours, a text with only AM or PM (06:00 or
+  18:00), and times with an hour but a missing part, which are not checked. For the last
+  one and for a text with only seconds, `resolve` changed in two places; the latter is
+  now refused, as its message was wrong. 32,468 texts and patterns, most of them random,
+  were compared with Groovy: none differs, about 5 % are refused, and nothing that agreed
+  before is refused or differs now. New case `core/date_resolving`. On Linux: fmt and
+  clippy clean, 120 tests passed, 186 of 186 cases passed, also with `--always-collect`,
+  and `cargo conformance verify` found no stale record. One run of the cases next to two
+  others exceeded the 10 s of `objects/property_sites`; five runs alone passed.
 
 - **2026-12-24** — Compared this file with the repository and corrected the license, the
   last pushed commit and the error for `[x] as Set contains x`; added the license risk in

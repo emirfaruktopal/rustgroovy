@@ -1,0 +1,7 @@
+{
+  "script_hash": "9729b7e61469676c",
+  "stdout": "2024-03-05\nText '5032024' could not be parsed at index 7\nText '20240305' could not be parsed at index 0\n09:11:12.345\n2024-03-05\nText '2024 65 2' could not be parsed: Conflict found: Field MonthOfYear 3 differs from MonthOfYear 2 derived from 2024-03-05\nText '2023-366' could not be parsed: Invalid date 'DayOfYear 366' as '2023' is not a leap year\n-0002-02-28\nText '2023 2024' could not be parsed: Conflict found: Year 2023 differs from Year 2024\nText '0000' could not be parsed: Invalid value for YearOfEra (valid values 1 - 999999999/1000000000): 0\n00:30\n12:00\nText '24:01' could not be parsed: Invalid value for HourOfDay (valid values 0 - 23): 24\nText '25:61:61' could not be parsed: Invalid value for MinuteOfHour (valid values 0 - 59): 61\nText '25:00:61' could not be parsed: Invalid value for HourOfDay (valid values 0 - 23): 25\nText '13 2' could not be parsed: Conflict found: Field HourOfAmPm 1 differs from HourOfAmPm 2 derived from 13:00\nText '1 2' could not be parsed: Conflict found: HourOfDay 1 differs from HourOfDay 2 while resolving  ClockHourOfDay\nText '13 2 PM' could not be parsed: Conflict found: HourOfDay 13 differs from HourOfDay 14 while resolving  AmPmOfDay\n18:00\n2024-01-01\nText '24:00' could not be parsed: Invalid value for HourOfDay (valid values 0 - 23): 24\n",
+  "ending": {
+    "status": "completed"
+  }
+}
