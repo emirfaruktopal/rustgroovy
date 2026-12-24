@@ -29,7 +29,7 @@ pub fn build() -> Result<PathBuf> {
         .args([
             "build",
             "--quiet",
-            "--package=rustgroovy-cli",
+            "--package=rustgroovy",
             "--bin=rustgroovy",
         ])
         .arg("--message-format=json")

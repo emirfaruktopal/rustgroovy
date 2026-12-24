@@ -50,7 +50,7 @@ source -> lexer -> parser -> AST -> sema -> HIR -> interp (bytecode) -> runtime 
 | `stdlib` | GDK methods and the supported JDK classes (`File`, `printf`, JSON, `java.time`, regex, collections, ...) |
 | `jvm` | Finds and calls Java classes through a JVM in its own process (`--classpath`) |
 | `regex` | Backtracking matcher with the rules of `java.util.regex` |
-| `cli` | The `rustgroovy` binary: run a file, `-e`, `check`, `repl` |
+| `cli` | The crate `rustgroovy` with the binary: run a file, `-e`, `check`, `repl` |
 | `conformance` | Runs cases on rustgroovy and compares them with recorded Apache Groovy results |
 
 `runtime` does not depend on `interp`; library code calls closures through
@@ -418,9 +418,10 @@ licenses and the name (0006), move to register bytecode in parts
      builds and tests.
   3. Release notes and a download section in the README — done. Published
      as `v0.1.0`.
-  4. crates.io, only after a separate decision — planned. The functions that followed
-     OpenJDK and that the maintainer chose are rewritten and compared again (known
-     limitations). The name has to be decided before (0006).
+  4. crates.io — prepared, not published. The maintainer chose the name `rustgroovy` on
+     2026-12-24 (0006). Left: commit and push, `cargo login` by the maintainer, `cargo publish
+     --workspace`, and a test of `cargo install`. crates.io limits how many new crates one
+     account may publish at once, so the eleven may need several runs.
 - Package 3, chosen by the maintainer on 2026-12-24, then `0.1.4`. Each step needs approval:
   1. `@EqualsAndHashCode` and `@TupleConstructor` — done
   2. `MissingFieldException` for `object.@x`, and the message of a failed cast of a
@@ -433,6 +434,18 @@ licenses and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-24** — Prepared the crates for crates.io. `rustgroovy-cli` is now `rustgroovy`
+  (the directory stays `crates/cli`), also in the release workflow, `cargo speed` and the
+  conformance runner. The ten libraries have a version requirement, `=0.1.4`, and each
+  package has links to `LICENSE`, `LICENSE-MIT` and `NOTICE`, which Cargo packs as files. The
+  README has full addresses, because crates.io would resolve relative ones in `crates/cli`.
+  `cargo publish --workspace --dry-run` built all eleven. The program built from the packed
+  sources passed 207 of 207 cases. Packages do not contain the profile of the workspace, so
+  without link-time optimization some benchmarks were 26 to 33 % slower; with the `--config`
+  options in the README the speed is the same. No code of the program changed. fmt and clippy
+  clean, 121 tests passed, 207 of 207 cases passed with the debug and the release build, also
+  with `--always-collect`. Not run in CI yet.
 
 - **2026-12-24** — Published `v0.1.4` on GitHub, after the maintainer approved it. Both
   programs passed 207 of 207 cases in the release workflow, also with `--always-collect`. The

@@ -1,11 +1,11 @@
 [package]
 name = "rustgroovy-interp"
-description = "Runs resolved scripts"
+description = "Runs resolved scripts (internal part of rustgroovy)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-publish.workspace = true
+repository.workspace = true
 
 [dependencies]
 rustgroovy-ast.workspace = true

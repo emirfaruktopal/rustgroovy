@@ -67,9 +67,12 @@ because all cases share one JVM while recording.
 
 ## Releases
 
-1. Set the version in `Cargo.toml`, run `cargo check` for `Cargo.lock`, and give
+1. Set the version in `Cargo.toml`, also of the ten parts under
+   `[workspace.dependencies]`, run `cargo check` for `Cargo.lock`, and give
    the version a heading `## x.y.z` in `CHANGELOG.md`.
 2. Run the workflow `Release` by hand to build and test the programs without a
    release.
 3. Push the tag `vx.y.z`. The workflow makes a draft release with the programs.
 4. Try the files, then publish the draft on GitHub.
+5. Publish the crates with `cargo publish --workspace`, after `--dry-run`. This cannot be
+   undone: a version can only be yanked.

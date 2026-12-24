@@ -1,11 +1,11 @@
 [package]
 name = "rustgroovy-jvm"
-description = "Reaches Java classes through a JVM in its own process"
+description = "Reaches Java classes through a JVM in its own process (internal part of rustgroovy)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-publish.workspace = true
+repository.workspace = true
 
 [dependencies]
 num-bigint.workspace = true

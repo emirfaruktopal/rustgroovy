@@ -1,11 +1,11 @@
 [package]
 name = "rustgroovy-lexer"
-description = "Splits Groovy source into tokens"
+description = "Splits Groovy source into tokens (internal part of rustgroovy)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-publish.workspace = true
+repository.workspace = true
 
 [dependencies]
 rustgroovy-diagnostics.workspace = true

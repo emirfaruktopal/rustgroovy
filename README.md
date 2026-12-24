@@ -1,4 +1,4 @@
-![rustgroovy: Groovy scripts without a JVM](assets/rustgroovy-banner.jpg)
+![rustgroovy: Groovy scripts without a JVM](https://raw.githubusercontent.com/emirfaruktopal/rustgroovy/main/assets/rustgroovy-banner.jpg)
 
 # rustgroovy
 
@@ -46,8 +46,10 @@ The program is not signed, so Windows may warn when it starts for the first time
 This needs a current stable Rust toolchain from [rustup](https://rustup.rs/). It is also the way for macOS, where the current version has not been tested.
 
 ```sh
-cargo install --git https://github.com/emirfaruktopal/rustgroovy rustgroovy-cli
+cargo install --locked --config profile.release.lto=true --config profile.release.codegen-units=1 rustgroovy
 ```
+
+Without the two `--config` options it builds sooner, but some scripts run up to a third slower.
 
 ## Features
 
@@ -55,7 +57,7 @@ cargo install --git https://github.com/emirfaruktopal/rustgroovy rustgroovy-cli
 - **Dynamic Groovy:** `methodMissing` and the other hooks of objects, `metaClass`, categories with `use`, `@Canonical`, `@Immutable` and their parts such as `@TupleConstructor`, enough for small DSLs.
 - **Libraries:** The common methods that Groovy adds to lists, maps, strings and numbers, `File`, `groovy.json`, most of `java.time` without time zones, `printf` and `String.format`.
 - **Java libraries:** With `--classpath`, scripts create Java objects, call methods, pass collections and closures, and catch exceptions. This needs Java 17 or later, from `JAVA_HOME` or the `PATH`.
-- **Clear errors:** What is missing ends with "not supported yet" and the place in the script, instead of a guess. [Compatibility](docs/compatibility.md) lists the known differences that remain.
+- **Clear errors:** What is missing ends with "not supported yet" and the place in the script, instead of a guess. [Compatibility](https://github.com/emirfaruktopal/rustgroovy/blob/main/docs/compatibility.md) lists the known differences that remain.
 - **Checked against the original:** Every conformance case has the recorded result of Apache Groovy and runs on Linux and Windows. The cases cover supported features; they do not measure how much of Groovy is supported.
 
 ### Not supported
@@ -82,7 +84,7 @@ rustgroovy --classpath a.jar x.groovy  # Use Java libraries
 | `2` | Wrong command line usage |
 | `3` | The script needs something that is not supported yet |
 
-[tests/conformance/scripts](tests/conformance/scripts) has longer examples: a log analysis, reports from CSV and JSON, sorting files into directories, a build DSL and more.
+[tests/conformance/scripts](https://github.com/emirfaruktopal/rustgroovy/blob/main/tests/conformance/scripts) has longer examples: a log analysis, reports from CSV and JSON, sorting files into directories, a build DSL and more.
 
 ## Performance
 
@@ -99,21 +101,21 @@ Short scripts gain the most. In long computations the JVM compiles the code and 
 
 ## Documentation
 
-- [Compatibility and how it is tested](docs/compatibility.md)
-- [Architecture](docs/architecture.md) and [design decisions](docs/adr)
-- [Changes in each version](CHANGELOG.md)
+- [Compatibility and how it is tested](https://github.com/emirfaruktopal/rustgroovy/blob/main/docs/compatibility.md)
+- [Architecture](https://github.com/emirfaruktopal/rustgroovy/blob/main/docs/architecture.md) and [design decisions](https://github.com/emirfaruktopal/rustgroovy/blob/main/docs/adr)
+- [Changes in each version](https://github.com/emirfaruktopal/rustgroovy/blob/main/CHANGELOG.md)
 
 ## Contributing
 
-Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup, the checks and how to add a conformance case, and follow our [Code of Conduct](CODE_OF_CONDUCT.md).
+Contributions are welcome. Please read [CONTRIBUTING.md](https://github.com/emirfaruktopal/rustgroovy/blob/main/CONTRIBUTING.md) for the development setup, the checks and how to add a conformance case, and follow our [Code of Conduct](https://github.com/emirfaruktopal/rustgroovy/blob/main/CODE_OF_CONDUCT.md).
 
 ## Credits
 
-- [Apache Groovy](https://groovy-lang.org/) defines the language and the results that this project follows. Some parts are translated from its source code, see [NOTICE](NOTICE).
+- [Apache Groovy](https://groovy-lang.org/) defines the language and the results that this project follows. Some parts are translated from its source code, see [NOTICE](https://github.com/emirfaruktopal/rustgroovy/blob/main/NOTICE).
 - [groovyrs](https://github.com/MenkeTechnologies/groovyrs), which also runs Groovy without a JVM, and [Ristretto](https://github.com/theseus-rs/ristretto), a JVM written in Rust, were studied while this project was planned.
 
 ## License
 
-* Source code: [MIT License](LICENSE-MIT) or [Apache License 2.0](LICENSE), at your option. The files that [NOTICE](NOTICE) names are only under the Apache License 2.0, and so is the program as a whole, because it contains them.
-* Documentation (`README.md`, `docs/`): [Creative Commons Attribution 4.0 International (CC-BY-4.0)](LICENSE-CC-BY-4.0)
-* Packages inside the program: [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md)
+* Source code: [MIT License](https://github.com/emirfaruktopal/rustgroovy/blob/main/LICENSE-MIT) or [Apache License 2.0](https://github.com/emirfaruktopal/rustgroovy/blob/main/LICENSE), at your option. The files that [NOTICE](https://github.com/emirfaruktopal/rustgroovy/blob/main/NOTICE) names are only under the Apache License 2.0, and so is the program as a whole, because it contains them.
+* Documentation (`README.md`, `docs/`): [Creative Commons Attribution 4.0 International (CC-BY-4.0)](https://github.com/emirfaruktopal/rustgroovy/blob/main/LICENSE-CC-BY-4.0)
+* Packages inside the program: [THIRD-PARTY-LICENSES.md](https://github.com/emirfaruktopal/rustgroovy/blob/main/THIRD-PARTY-LICENSES.md)

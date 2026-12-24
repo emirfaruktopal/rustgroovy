@@ -51,7 +51,7 @@ jobs:
             --volume "$HOME/.cargo:$HOME/.cargo" --volume "$HOME/.rustup:$HOME/.rustup" \
             --env HOME --env PROGRAM "$IMAGE" sh -ec '
               PATH=$HOME/.cargo/bin:$PATH
-              cargo build --release --locked --package rustgroovy-cli
+              cargo build --release --locked --package rustgroovy
               "$PROGRAM" -e "println 6 * 7"'
       - name: Build for Windows
         if: runner.os == 'Windows'
@@ -59,7 +59,7 @@ jobs:
           # Otherwise the program needs a DLL that Windows does not come with.
           RUSTFLAGS: -C target-feature=+crt-static
         run: |
-          cargo build --release --locked --package rustgroovy-cli
+          cargo build --release --locked --package rustgroovy
           if grep --quiet --ignore-case --text vcruntime140 "$PROGRAM"; then exit 1; fi
 
       - run: cargo conformance check --bin "$PROGRAM"
