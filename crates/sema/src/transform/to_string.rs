@@ -1,86 +1,11 @@
 //! The method `toString` of `@ToString`, `@Canonical` and `@Immutable`.
 
-use rustgroovy_ast::{
-    Annotation, BinaryOp, ClassKind, Declaration, Expr, ExprKind, Literal, Member, StmtKind,
-    TypeRef,
-};
-use rustgroovy_diagnostics::Diagnostic;
+use rustgroovy_ast::{BinaryOp, ClassKind, Declaration, Expr, ExprKind, Member, StmtKind, TypeRef};
 use rustgroovy_runtime::decapitalized;
 
+use super::arguments::Arguments;
 use super::{Writer, unsupported};
 use crate::Result;
-
-/// The arguments of `@ToString`.
-#[derive(Default)]
-pub(super) struct Options {
-    include_names: bool,
-    include_fields: bool,
-    include_super: bool,
-    ignore_nulls: bool,
-    includes: Option<Vec<String>>,
-    excludes: Vec<String>,
-}
-
-impl Options {
-    pub(super) fn new(annotation: &Annotation) -> Result<Self> {
-        let mut options = Self::default();
-        let mut seen = Vec::new();
-        for (name, value) in &annotation.args {
-            let feature = format!("this value of `{name}`");
-            if seen.contains(&name) {
-                return unsupported("the same argument twice", value.span);
-            }
-            seen.push(name);
-            if matches!(name.as_str(), "includes" | "excludes") {
-                let Some(names) = names_in(value) else {
-                    return unsupported(&feature, value.span);
-                };
-                match name.as_str() {
-                    "includes" if names.iter().any(String::is_empty) => {
-                        return unsupported(&feature, value.span);
-                    }
-                    "includes" => options.includes = Some(names),
-                    _ => options.excludes = names,
-                }
-                continue;
-            }
-            let ExprKind::Literal(Literal::Boolean(is_set)) = value.kind else {
-                return unsupported(&feature, value.span);
-            };
-            match name.as_str() {
-                "includeNames" => options.include_names = is_set,
-                "includeFields" => options.include_fields = is_set,
-                "includeSuper" => options.include_super = is_set,
-                "ignoreNulls" => options.ignore_nulls = is_set,
-                // Classes of a script have no package.
-                "includePackage" => {}
-                _ => return unsupported(&format!("the argument `{name}`"), value.span),
-            }
-        }
-        options.excludes.retain(|name| !name.is_empty());
-        if options.includes.is_some() && !options.excludes.is_empty() {
-            let message = "Error during @ToString processing: Only one of 'includes' and \
-                           'excludes' should be supplied not both.";
-            return Err(Diagnostic::invalid(message, annotation.ty.span));
-        }
-        Ok(options)
-    }
-}
-
-/// The names in `'a, b'` or `['a', 'b']`.
-fn names_in(value: &Expr) -> Option<Vec<String>> {
-    let text = |expr: &Expr| match &expr.kind {
-        ExprKind::Literal(Literal::String(text)) => Some(text.clone()),
-        _ => None,
-    };
-    match &value.kind {
-        ExprKind::List(items) => items.iter().map(text).collect(),
-        _ => {
-            let names = text(value)?;
-            Some(names.split(',').map(|name| name.trim().into()).collect())
-        }
-    }
-}
 
 /// Something that the text shows.
 struct Part {
@@ -91,14 +16,14 @@ struct Part {
 }
 
 impl Writer<'_> {
-    pub(super) fn to_string(&self, options: &Options) -> Result<Member> {
+    pub(super) fn to_string(&self, options: &Arguments) -> Result<Member> {
         let parts = self.parts(options)?;
         let mut start = self.string(&format!("{}(", self.class.name));
         if self.class.kind == ClassKind::Enum {
             let name = self.call(Some(self.this()), "name", Vec::new());
             start = self.binary(BinaryOp::Add, name, self.string("("));
         }
-        let label = |part: &Part| match options.include_names {
+        let label = |part: &Part| match options.is_set("includeNames") {
             true => format!("{}:", part.name),
             false => String::new(),
         };
@@ -110,7 +35,7 @@ impl Writer<'_> {
             ),
             false => part.value.clone(),
         };
-        let body = if options.ignore_nulls {
+        let body = if options.is_set("ignoreNulls") {
             let declare = |name: &str, value| {
                 self.stmt(StmtKind::Declare(Declaration {
                     ty: None,
@@ -153,7 +78,7 @@ impl Writer<'_> {
     }
 
     /// Everything that the options choose, in order.
-    fn parts(&self, options: &Options) -> Result<Vec<Part>> {
+    fn parts(&self, options: &Arguments) -> Result<Vec<Part>> {
         let mut parts: Vec<_> = self
             .properties()
             .iter()
@@ -170,7 +95,7 @@ impl Writer<'_> {
                 ty,
                 variable,
             } = member
-                && options.include_fields
+                && options.is_set("includeFields")
                 && modifiers.visibility.is_some()
                 && !modifiers.is_static
                 && parts.iter().all(|part| part.name != variable.name)
@@ -202,33 +127,15 @@ impl Writer<'_> {
             .chain(hidden)
             .collect();
         parts.retain(|part| !part.name.contains('$'));
-        let kind = match options.include_fields {
-            true => "property or field",
-            false => "property",
-        };
-        let check = |names: &[String], argument: &str| {
-            let missing = names.iter().find(|name| !known.contains(name));
-            missing.map_or(Ok(()), |name| {
-                let message = format!(
-                    "Error during @ToString processing: '{argument}' {kind} '{name}' does \
-                     not exist."
-                );
-                Err(Diagnostic::invalid(message, self.span))
-            })
-        };
-        check(&options.excludes, "excludes")?;
-        parts.retain(|part| !options.excludes.contains(&part.name));
+        options.check(&known, self.span)?;
+        parts.retain(|part| options.chooses(&part.name));
         let mut place = parts.len();
         if let Some(includes) = &options.includes {
-            let mut names = includes.clone();
-            names.retain(|name| name != "super");
-            check(&names, "includes")?;
-            let is_included = names.len() < includes.len();
-            if is_included && !options.include_super {
+            let is_included = includes.iter().any(|name| name == "super");
+            if is_included && !options.is_set("includeSuper") {
                 return unsupported("`super` without `includeSuper`", self.span);
             }
-            parts.retain(|part| names.contains(&part.name));
-            parts.sort_by_key(|part| names.iter().position(|name| *name == part.name));
+            parts.sort_by_key(|part| options.place(&part.name));
             let before = includes.iter().take_while(|name| *name != "super");
             let before: Vec<_> = before.collect();
             place = match is_included {
@@ -236,14 +143,11 @@ impl Writer<'_> {
                 false => 0,
             };
         }
-        if options.include_super {
+        if options.is_set("includeSuper") {
             if self.class.superclass.is_none() {
-                let message = format!(
-                    "Error during @ToString processing: includeSuper=true but '{}' has no \
-                     super class.",
-                    self.class.name
-                );
-                return Err(Diagnostic::invalid(message, self.span));
+                let name = &self.class.name;
+                let problem = format!("includeSuper=true but '{name}' has no super class.");
+                return Err(options.error(&problem, self.span));
             }
             let part = Part {
                 name: "super".into(),
@@ -317,7 +221,7 @@ impl Writer<'_> {
     }
 
     /// Whether a type is this class or one below it.
-    fn can_be_self(&self, ty: Option<&TypeRef>) -> bool {
+    pub(super) fn can_be_self(&self, ty: Option<&TypeRef>) -> bool {
         let mut name = ty.map(|ty| ty.name.as_str());
         // At most one step for each class, which stops at a cycle.
         for _ in 0..=self.classes.len() {

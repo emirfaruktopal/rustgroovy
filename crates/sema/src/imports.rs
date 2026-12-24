@@ -34,9 +34,11 @@ const ANNOTATIONS: &[&str] = &[
     "groovy.transform.Canonical",
     "groovy.transform.CompileDynamic",
     "groovy.transform.CompileStatic",
+    "groovy.transform.EqualsAndHashCode",
     "groovy.transform.Field",
     "groovy.transform.Immutable",
     "groovy.transform.ToString",
+    "groovy.transform.TupleConstructor",
     "groovy.transform.TypeChecked",
     "groovy.transform.TypeCheckingMode",
 ];

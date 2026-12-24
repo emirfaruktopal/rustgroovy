@@ -1,5 +1,23 @@
 # Changes
 
+## Unreleased
+
+New:
+
+- `@EqualsAndHashCode` with `includes`, `excludes`, `includeFields`, `callSuper`,
+  `useCanEqual` and `useGetters`.
+- `@TupleConstructor` with `includes`, `excludes`, `includeProperties`, `includeFields`,
+  `includeSuperProperties`, `callSuper`, `force` and `defaults`, also on enums.
+
+Corrected to match Groovy:
+
+- `==` of `@Canonical` objects that contain themselves no longer throws a
+  `StackOverflowError`.
+- `hashCode()` of `@Canonical` objects counts the items of arrays. Before, equal objects with
+  arrays had different values.
+- `new T(map: [a: 1])` for a `@Canonical` class whose only property is a `Map` sets the
+  property to the whole map `[map: [a: 1]]`, as in Groovy, and `new T([a: 1])` works.
+
 ## 0.1.3 (2026-12-24)
 
 New:

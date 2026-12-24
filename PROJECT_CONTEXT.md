@@ -44,7 +44,7 @@ source -> lexer -> parser -> AST -> sema -> HIR -> interp (bytecode) -> runtime 
 |---|---|
 | `diagnostics` | Source locations, errors (invalid vs. unsupported), run reports |
 | `lexer`, `ast`, `parser` | Hand-written lexer and recursive descent parser |
-| `sema` | Scopes, name and import resolution, traits, `@Canonical`/`@Immutable`/`@ToString` expansion, lowering to HIR |
+| `sema` | Scopes, name and import resolution, traits, `@Canonical`/`@Immutable` and their parts (`transform/`), lowering to HIR |
 | `runtime` | Values, handle-based heap with mark-sweep GC, operators, conversions, overload choice, method tables |
 | `interp` | Register bytecode and the machine that runs it; hooks, metaclass additions, categories, power assertions |
 | `stdlib` | GDK methods and the supported JDK classes (`File`, `printf`, JSON, `java.time`, regex, collections, ...) |
@@ -62,7 +62,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`, and `statics.txt`, the
   static members for static imports, by `statics.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 198 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 203 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `jvm`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -191,8 +191,8 @@ threads, Gradle and Jenkins.
 
 Last verified on 2026-12-24 on Linux: fmt and clippy clean; `cargo test
 --workspace` 121 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 198 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 198 verified, 0 stale. Everything up to `a5d69fa` also
+`--always-collect`, and with the release build) 203 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 203 verified, 0 stale. Everything up to `a5d69fa` also
 passed on Windows in CI.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -206,8 +206,8 @@ GitHub had no runner, so those runs count as failed.
 Verified on 2026-12-22:
 
 - **Refused as unsupported:** most Java classes (for example `Date`),
-  `setProperty()` on objects of script classes, annotations that generate code other than `@Canonical`, `@Immutable`
-  and `@ToString` (for example `@EqualsAndHashCode`), `type`/`method`/`arguments` of a missing member's exception,
+  `setProperty()` on objects of script classes, annotations that generate code other than `@Canonical`, `@Immutable`,
+  `@ToString`, `@EqualsAndHashCode` and `@TupleConstructor` (for example `@Builder`), `type`/`method`/`arguments` of a missing member's exception,
   and what `docs/compatibility.md` lists (for example `JsonGenerator`, script
   objects in `toJson`, time zones, `Year`, `ChronoField`).
 - **Static code runs like dynamic code.** `docs/compatibility.md` lists what can differ in
@@ -273,6 +273,11 @@ licenses and the name (0006), move to register bytecode in parts
 - **`toString` of `@ToString`, `@Canonical` and `@Immutable` has one writer**
   (`transform/to_string.rs`). Groovy shows the properties, then those that only have a
   getter, then fields, and calls a getter once for each check and for the text.
+- **`@Canonical` is its three parts with their default arguments.** `transform/equality.rs` and
+  `transform/tuple.rs` write the members for it and for `@EqualsAndHashCode` and
+  `@TupleConstructor`; `transform/arguments.rs` reads the arguments of all three. The parts
+  that a class names come first, and `@Canonical` adds what is still missing. A second
+  constructor for a map of names follows rules of Groovy that were measured, not guessed.
 - **Records become classes** in `transform.rs`, like `@Canonical`, but keep a mark
   (`Definition::is_record`), because they have no methods of `GroovyObject`. Their components are public
   final fields, because records have no getters; only an own accessor adds one.
@@ -403,12 +408,32 @@ licenses and the name (0006), move to register bytecode in parts
   4. crates.io, only after a separate decision — planned. The functions that followed
      OpenJDK and that the maintainer chose are rewritten and compared again (known
      limitations). The name has to be decided before (0006).
+- Package 3, chosen by the maintainer on 2026-12-24, then `0.1.4`. Each step needs approval:
+  1. `@EqualsAndHashCode` and `@TupleConstructor` — done
+  2. `MissingFieldException` for `object.@x`, and the message of a failed cast of a
+     `GString` — planned
+  3. `toJson` for objects of script classes and dates, and `JsonGenerator` — planned
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-24** — Added `@EqualsAndHashCode` and `@TupleConstructor`, the first step of
+  package 3. The code that `@Canonical` used for them moved to files of its own, and the
+  comparison with Groovy found three errors in it, which are fixed: `==` of objects that
+  contain themselves overflowed the stack, arrays counted by identity in `hashCode()`, and a
+  class with only a `Map` got a constructor that Groovy does not add. Of 800 random classes,
+  757 give the same as in Groovy, 23 fail in both, 8 are refused, and 12 differ only in a
+  `hashCode()` that depends on the identity of the object (with `callSuper`). New
+  differences in `docs/compatibility.md`: default values that use an earlier parameter of a
+  constructor are accepted, and `@Immutable` does not keep its first `hashCode()`; both are
+  older than this change. New cases: `objects/equals_and_hash_code`,
+  `objects/tuple_constructor`, `errors/equality_name`, `errors/tuple_name`,
+  `errors/tuple_defaults`. On Linux: fmt and clippy clean, 121 tests passed, 203 of 203 cases
+  passed with the debug and the release build, also with `--always-collect`, and `cargo
+  conformance verify` found no stale record. Not run in CI yet.
 
 - **2026-12-24** — Published `v0.1.3` on GitHub, after the maintainer approved it. Both
   programs passed 198 of 198 cases in the release workflow, also with `--always-collect`. The

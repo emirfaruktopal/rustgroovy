@@ -82,7 +82,7 @@ impl Parser<'_> {
         if !is_compilation && !is_harmless {
             let mut args = Vec::new();
             if self.is_symbol(Symbol::ParenOpen) {
-                if name != "ToString" {
+                if !matches!(name, "ToString" | "EqualsAndHashCode" | "TupleConstructor") {
                     return self.unsupported("the arguments of this annotation");
                 }
                 self.advance();

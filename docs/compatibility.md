@@ -198,6 +198,11 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
   throws a `MissingFieldException`.
 - If `propertyMissing` throws the `MissingPropertyException` of the property that was read,
   and that has a setter, Apache Groovy says that it is write-only instead.
+- A constructor may use an earlier parameter in the default value of a later one, as in
+  `T(int a = 2, int b = a * 3)`, also as the first values of properties with `@Canonical` or
+  `@TupleConstructor`. Apache Groovy reports a compile error.
+- `hashCode()` of `@Immutable` objects is calculated each time. Apache Groovy keeps the first
+  result, which differs if something in the object changes later.
 - `switch (x) { ... }.method()` and `case 1 -> x -> x + 1` are accepted. Apache Groovy
   finds a syntax error there.
 - `new P(null)` for a record with one component throws a `NullPointerException` with
@@ -227,6 +232,16 @@ until they behave the same:
   `includeSuperProperties` and `cache`; its use on records, traits, classes with traits
   and classes in other classes; and a getter that returns `void`, has the name of a static
   field, or exists as both `getX()` and `isX()`
+- for `@EqualsAndHashCode`: other arguments than `includes`, `excludes`, `includeFields`,
+  `callSuper`, `useCanEqual` and `useGetters`, such as `cache`; its use on enums, records,
+  traits, classes with traits and classes in other classes; and `includeFields` with a field
+  whose type is the class, for which the compiler of Apache Groovy fails
+- for `@TupleConstructor`: other arguments than `includes`, `excludes`, `includeProperties`,
+  `includeFields`, `includeSuperProperties`, `callSuper`, `force` and `defaults`, such as
+  `pre`, `post` and `includeSuperFields`; its use on records, traits, classes with traits and
+  classes in other classes, or together with `@Immutable`; `force` if the class declares a
+  constructor of a similar length; and a constructor for only properties of the classes
+  above whose first one could hold a map, which ignores its parameters in Apache Groovy
 - in records: components with the names of their methods, such as `size`; own
   `getX()` for a component `x`; a constructor for a map; `return` in a constructor
   without parameters; and annotations that generate code

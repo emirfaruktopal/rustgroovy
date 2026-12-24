@@ -1,0 +1,7 @@
+{
+  "script_hash": "d177600154b3ab1e",
+  "stdout": "true\nfalse\nfalse\nfalse\n442243\n1\nfound\ntrue\ntrue\nfalse\n442148\ntrue\n442148\n26093637\ntrue\nfalse\nfalse\ntrue\n7494\ntrue\n7494\ntrue\ntrue\ntrue\nfalse\nfalse\n884351\ntrue\ntrue\n5\nfalse\n8487\n47852\ntrue\ntrue\ntrue\nfalse\nfalse\nfalse\ntrue\ntrue\nBoth(1, 2)\ntrue\nShown(1)\ntrue\n",
+  "ending": {
+    "status": "completed"
+  }
+}

@@ -116,6 +116,13 @@ fn annotations_of_classes_are_checked() {
     for source in [
         "import groovy.transform.*\n@ToString(cache = true) class A { }",
         "import groovy.transform.*\n@Canonical @Immutable class A { }",
+        "import groovy.transform.*\n@EqualsAndHashCode(cache = true) class A { }",
+        "import groovy.transform.*\n@EqualsAndHashCode enum E { X }",
+        "import groovy.transform.*\n@EqualsAndHashCode(includeFields = true) class A { private A a }",
+        "import groovy.transform.*\n@TupleConstructor(pre = { }) class A { }",
+        "import groovy.transform.*\n@TupleConstructor @Immutable class A { int a }",
+        "import groovy.transform.*\n@TupleConstructor(force = true) class A { int a; A(int b) { } }",
+        "import groovy.transform.*\nclass B { def b }\n@TupleConstructor(includeSuperProperties = true) class A extends B { }",
         "import groovy.transform.Canonical\n@Canonical enum E { X }",
         "import groovy.transform.Canonical\ntrait T { }\n@Canonical class A implements T { }",
         "import groovy.transform.Canonical\n@Canonical class A extends Exception { def a }",

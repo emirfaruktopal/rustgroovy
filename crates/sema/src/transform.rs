@@ -1,6 +1,6 @@
-//! Records, `@Canonical` and `@Immutable`. As in Groovy's compiler, they add members to
-//! their class before the rest of the code is checked. The members do what
-//! Groovy's do, in the order that Groovy does it.
+//! Records and annotations such as `@Canonical`. As in Groovy's compiler, they add
+//! members to their class before the rest of the code is checked. The members do
+//! what Groovy's do, in the order that Groovy does it.
 
 use rustgroovy_ast::{
     self as ast, Access, Annotation, BinaryOp, ClassKind, Declaration, Expr, ExprKind, Function,
@@ -11,9 +11,12 @@ use rustgroovy_diagnostics::{Diagnostic, Span};
 use rustgroovy_runtime::{capitalized, decapitalized};
 
 use crate::Result;
-use to_string::Options;
+use arguments::Arguments;
 
+mod arguments;
+mod equality;
 mod to_string;
+mod tuple;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Transform {
@@ -50,24 +53,38 @@ pub(crate) fn expand(
     for (class, found) in classes.iter().zip(found) {
         let has_trait = class.interfaces.iter().any(|ty| is_trait(&ty.name));
         let mut class = class.clone();
-        if let Some(annotation) = found.to_string {
+        for (kind, annotation) in found.parts {
             let span = annotation.ty.span;
-            if !matches!(class.kind, ClassKind::Class | ClassKind::Enum) {
-                return unsupported("@ToString on this kind of class", span);
+            let feature = |place| format!("@{} {place}", kind.name());
+            let is_enum = class.kind == ClassKind::Enum && kind != Part::Equality;
+            if class.kind != ClassKind::Class && !is_enum {
+                return unsupported(&feature("on this kind of class"), span);
             }
             if has_trait {
-                return unsupported("@ToString with traits", span);
+                return unsupported(&feature("with traits"), span);
             }
-            let options = Options::new(annotation)?;
             let writer = Writer {
                 class: &class,
                 classes,
                 span,
             };
-            let text = writer.to_string(&options)?;
-            if !writer.declares("toString", 0) {
-                class.members.push(text);
-            }
+            let members = match kind {
+                Part::ToString => {
+                    let text = writer.to_string(&Arguments::to_string().read(annotation)?)?;
+                    match writer.declares("toString", 0) {
+                        true => Vec::new(),
+                        false => vec![text],
+                    }
+                }
+                Part::Equality => writer.equality(&Arguments::equality().read(annotation)?)?,
+                Part::Tuple => {
+                    if matches!(found.transform, Some((Transform::Immutable, _))) {
+                        return unsupported("these annotations together on a class", span);
+                    }
+                    writer.tuple_constructor(&Arguments::tuple().read(annotation)?)?
+                }
+            };
+            class.members.extend(members);
         }
         let Some((transform, span)) = found.transform else {
             expanded.push(class);
@@ -232,7 +249,30 @@ pub(crate) fn check_imported(name: &str, imports: &[&str], span: Span) -> Result
 #[derive(Default)]
 struct Found<'c> {
     transform: Option<(Transform, Span)>,
-    to_string: Option<&'c Annotation>,
+    parts: Vec<(Part, &'c Annotation)>,
+}
+
+/// An annotation that asks for a part of what `@Canonical` adds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Part {
+    ToString,
+    Equality,
+    Tuple,
+}
+
+impl Part {
+    fn named(name: &str) -> Option<Self> {
+        let mut parts = [Self::ToString, Self::Equality, Self::Tuple].into_iter();
+        parts.find(|part| part.name() == name)
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::ToString => "ToString",
+            Self::Equality => "EqualsAndHashCode",
+            Self::Tuple => "TupleConstructor",
+        }
+    }
 }
 
 fn transforms_of<'c>(class: &'c ast::Class, imports: &[&str]) -> Result<Found<'c>> {
@@ -243,7 +283,7 @@ fn transforms_of<'c>(class: &'c ast::Class, imports: &[&str]) -> Result<Found<'c
             Some(name) => name,
             None => {
                 let name = annotation.ty.name.as_str();
-                if matches!(name, "Canonical" | "Immutable" | "ToString") {
+                if matches!(name, "Canonical" | "Immutable") || Part::named(name).is_some() {
                     check_imported(name, imports, span)?;
                 }
                 name
@@ -258,8 +298,14 @@ fn transforms_of<'c>(class: &'c ast::Class, imports: &[&str]) -> Result<Found<'c
                 .transform
                 .replace((Transform::Immutable, span))
                 .is_none(),
-            "ToString" => found.to_string.replace(annotation).is_none(),
-            _ => return unsupported("annotations", span),
+            _ => {
+                let Some(part) = Part::named(name) else {
+                    return unsupported("annotations", span);
+                };
+                let is_first = found.parts.iter().all(|(other, _)| *other != part);
+                found.parts.push((part, annotation));
+                is_first
+            }
         };
         if !is_first {
             return unsupported("these annotations together on a class", span);
@@ -268,12 +314,13 @@ fn transforms_of<'c>(class: &'c ast::Class, imports: &[&str]) -> Result<Found<'c
     Ok(found)
 }
 
-/// A property of the class, which the members use through its getter.
+/// A property or field of the class.
 struct Property<'c> {
     name: &'c str,
     ty: Option<&'c TypeRef>,
     value: Option<&'c Expr>,
-    getter: String,
+    /// Members use a property through this, and a field directly.
+    getter: Option<String>,
 }
 
 /// Writes the members of a class, all at the place of its annotation.
@@ -286,36 +333,11 @@ struct Writer<'c> {
 
 impl<'c> Writer<'c> {
     fn canonical(&self) -> Result<ast::Class> {
-        let properties = self.properties();
         let mut class = self.class.clone();
-        if self.first_constructor().is_none() {
-            let params = properties.iter().map(|property| {
-                let default = property.value.cloned();
-                let default = default.unwrap_or_else(|| self.zero(property.ty));
-                self.param(property.ty.cloned(), property.name, Some(default))
-            });
-            class
-                .members
-                .push(self.constructor(params.collect(), self.set_all(&properties)));
-            // If the first property could hold a map, Groovy adds a constructor
-            // that takes a single map as the names of the properties instead.
-            if let Some(first) = properties.first()
-                && takes_map(first.ty)
-            {
-                let known = self.known_names(self.classes)?;
-                let mut body: Vec<_> = properties
-                    .iter()
-                    .map(|property| {
-                        let set = self.set(property.name, self.get_argument(property.name));
-                        self.when(self.has_argument(property.name), set)
-                    })
-                    .collect();
-                body.push(self.check_names(&known));
-                let param = self.param(Some(self.ty("LinkedHashMap")), "args", None);
-                class.members.push(self.constructor(vec![param], body));
-            }
-        }
-        class.members.extend(self.object_methods(&properties)?);
+        class
+            .members
+            .extend(self.tuple_constructor(&Arguments::tuple())?);
+        class.members.extend(self.object_methods()?);
         Ok(class)
     }
 
@@ -727,7 +749,7 @@ impl<'c> Writer<'c> {
             let body = vec![self.statement(self.expr(call))];
             class.members.push(self.constructor(Vec::new(), body));
         }
-        class.members.extend(self.object_methods(&properties)?);
+        class.members.extend(self.object_methods()?);
         Ok(class)
     }
 
@@ -766,10 +788,49 @@ impl<'c> Writer<'c> {
                     name: &variable.name,
                     ty,
                     value: variable.value.as_ref(),
-                    getter: format!("{prefix}{}", capitalized(&variable.name)),
+                    getter: Some(format!("{prefix}{}", capitalized(&variable.name))),
                 }
             })
             .collect()
+    }
+
+    /// The fields that are not properties.
+    fn fields(&self) -> Vec<Property<'c>> {
+        let fields = self.class.members.iter().filter_map(|member| match member {
+            Member::Field {
+                modifiers,
+                ty,
+                variable,
+            } if modifiers.visibility.is_some()
+                && !modifiers.is_static
+                && !variable.name.contains('$') =>
+            {
+                Some(Property {
+                    name: &variable.name,
+                    ty: ty.as_ref(),
+                    value: variable.value.as_ref(),
+                    getter: None,
+                })
+            }
+            _ => None,
+        });
+        fields.collect()
+    }
+
+    /// The names that `includes` and `excludes` accept, also those with `$`,
+    /// which have no effect.
+    fn names(&self, with_fields: bool) -> Vec<String> {
+        let names = self.class.members.iter().filter_map(|member| match member {
+            Member::Field {
+                modifiers,
+                variable,
+                ..
+            } if !modifiers.is_static && (with_fields || modifiers.visibility.is_none()) => {
+                Some(variable.name.clone())
+            }
+            _ => None,
+        });
+        names.collect()
     }
 
     /// Where the name of the first constructor of the class is.
@@ -824,87 +885,18 @@ impl<'c> Writer<'c> {
             .superclass
             .as_ref()
             .map_or(self.span, |ty| ty.span);
-        unsupported("@Canonical classes with this superclass", span)
+        unsupported("constructors for this superclass", span)
     }
 
     /// `toString`, `canEqual`, `equals` and `hashCode`, those that the class
     /// does not declare.
-    fn object_methods(&self, properties: &[Property]) -> Result<Vec<Member>> {
+    fn object_methods(&self) -> Result<Vec<Member>> {
         let mut methods = Vec::new();
         if !self.declares("toString", 0) {
-            methods.push(self.to_string(&Options::default())?);
+            methods.push(self.to_string(&Arguments::to_string())?);
         }
-        let other = || self.param(Some(self.ty("Object")), "other", None);
-        if !self.declares("canEqual", 1) {
-            let body = vec![self.ret(self.instance_of(false))];
-            methods.push(self.method("boolean", "canEqual", vec![other()], body));
-        }
-        if !self.declares("equals", 1) {
-            let is_null = self.binary(BinaryOp::Equal, self.name("other"), self.null());
-            let can_equal = self.call(Some(self.name("other")), "canEqual", vec![self.this()]);
-            let mut body = vec![
-                self.when(is_null, self.ret(self.boolean(false))),
-                self.when(
-                    self.is_this(self.name("other")),
-                    self.ret(self.boolean(true)),
-                ),
-                self.when(self.instance_of(true), self.ret(self.boolean(false))),
-                self.when(self.not(can_equal), self.ret(self.boolean(false))),
-            ];
-            for property in properties {
-                let other = self.get(Some(self.name("other")), property);
-                let differs = self.binary(BinaryOp::NotEqual, self.get(None, property), other);
-                body.push(self.when(differs, self.ret(self.boolean(false))));
-            }
-            body.push(self.ret(self.boolean(true)));
-            methods.push(self.method("boolean", "equals", vec![other()], body));
-        }
-        if !self.declares("hashCode", 0) {
-            let declaration = Declaration {
-                ty: Some(self.ty("int")),
-                is_final: false,
-                variables: vec![self.variable("hash", self.int(127))],
-            };
-            let mut body = vec![self.stmt(StmtKind::Declare(declaration))];
-            for property in properties {
-                body.push(self.when(
-                    self.not(self.is_this(self.get(None, property))),
-                    self.update_hash(property),
-                ));
-            }
-            body.push(self.ret(self.name("hash")));
-            methods.push(self.method("int", "hashCode", Vec::new(), body));
-        }
+        methods.extend(self.equality(&Arguments::equality())?);
         Ok(methods)
-    }
-
-    /// What `HashCodeHelper.updateHash` does with the value of a property.
-    fn update_hash(&self, property: &Property) -> Stmt {
-        let value = || self.name("value");
-        let boolean = self.pick(value(), self.int(79), self.int(97));
-        let is_boolean = self.expr(ExprKind::InstanceOf {
-            value: Box::new(value()),
-            ty: self.ty("Boolean"),
-            negated: false,
-        });
-        let hash = self.call(Some(value()), "hashCode", Vec::new());
-        let not_null = self.pick(is_boolean, boolean, hash);
-        let part = self.pick(
-            self.binary(BinaryOp::Equal, value(), self.null()),
-            self.int(0),
-            not_null,
-        );
-        let shifted = self.binary(BinaryOp::Multiply, self.name("hash"), self.int(59));
-        let sum = self.binary(BinaryOp::Add, shifted, part);
-        let declaration = Declaration {
-            ty: None,
-            is_final: false,
-            variables: vec![self.variable("value", self.get(None, property))],
-        };
-        self.stmt(StmtKind::Block(vec![
-            self.stmt(StmtKind::Declare(declaration)),
-            self.statement(self.assign(self.name("hash"), sum)),
-        ]))
     }
 
     /// Throws for a name in `args` that is not one of `known`.
@@ -931,11 +923,6 @@ impl<'c> Writer<'c> {
         })
     }
 
-    fn set_all(&self, properties: &[Property]) -> Vec<Stmt> {
-        let set = |property: &Property| self.set(property.name, self.name(property.name));
-        properties.iter().map(set).collect()
-    }
-
     /// `this.name = value`
     fn set(&self, name: &str, value: Expr) -> Stmt {
         let field = self.expr(ExprKind::Property {
@@ -959,7 +946,14 @@ impl<'c> Writer<'c> {
     }
 
     fn get(&self, object: Option<Expr>, property: &Property) -> Expr {
-        self.call(object, &property.getter, Vec::new())
+        match &property.getter {
+            Some(getter) => self.call(object, getter, Vec::new()),
+            None => self.expr(ExprKind::Attribute {
+                object: Box::new(object.unwrap_or_else(|| self.this())),
+                name: property.name.to_owned(),
+                access: Access::Plain,
+            }),
+        }
     }
 
     fn is_this(&self, value: Expr) -> Expr {

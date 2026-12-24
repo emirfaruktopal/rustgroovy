@@ -1,0 +1,7 @@
+{
+  "script_hash": "dae998659438eb99",
+  "stdout": "Person(Ann, 3, [a])\nPerson(Bob, 5, null)\nPerson(null, 5, null)\nPerson(Cy, 9, null)\nwrong type: groovy.lang.GroovyRuntimeException: Could not find matching constructor for: Person(Integer, String)\nfalse\nAny(3, 4)\nAny([1, 2], 0)\nunknown name: groovy.lang.MissingPropertyException: No such property: z for class: Any\nPossible solutions: a, b\nOrder(2, 1, 0)\ntoo many: groovy.lang.GroovyRuntimeException: Could not find matching constructor for: Order(Integer, Integer, Integer)\nWithout(1, 0, 2)\nFields(10, 20, 30)\nFields(10, 1, 0)\n0 4\n2\ntoo few: groovy.lang.GroovyRuntimeException: Could not find matching constructor for: All(Integer)\nown x\nx\nxx\n[4, 5, 6]\n7\n8\n4\nred3null\nBoth(0, 4)\nHolder([map:[a:1]])\nHolder([a:1])\n",
+  "ending": {
+    "status": "completed"
+  }
+}
