@@ -434,6 +434,7 @@ impl Resolver<'_> {
                 visibility: Visibility::Public,
                 is_final: true,
                 is_property: false,
+                is_from_trait: false,
             });
         }
         self.classes[index].constants = statics.len();
@@ -467,6 +468,7 @@ impl Resolver<'_> {
                         },
                         is_final: modifiers.is_final || is_interface,
                         is_property: modifiers.visibility.is_none() && !is_interface,
+                        is_from_trait: self.trait_fields.contains_key(&variable.span),
                     };
                     let list = if is_static { &mut statics } else { &mut fields };
                     if field.is_property {
@@ -1192,10 +1194,14 @@ impl Resolver<'_> {
     }
 
     /// Finds `Outer.Inner` by the name that the code uses for `Outer`.
-    fn nested_in_java(&self, name: &str) -> Option<Class> {
+    fn nested_in_library(&self, name: &str) -> Option<Class> {
         let (outer, inner) = name.rsplit_once('.')?;
-        let outer = self.find_class(outer).filter(|class| class.is_java())?;
-        self.imports.find_java(&format!("{}.{inner}", outer.name()))
+        let outer = self.find_class(outer)?;
+        let name = format!("{}.{inner}", outer.name());
+        match outer.is_java() {
+            true => self.imports.find_java(&name),
+            false => Class::find(&name),
+        }
     }
 
     fn lookup(&self, name: &str) -> Option<Found> {
@@ -1227,7 +1233,7 @@ impl Resolver<'_> {
                 .find(name)
                 .or_else(|| Class::find(name))
                 .or_else(|| self.imports.find_in_library(name))
-                .or_else(|| self.nested_in_java(name))
+                .or_else(|| self.nested_in_library(name))
                 .map(Found::Library),
         }
     }
@@ -1360,6 +1366,7 @@ fn library_field(name: &str, class: Class) -> Field {
         visibility: Visibility::Private,
         is_final: true,
         is_property: false,
+        is_from_trait: false,
     }
 }
 

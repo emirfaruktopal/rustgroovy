@@ -15,8 +15,8 @@ pub(crate) struct Expanded {
     pub(crate) classes: Vec<ast::Class>,
     /// The names of the traits of this piece.
     pub(crate) traits: HashSet<String>,
-    /// For the name of each method that comes from a trait, the names of the
-    /// fields of that trait.
+    /// For the name of each method and field that comes from a trait, the names
+    /// of the fields of that trait.
     pub(crate) fields: HashMap<Span, Vec<String>>,
 }
 
@@ -130,6 +130,7 @@ fn with_traits(
                         return unsupported(feature, variable.span);
                     }
                     field_names.push(&variable.name);
+                    fields.insert(variable.span, names.clone());
                     copied_fields.push(member.clone());
                 }
                 Member::Method(_, function) if function.body.is_some() => {

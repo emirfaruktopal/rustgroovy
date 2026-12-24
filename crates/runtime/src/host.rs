@@ -29,6 +29,10 @@ pub trait Host {
     /// Reads a property of any value.
     fn property(&mut self, receiver: Value, name: &str) -> Result<Value>;
 
+    /// The properties of an object of a script class, in the order in which
+    /// Groovy lists them. Calls the getters and keeps the values.
+    fn properties(&mut self, object: Value) -> Result<Vec<(String, Value)>>;
+
     /// Keeps a value until the current method call of the script ends, or until
     /// [`release`](Self::release).
     fn keep(&mut self, value: Value);
@@ -128,6 +132,9 @@ impl Host for Plain {
         unimplemented!("Java")
     }
     fn property(&mut self, _: Value, _: &str) -> Result<Value> {
+        unimplemented!("properties")
+    }
+    fn properties(&mut self, _: Value) -> Result<Vec<(String, Value)>> {
         unimplemented!("properties")
     }
     fn keep(&mut self, _: Value) {}

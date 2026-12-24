@@ -57,6 +57,6 @@ pub use table::Table;
 pub use text::{Text, TextBuilder};
 pub use time::{DAYS, Date, LOCALES, MONTHS, SECOND, Time, UNITS};
 pub use value::{
-    Array, Buffer, Closure, ClosureKind, Entry, GString, Instance, Json, List, Map, Matcher,
-    Object, Range, Set, SubList, Value, View,
+    Array, Buffer, Closure, ClosureKind, Entry, GString, Instance, Json, JsonOptions, List, Map,
+    Matcher, Object, Range, Set, SubList, Value, View,
 };

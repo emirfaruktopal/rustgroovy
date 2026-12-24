@@ -82,6 +82,11 @@ pub enum Class {
     JsonBuilder,
     /// The delegate of the closures that build JSON.
     JsonDelegate,
+    JsonGenerator,
+    /// The nested class `Options` of `JsonGenerator`.
+    JsonOptions,
+    /// What `build()` of these options creates.
+    DefaultJsonGenerator,
     /// What `JsonSlurper` makes of a JSON object.
     LazyMap,
     LocalDate,
@@ -164,6 +169,9 @@ impl Class {
         Self::JsonOutput,
         Self::JsonBuilder,
         Self::JsonDelegate,
+        Self::JsonGenerator,
+        Self::JsonOptions,
+        Self::DefaultJsonGenerator,
         Self::LazyMap,
         Self::LocalDate,
         Self::LocalTime,
@@ -252,6 +260,9 @@ impl Class {
             Self::JsonOutput => "groovy.json.JsonOutput",
             Self::JsonBuilder => "groovy.json.JsonBuilder",
             Self::JsonDelegate => "groovy.json.JsonDelegate",
+            Self::JsonGenerator => "groovy.json.JsonGenerator",
+            Self::JsonOptions => "groovy.json.JsonGenerator$Options",
+            Self::DefaultJsonGenerator => "groovy.json.DefaultJsonGenerator",
             Self::LazyMap => "org.apache.groovy.json.internal.LazyMap",
             Self::LocalDate => "java.time.LocalDate",
             Self::LocalTime => "java.time.LocalTime",
@@ -304,8 +315,11 @@ impl Class {
             | Self::JsonOutput
             | Self::JsonBuilder
             | Self::JsonDelegate
+            | Self::JsonGenerator
+            | Self::DefaultJsonGenerator
             | Self::LazyMap => class.name() == name,
             _ if class.is_time() => class.name() == name,
+            Self::JsonOptions => name == "groovy.json.JsonGenerator.Options",
             Self::Entry => matches!(name, "Map.Entry" | "java.util.Map.Entry"),
             _ => class.name() == name || class.simple_name() == name,
         });
@@ -447,6 +461,7 @@ impl Class {
                 | Self::Map
                 | Self::Entry
                 | Self::Range
+                | Self::JsonGenerator
         )
     }
 
@@ -537,6 +552,7 @@ impl Class {
             | Self::MapWithDefault
             | Self::LazyMap => &[Self::Map],
             Self::MapEntry => &[Self::Entry],
+            Self::DefaultJsonGenerator => &[Self::JsonGenerator],
             // Not an interface, but an array of strings is an array of objects.
             Self::StringArray => &[Self::ObjectArray],
             Self::BitSet => {

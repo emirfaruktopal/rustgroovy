@@ -345,7 +345,11 @@ impl Object {
             | Self::Json(Json::Slurper)
             | Self::BitSet(_)
             | Self::Time(_) => {}
-            Self::Json(Json::Builder(content) | Json::Delegate(content)) => out.push(*content),
+            Self::Json(Json::Builder(content, generator)) => out.extend([*content, *generator]),
+            Self::Json(Json::Delegate(content)) => out.push(*content),
+            Self::Json(Json::Options(options) | Json::Generator(options)) => {
+                out.extend(options.converters.iter().map(|(_, closure)| *closure));
+            }
             Self::GString(string) => out.extend(&string.values),
             Self::List(list) => out.extend(&list.items),
             Self::SubList(part) => {
@@ -458,8 +462,10 @@ impl Value {
                 Object::File(_) => Class::File,
                 Object::Writer(_) => Class::BufferedWriter,
                 Object::Json(Json::Slurper) => Class::JsonSlurper,
-                Object::Json(Json::Builder(_)) => Class::JsonBuilder,
+                Object::Json(Json::Builder(..)) => Class::JsonBuilder,
                 Object::Json(Json::Delegate(_)) => Class::JsonDelegate,
+                Object::Json(Json::Options(_)) => Class::JsonOptions,
+                Object::Json(Json::Generator(_)) => Class::DefaultJsonGenerator,
                 Object::Time(time) => time.class(),
                 // The interpreter refuses to call methods of a metaclass, so
                 // its own class does not show.
@@ -527,12 +533,31 @@ impl Value {
 }
 
 /// An object of `groovy.json`.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Json {
     /// A `JsonSlurper`.
     Slurper,
-    /// A `JsonBuilder` and what it built.
-    Builder(Value),
+    /// A `JsonBuilder`, what it built, and its `JsonGenerator` or null.
+    Builder(Value, Value),
     /// What a closure of a `JsonBuilder` adds to, a `LinkedHashMap`.
     Delegate(Value),
+    /// A `JsonGenerator.Options`.
+    Options(Rc<JsonOptions>),
+    /// A `JsonGenerator` with these options.
+    Generator(Rc<JsonOptions>),
+}
+
+/// How a `JsonGenerator` writes values.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct JsonOptions {
+    /// Whether to leave out what is null.
+    pub exclude_nulls: bool,
+    /// Whether to write characters outside ASCII as they are.
+    pub disable_unicode_escaping: bool,
+    /// The closures that convert values of a class, the first one first.
+    pub converters: Vec<(Class, Value)>,
+    /// The properties and keys of maps to leave out.
+    pub excluded_names: Vec<Text>,
+    /// The classes whose values to leave out.
+    pub excluded_types: Vec<Class>,
 }

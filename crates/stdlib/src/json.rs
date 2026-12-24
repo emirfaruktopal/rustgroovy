@@ -1,19 +1,22 @@
-//! `groovy.json`: `JsonSlurper`, `JsonOutput` and `JsonBuilder`. The parser,
+//! `groovy.json`: `JsonSlurper`, `JsonOutput`, `JsonBuilder` and
+//! `JsonGenerator`. The parser,
 //! the writer and `prettyPrint` follow the code of Groovy 6.0.1 step by step,
 //! because their results for malformed text depend on its details. Where that
 //! code fails in ways that are not ported, the script stops as unsupported.
 
+use std::rc::Rc;
 use std::str::FromStr;
 
 use num_bigint::BigInt;
 use rustgroovy_runtime::{
-    BigDecimal, Class, Fault, Host, Json, List, Object, Result, Table, Text, Value,
-    double_to_string, entry_value, float_to_string, has_method, items_of, map_put, to_java_text,
-    to_text,
+    BigDecimal, Class, ClosureKind, Fault, Host, Json, JsonOptions, List, Object, Result, Table,
+    Text, Value, decapitalized, double_to_string, entry_value, float_to_string, has_method,
+    items_of, map_put, to_java_text, to_text,
 };
 
 use crate::callback::is_closure;
 use crate::closure::call_delegated;
+use crate::time::constant;
 
 const EXCEPTION: &str = "groovy.json.JsonException";
 const MAX_DEPTH: usize = 1000;
@@ -33,12 +36,21 @@ fn units(text: &str) -> impl Iterator<Item = u16> + '_ {
     text.encode_utf16()
 }
 
-/// `new JsonSlurper()` and `new JsonBuilder(...)`.
+/// `new JsonSlurper()`, `new JsonBuilder(...)` and `new JsonGenerator.Options()`.
 pub fn new_json(host: &mut dyn Host, class: Class, args: &[Value]) -> Result<Option<Value>> {
     let json = match (class, args) {
         (Class::JsonSlurper, []) => Json::Slurper,
-        (Class::JsonBuilder, []) => Json::Builder(Value::Null),
-        (Class::JsonBuilder, [content]) if *content != Value::Null => Json::Builder(*content),
+        (Class::JsonOptions, []) => Json::Options(Rc::default()),
+        (Class::JsonBuilder, []) => Json::Builder(Value::Null, Value::Null),
+        (Class::JsonBuilder, [generator]) if generator.is(host.heap(), Class::JsonGenerator) => {
+            Json::Builder(Value::Null, *generator)
+        }
+        (Class::JsonBuilder, [content]) => Json::Builder(*content, Value::Null),
+        (Class::JsonBuilder, [content, generator])
+            if generator.is(host.heap(), Class::JsonGenerator) =>
+        {
+            Json::Builder(*content, *generator)
+        }
         _ => return Ok(None),
     };
     Ok(Some(host.heap_mut().allocate(Object::Json(json))))
@@ -54,7 +66,7 @@ pub(crate) fn call(
     let Some(Object::Json(json)) = host.object(receiver) else {
         return Ok(None);
     };
-    let json = *json;
+    let json = json.clone();
     if matches!(name, "equals" | "hashCode" | "getClass" | "is")
         || matches!(name, "with" | "tap") && has_method(host.heap(), receiver, name, args)
     {
@@ -81,13 +93,15 @@ pub(crate) fn call(
             _ if has_method(host.heap(), receiver, name, args) => Err(unsupported()),
             _ => Ok(None),
         },
-        Json::Builder(content) => match (name, args) {
+        Json::Builder(content, generator) => match (name, args) {
             ("toString", []) => {
-                let text = to_json(host, content)?;
+                let options = options_of(host, generator);
+                let text = to_json(host, &options, content)?;
                 Ok(Some(host.string(text)))
             }
             ("toPrettyString", []) => {
-                let text = to_json(host, content)?;
+                let options = options_of(host, generator);
+                let text = to_json(host, &options, content)?;
                 let text = pretty_print(&text.units().collect::<Vec<_>>())?;
                 Ok(Some(host.string(text)))
             }
@@ -98,6 +112,130 @@ pub(crate) fn call(
         },
         Json::Delegate(_) if has_method(host.heap(), receiver, name, args) => Err(unsupported()),
         Json::Delegate(map) => add_to_delegate(host, map, name, args).map(Some),
+        Json::Options(options) => match change_options(host, options, name, args)? {
+            Some(json @ Json::Generator(_)) => {
+                Ok(Some(host.heap_mut().allocate(Object::Json(json))))
+            }
+            Some(changed) => {
+                if let Some(Object::Json(json)) = host.heap_mut().object_mut(receiver) {
+                    *json = changed;
+                }
+                Ok(Some(receiver))
+            }
+            None if has_method(host.heap(), receiver, name, args) => Err(unsupported()),
+            None => Ok(None),
+        },
+        Json::Generator(options) => match (name, args) {
+            ("toJson", [value]) => {
+                let text = to_json(host, &options, *value)?;
+                Ok(Some(host.string(text)))
+            }
+            ("isExcludingValues", [value]) => {
+                Ok(Some(Value::Boolean(excludes(host, &options, *value))))
+            }
+            ("isExcludingFieldsNamed", [name]) if name.is(host.heap(), Class::String) => {
+                let name = to_text(host, *name)?;
+                let excluded = options.excluded_names.contains(&name);
+                Ok(Some(Value::Boolean(excluded)))
+            }
+            _ if has_method(host.heap(), receiver, name, args) => Err(unsupported()),
+            _ => Ok(None),
+        },
+    }
+}
+
+/// The options of a generator, or those of `JsonOutput` for null.
+fn options_of(host: &dyn Host, generator: Value) -> Rc<JsonOptions> {
+    match host.object(generator) {
+        Some(Object::Json(Json::Generator(options))) => Rc::clone(options),
+        _ => Rc::default(),
+    }
+}
+
+/// The methods of `JsonGenerator.Options`: the options after the call, or for
+/// `build()`, the generator.
+fn change_options(
+    host: &mut dyn Host,
+    mut options: Rc<JsonOptions>,
+    name: &str,
+    args: &[Value],
+) -> Result<Option<Json>> {
+    let new = Rc::make_mut(&mut options);
+    match (name, args) {
+        ("build", []) => return Ok(Some(Json::Generator(options))),
+        ("excludeNulls", []) => new.exclude_nulls = true,
+        ("disableUnicodeEscaping", []) => new.disable_unicode_escaping = true,
+        ("addConverter", [Value::Class(class), closure]) if is_closure(host, *closure) => {
+            check_converter(host, *class, *closure)?;
+            // Groovy moves a class that it already knows to the end.
+            new.converters.retain(|(known, _)| known != class);
+            new.converters.push((*class, *closure));
+        }
+        ("addConverter", [Value::Null, _]) => {
+            return Err(Fault::null_pointer("Type parameter must not be null"));
+        }
+        ("addConverter", [Value::Class(_), Value::Null]) => {
+            return Err(Fault::null_pointer("Closure parameter must not be null"));
+        }
+        ("excludeFieldsByName", _) => {
+            let Some(names) = one_or_more(host, args, Class::CharSequence)? else {
+                return Ok(None);
+            };
+            for name in names {
+                new.excluded_names.push(to_text(host, name)?);
+            }
+        }
+        ("excludeFieldsByType", _) => {
+            let Some(types) = one_or_more(host, args, Class::Class)? else {
+                return Ok(None);
+            };
+            for class in types {
+                if let Value::Class(class) = class {
+                    new.excluded_types.push(class);
+                }
+            }
+        }
+        _ => return Ok(None),
+    }
+    Ok(Some(Json::Options(options)))
+}
+
+/// The items of a list or of arguments without nulls, or `None` if some do
+/// not have the class.
+fn one_or_more(host: &mut dyn Host, args: &[Value], class: Class) -> Result<Option<Vec<Value>>> {
+    let mut items = match args {
+        [Value::Null] => return Ok(None),
+        [items] if items.is(host.heap(), Class::Iterable) => items_of(host, *items)?,
+        [array] if matches!(host.object(*array), Some(Object::Array(_))) => items_of(host, *array)?,
+        _ => args.to_vec(),
+    };
+    items.retain(|item| *item != Value::Null);
+    let fits = items.iter().all(|item| item.is(host.heap(), class));
+    Ok(fits.then_some(items))
+}
+
+fn check_converter(host: &dyn Host, class: Class, closure: Value) -> Result<()> {
+    let params = match closure.as_closure(host.heap()).map(|closure| &closure.kind) {
+        Some(ClosureKind::Code { index, .. }) => host.closure_params(*index),
+        _ => return host.unsupported("this closure as a converter"),
+    };
+    let expected = |place: &str, class: Class| {
+        let kind = match class {
+            _ if class.is_primitive() => "",
+            _ if class.is_interface() => "interface ",
+            _ => "class ",
+        };
+        let name = class.name();
+        let message = format!("Expected {place} parameter to be of type: {kind}{name}");
+        Err(Fault::illegal_argument(message))
+    };
+    match params[..] {
+        [] if value_max_params(host, closure) == 0 => Err(Fault::illegal_argument(
+            "Closure must accept at least one parameter",
+        )),
+        [first, ..] if !class.extends(first) => expected("first", class),
+        [_, second, ..] if !Class::String.extends(second) => expected("second", Class::String),
+        _ => Ok(()),
     }
 }
 
@@ -109,7 +247,7 @@ pub(crate) fn call_output(
 ) -> Result<Option<Value>> {
     match (name, args) {
         ("toJson", [value]) => {
-            let text = to_json(host, *value)?;
+            let text = to_json(host, &JsonOptions::default(), *value)?;
             Ok(Some(host.string(text)))
         }
         ("prettyPrint", [text]) if text.is_text(host.heap()) => {
@@ -570,13 +708,55 @@ fn decode_escapes(chars: &[u16]) -> Option<Text> {
     Some(Text::from_units(out))
 }
 
-/// `DefaultJsonGenerator.toJson`
-fn to_json(host: &mut dyn Host, value: Value) -> Result<Text> {
+fn to_json(host: &mut dyn Host, options: &JsonOptions, value: Value) -> Result<Text> {
     let kept = host.kept();
     let mut out = Vec::new();
-    let result = write(host, value, &mut out);
+    let result = match excludes(host, options, value) {
+        true => Ok(()),
+        false => convert(host, options, None, value, &mut out),
+    };
     host.release(kept);
     result.map(|()| Text::from_units(out))
+}
+
+/// Whether to leave out a value.
+fn excludes(host: &dyn Host, options: &JsonOptions, value: Value) -> bool {
+    if value == Value::Null {
+        return options.exclude_nulls;
+    }
+    let mut types = options.excluded_types.iter();
+    types.any(|class| value.is(host.heap(), *class))
+}
+
+/// Writes a value, or what a converter makes of it. `key` is the property or
+/// the key in a map that has the value.
+fn convert(
+    host: &mut dyn Host,
+    options: &JsonOptions,
+    key: Option<&Text>,
+    value: Value,
+    out: &mut Vec<u16>,
+) -> Result<()> {
+    let mut converters = options.converters.iter();
+    let converter = converters.find(|(class, _)| value.is(host.heap(), *class));
+    let Some((_, closure)) = converter else {
+        return write(host, options, value, out);
+    };
+    host.check_stack()?;
+    let mut args = vec![value];
+    if value_max_params(host, *closure) > 1 {
+        let key = key.map_or(Value::Null, |key| host.string(key.clone()));
+        host.keep(key);
+        args.push(key);
+    }
+    let converted = host.call(*closure, &args)?;
+    if converted == Value::Null {
+        return Err(Fault::null_pointer(
+            "Cannot invoke \"Object.getClass()\" because \"object\" is null",
+        ));
+    }
+    host.keep(converted);
+    write(host, options, converted, out)
 }
 
 /// The items or entries to write, kept because a closure among them can
@@ -593,8 +773,9 @@ fn push(out: &mut Vec<u16>, text: &str) {
     out.extend(units(text));
 }
 
-/// `CharBuf.addJsonEscapedString` for text that is not empty.
-fn push_escaped(out: &mut Vec<u16>, text: impl IntoIterator<Item = u16>) {
+/// `CharBuf.addJsonEscapedString` for text that is not empty. `raw` leaves
+/// characters outside ASCII as they are.
+fn push_escaped(out: &mut Vec<u16>, text: impl IntoIterator<Item = u16>, raw: bool) {
     out.push('"' as u16);
     for c in text {
         match c {
@@ -605,17 +786,17 @@ fn push_escaped(out: &mut Vec<u16>, text: impl IntoIterator<Item = u16>) {
             0x0a => push(out, "\\n"),
             0x0d => push(out, "\\r"),
             0x09 => push(out, "\\t"),
-            _ if !(32..=126).contains(&c) => push(out, &format!("\\u{c:04x}")),
+            _ if c < 32 || (c > 126 && !raw) => push(out, &format!("\\u{c:04x}")),
             _ => out.push(c),
         }
     }
     out.push('"' as u16);
 }
 
-fn push_text(out: &mut Vec<u16>, text: &Text) {
+fn push_text(out: &mut Vec<u16>, text: &Text, raw: bool) {
     match text.is_empty() {
         true => push(out, "\"\""),
-        false => push_escaped(out, text.units()),
+        false => push_escaped(out, text.units(), raw),
     }
 }
 
@@ -630,7 +811,12 @@ fn check_number(text: String, finite: bool, nan: bool) -> Result<String> {
     )))
 }
 
-fn write(host: &mut dyn Host, value: Value, out: &mut Vec<u16>) -> Result<()> {
+fn write(
+    host: &mut dyn Host,
+    options: &JsonOptions,
+    value: Value,
+    out: &mut Vec<u16>,
+) -> Result<()> {
     host.check_stack()?;
     let text = match value {
         Value::Null => "null".to_owned(),
@@ -642,43 +828,49 @@ fn write(host: &mut dyn Host, value: Value, out: &mut Vec<u16>) -> Result<()> {
         Value::Float(n) => check_number(float_to_string(n), n.is_finite(), n.is_nan())?,
         Value::Double(n) => check_number(double_to_string(n), n.is_finite(), n.is_nan())?,
         Value::Character(c) => {
-            push_escaped(out, [c]);
+            push_escaped(out, [c], options.disable_unicode_escaping);
             return Ok(());
         }
         Value::Class(_) | Value::Script => return host.unsupported("this value in JSON"),
-        Value::Object(_) => return write_object(host, value, out),
+        Value::Object(_) => return write_object(host, options, value, out),
     };
     push(out, &text);
     Ok(())
 }
 
-fn write_object(host: &mut dyn Host, value: Value, out: &mut Vec<u16>) -> Result<()> {
+fn write_object(
+    host: &mut dyn Host,
+    options: &JsonOptions,
+    value: Value,
+    out: &mut Vec<u16>,
+) -> Result<()> {
     let class = value.class(host.heap()).unwrap_or(Class::Object);
     match host.object(value) {
         Some(Object::String(_) | Object::GString(_) | Object::Buffer(_)) => {
             let text = to_text(host, value)?;
-            push_text(out, &text);
+            push_text(out, &text, options.disable_unicode_escaping);
         }
         Some(Object::BigInteger(_) | Object::BigDecimal(_)) => {
             let text = to_java_text(host, value)?;
             out.extend(text.units());
         }
-        Some(Object::Map(_) | Object::MapWithDefault { .. }) => write_map(host, value, out)?,
+        Some(Object::Map(_) | Object::MapWithDefault { .. }) => {
+            write_map(host, options, value, out)?;
+        }
         Some(Object::Entry(entry)) => {
             let (key, entry_value) = (entry.key, entry_value(host.heap(), value));
-            push(out, "{\"key\":");
-            write(host, key, out)?;
-            push(out, ",\"value\":");
-            write(host, entry_value, out)?;
-            push(out, "}");
+            out.push('{' as u16);
+            write_member(host, options, &"key".into(), key, out)?;
+            write_member(host, options, &"value".into(), entry_value, out)?;
+            out.push('}' as u16);
         }
         Some(Object::Closure(_)) if class == Class::Closure => {
             let content = delegate_content(host, value, None)?;
-            write_map(host, content, out)?;
+            write_map(host, options, content, out)?;
         }
         Some(Object::Instance(_)) if host.heap().java_collection(value).is_some() => {
             let copy = host.copy_java(value)?;
-            write(host, copy, out)?;
+            write(host, options, copy, out)?;
         }
         Some(Object::Instance(_) | Object::Time(_)) if class.is_enum() => {
             let name = host.invoke(value, "name", &[])?;
@@ -696,18 +888,23 @@ fn write_object(host: &mut dyn Host, value: Value, out: &mut Vec<u16>) -> Result
             | Object::View(_)
             | Object::Iterator(_),
         ) => {
-            let items = kept_items(host, value)?;
-            if items.is_empty() {
-                push(out, "[]");
-                return Ok(());
+            write_items(host, options, value, out)?;
+        }
+        Some(Object::Instance(_))
+            if class.extends(Class::Iterable) || class.extends(Class::iterator()) =>
+        {
+            write_items(host, options, value, out)?;
+        }
+        Some(Object::Instance(_)) if class.index().is_some() && !class.extends(Class::Map) => {
+            let properties = host.properties(value)?;
+            out.push('{' as u16);
+            for (name, value) in properties {
+                write_member(host, options, &name.as_str().into(), value, out)?;
             }
-            out.push('[' as u16);
-            for item in items {
-                write(host, item, out)?;
-                out.push(',' as u16);
-            }
-            out.pop();
-            out.push(']' as u16);
+            out.push('}' as u16);
+        }
+        Some(Object::Time(_)) if !time_getters(class).is_empty() => {
+            write_time(host, options, value, class, out)?;
         }
         _ => {
             let class = class.name();
@@ -717,14 +914,39 @@ fn write_object(host: &mut dyn Host, value: Value, out: &mut Vec<u16>) -> Result
     Ok(())
 }
 
-fn write_map(host: &mut dyn Host, map: Value, out: &mut Vec<u16>) -> Result<()> {
-    let entries = kept_items(host, map)?;
-    if entries.is_empty() {
-        push(out, "{}");
-        return Ok(());
+fn write_items(
+    host: &mut dyn Host,
+    options: &JsonOptions,
+    items: Value,
+    out: &mut Vec<u16>,
+) -> Result<()> {
+    let class = items.class(host.heap());
+    let is_primitive = class.is_some_and(Class::is_primitive_array);
+    out.push('[' as u16);
+    for item in kept_items(host, items)? {
+        if !is_primitive && excludes(host, options, item) {
+            continue;
+        }
+        if out.last() != Some(&('[' as u16)) {
+            out.push(',' as u16);
+        }
+        match is_primitive {
+            true => write(host, options, item, out)?,
+            false => convert(host, options, None, item, out)?,
+        }
     }
+    out.push(']' as u16);
+    Ok(())
+}
+
+fn write_map(
+    host: &mut dyn Host,
+    options: &JsonOptions,
+    map: Value,
+    out: &mut Vec<u16>,
+) -> Result<()> {
     out.push('{' as u16);
-    for entry in entries {
+    for entry in kept_items(host, map)? {
         let Some(Object::Entry(parts)) = host.object(entry) else {
             return host.unsupported("this map in JSON");
         };
@@ -736,14 +958,156 @@ fn write_map(host: &mut dyn Host, map: Value, out: &mut Vec<u16>) -> Result<()> 
             ));
         }
         let name = to_java_text(host, key)?;
-        push_text(out, &name);
-        out.push(':' as u16);
-        write(host, value, out)?;
-        out.push(',' as u16);
+        write_member(host, options, &name, value, out)?;
     }
-    out.pop();
     out.push('}' as u16);
     Ok(())
+}
+
+/// Writes a property or an entry of a map unless it is excluded.
+fn write_member(
+    host: &mut dyn Host,
+    options: &JsonOptions,
+    name: &Text,
+    value: Value,
+    out: &mut Vec<u16>,
+) -> Result<()> {
+    if excludes(host, options, value) || options.excluded_names.contains(name) {
+        return Ok(());
+    }
+    push_name(options, name, out);
+    convert(host, options, Some(name), value, out)
+}
+
+fn push_name(options: &JsonOptions, name: &Text, out: &mut Vec<u16>) {
+    if out.last() != Some(&('{' as u16)) {
+        out.push(',' as u16);
+    }
+    push_text(out, name, options.disable_unicode_escaping);
+    out.push(':' as u16);
+}
+
+/// The getters of a class of `java.time` in the order of their properties.
+/// `getChronology`, `getEra` and `getUnits` do not exist here.
+fn time_getters(class: Class) -> &'static [&'static str] {
+    match class {
+        Class::LocalDate => &[
+            "getChronology",
+            "getDayOfMonth",
+            "getDayOfWeek",
+            "getDayOfYear",
+            "getEra",
+            "isLeapYear",
+            "getMonth",
+            "getMonthValue",
+            "getYear",
+        ],
+        Class::LocalDateTime => &[
+            "getChronology",
+            "getDayOfMonth",
+            "getDayOfWeek",
+            "getDayOfYear",
+            "getHour",
+            "getMinute",
+            "getMonth",
+            "getMonthValue",
+            "getNano",
+            "getSecond",
+            "getYear",
+        ],
+        Class::LocalTime => &["getHour", "getMinute", "getNano", "getSecond"],
+        Class::Duration => &["getNano", "isNegative", "getSeconds", "getUnits", "isZero"],
+        Class::Period => &[
+            "getChronology",
+            "getDays",
+            "getMonths",
+            "isNegative",
+            "getUnits",
+            "getYears",
+            "isZero",
+        ],
+        _ => &[],
+    }
+}
+
+fn write_time(
+    host: &mut dyn Host,
+    options: &JsonOptions,
+    time: Value,
+    class: Class,
+    out: &mut Vec<u16>,
+) -> Result<()> {
+    out.push('{' as u16);
+    for getter in time_getters(class) {
+        let name = getter.strip_prefix("is").or(getter.strip_prefix("get"));
+        let name: Text = decapitalized(name.unwrap_or(getter)).as_str().into();
+        let value = match *getter {
+            "getChronology" | "getEra" => {
+                let is_era = *getter == "getEra";
+                if options.excluded_names.contains(&name) || excludes_unknown(options, is_era)? {
+                    continue;
+                }
+                push_name(options, &name, out);
+                if is_era {
+                    let year = host.invoke(time, "getYear", &[])?;
+                    let is_common = matches!(year, Value::Integer(year) if year > 0);
+                    push(out, if is_common { "\"CE\"" } else { "\"BCE\"" });
+                    continue;
+                }
+                out.push('{' as u16);
+                for (name, value) in [("calendarType", "iso8601"), ("id", "ISO")] {
+                    let value = host.string(value);
+                    host.keep(value);
+                    write_member(host, options, &name.into(), value, out)?;
+                }
+                write_member(host, options, &"isoBased".into(), Value::Boolean(true), out)?;
+                out.push('}' as u16);
+                continue;
+            }
+            "getUnits" => {
+                let units: &[&str] = match class {
+                    Class::Duration => &["SECONDS", "NANOS"],
+                    _ => &["YEARS", "MONTHS", "DAYS"],
+                };
+                let mut items = Vec::new();
+                for unit in units {
+                    items.extend(constant(host, Class::ChronoUnit, unit));
+                }
+                host.heap_mut().allocate(Object::List(List {
+                    class: Class::UnmodifiableList,
+                    items,
+                    changes: 0,
+                }))
+            }
+            _ => host.invoke(time, getter, &[])?,
+        };
+        host.keep(value);
+        write_member(host, options, &name, value, out)?;
+    }
+    out.push('}' as u16);
+    Ok(())
+}
+
+/// Whether to leave out an `IsoEra`, or else an `IsoChronology`. Neither class
+/// exists here, but both extend the same classes as others do.
+fn excludes_unknown(options: &JsonOptions, is_era: bool) -> Result<bool> {
+    let extends = |class: Class| match is_era {
+        true => class != Class::Month && Class::Month.extends(class),
+        false => {
+            matches!(class, Class::Object | Class::Comparable)
+                || class.name() == "java.io.Serializable"
+        }
+    };
+    let mut converters = options.converters.iter();
+    if options.excluded_types.iter().any(|class| extends(*class)) {
+        return Ok(true);
+    }
+    match converters.any(|(class, _)| extends(*class)) {
+        true => Err(Fault::unsupported(
+            "converting the chronology or era of a date for JSON",
+        )),
+        false => Ok(false),
+    }
 }
 
 /// `JsonOutput.prettyPrint`, with the tokens of `JsonLexer`.
@@ -798,7 +1162,7 @@ fn pretty_print(chars: &[u16]) -> Result<Text> {
                 let Some((text, end)) = lex_string(chars, at).map_err(|()| lexing())? else {
                     break;
                 };
-                push_text(&mut out, &Text::from_units(text));
+                push_text(&mut out, &Text::from_units(text), false);
                 at = end;
             }
             first @ ('t' | 'f' | 'n') => {
@@ -934,8 +1298,8 @@ fn each_content(host: &mut dyn Host, items: Value, closure: Value) -> Result<Val
 }
 
 fn set_content(host: &mut dyn Host, builder: Value, content: Value) -> Value {
-    if let Some(Object::Json(json)) = host.heap_mut().object_mut(builder) {
-        *json = Json::Builder(content);
+    if let Some(Object::Json(Json::Builder(old, _))) = host.heap_mut().object_mut(builder) {
+        *old = content;
     }
     content
 }

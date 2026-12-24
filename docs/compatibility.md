@@ -251,15 +251,22 @@ until they behave the same:
   like `\p{L}`
 - in `groovy.json`: slurper settings such as `setType`, input other than text
   or a `File` (and files of 2,000,000 bytes or more, which Groovy reads with
-  another parser), `JsonGenerator`, `StreamingJsonBuilder`, objects of the
-  script's classes in `toJson`, and a few malformed numbers, escapes and
+  another parser), `StreamingJsonBuilder`, and a few malformed numbers, escapes and
   `prettyPrint` inputs whose error messages were not ported
+- in `toJson`: objects whose class extends a class of a library or got members through
+  `metaClass`, public fields of traits, and objects in which a static member or a getter
+  that is not public shares the name of a property, because Groovy's result then follows no
+  simple rule; also objects of most library classes, such as `File`
+- in `JsonGenerator.Options`: `dateFormat` and `timezone`, which only matter for
+  `java.util.Date`, `JsonGenerator.Converter`, method references as converters, and
+  converters for `Object`, `Enum` or `Comparable` that would get the chronology or era of a
+  date
 - changing the lists that a JSON builder makes from several arguments
   (`Arrays$ArrayList`), and keys of a slurped map that are not strings
 - in `java.time`: everything with a time zone or a clock of its own (`now(zone)`, `Instant`,
   `ZoneId`, `ZonedDateTime`, `OffsetDateTime`), `Year`, `YearMonth`,
   `ChronoField`, localized styles, `datesUntil`, `is` for equal dates that are
-  different objects, dates in `toJson`, and passing null to most methods
+  different objects, and passing null to most methods
 - in patterns of `DateTimeFormatter`: the letters
   `G Q q w W e c Y F n N A B g z V O X x Z v p`, and reading names of one letter;
   also its `parse`, its text, and comparing two of them

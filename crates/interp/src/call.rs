@@ -856,7 +856,7 @@ impl<'a> Interpreter<'a> {
             return Ok(Some(value));
         }
         // Builders of JSON take every name.
-        if let Some(Object::Json(Json::Builder(_) | Json::Delegate(_))) =
+        if let Some(Object::Json(Json::Builder(..) | Json::Delegate(_))) =
             self.state.heap.object(target)
         {
             return self.call_value(target, name, start).map(Some);

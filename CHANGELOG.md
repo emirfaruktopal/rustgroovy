@@ -8,6 +8,10 @@ New:
   `useCanEqual` and `useGetters`.
 - `@TupleConstructor` with `includes`, `excludes`, `includeProperties`, `includeFields`,
   `includeSuperProperties`, `callSuper`, `force` and `defaults`, also on enums.
+- `JsonOutput.toJson` and `JsonBuilder` write objects of script classes, records and the
+  classes of `java.time` with their properties.
+- `JsonGenerator` with `excludeNulls`, `disableUnicodeEscaping`, `excludeFieldsByName`,
+  `excludeFieldsByType` and `addConverter`, also for `JsonBuilder`.
 
 Corrected to match Groovy:
 

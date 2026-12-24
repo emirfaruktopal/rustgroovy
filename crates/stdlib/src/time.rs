@@ -1135,6 +1135,14 @@ fn call_period(parts: [i32; 3], name: &str, args: &[Arg]) -> Result<Option<Found
     Ok(Some(Found::Time(time)))
 }
 
+/// The constant of an enum with this name. It is kept.
+pub(crate) fn constant(host: &mut dyn Host, class: Class, name: &str) -> Option<Value> {
+    let found = constants(class).into_iter().find(|(own, _)| *own == name)?;
+    let value = host.heap_mut().allocate(Object::Time(found.1));
+    host.keep(value);
+    Some(value)
+}
+
 /// The constants of an enum by its class.
 fn constants(class: Class) -> Vec<(&'static str, Time)> {
     let numbered = |names: &[&'static str], make: fn(u8) -> Time| {

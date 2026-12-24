@@ -272,8 +272,8 @@ struct Resolver<'a> {
     assertion: Option<assertion::Assertion>,
     /// The names of the traits of the script.
     traits: HashSet<String>,
-    /// For the name of each method that comes from a trait, the names of the
-    /// fields of that trait.
+    /// For the name of each method and field that comes from a trait, the names
+    /// of the fields of that trait.
     trait_fields: HashMap<Span, Vec<String>>,
     imports: imports::Imports,
     /// Whether Groovy compiles some of the code statically.

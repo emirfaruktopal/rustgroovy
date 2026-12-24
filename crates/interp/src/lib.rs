@@ -386,6 +386,10 @@ impl Host for Interpreter<'_> {
         self.read_property(receiver, name)
     }
 
+    fn properties(&mut self, object: Value) -> Result<Vec<(String, Value)>> {
+        self.list_properties(object)
+    }
+
     fn keep(&mut self, value: Value) {
         if let Value::Object(_) = value {
             self.kept.push(value);

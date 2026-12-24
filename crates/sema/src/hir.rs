@@ -135,6 +135,8 @@ pub struct Field {
     pub is_final: bool,
     /// Whether it holds a property, so that subclasses can use its name.
     pub is_property: bool,
+    /// Whether it comes from a trait.
+    pub is_from_trait: bool,
 }
 
 /// The name of the field with the object around an object of an inner class.

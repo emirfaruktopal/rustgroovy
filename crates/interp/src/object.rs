@@ -1,6 +1,7 @@
 //! Objects of the script's classes: creating them, their fields, methods and
 //! properties.
 
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
 use rustgroovy_ast::Visibility;
@@ -191,7 +192,7 @@ impl<'a> Interpreter<'a> {
         let args = self.args(start);
         let made = match class {
             Class::File => rustgroovy_stdlib::new_file(self, &args)?,
-            Class::JsonSlurper | Class::JsonBuilder => {
+            Class::JsonSlurper | Class::JsonBuilder | Class::JsonOptions => {
                 rustgroovy_stdlib::new_json(self, class, &args)?
             }
             _ => rustgroovy_stdlib::new_object(self, class, &args)?,
@@ -1214,6 +1215,112 @@ impl<'a> Interpreter<'a> {
             Some((_, slot, false)) => Ok(self.field(object, slot)),
             None => Err(self.missing_field(index, name)),
         }
+    }
+
+    /// The properties of an object of a script class in the order of
+    /// `getProperties()`: public fields of superclasses, the own fields, and
+    /// then the other getters by name.
+    pub(crate) fn list_properties(&mut self, object: Value) -> Result<Vec<(String, Value)>> {
+        let Some((index, false)) = self.own_class(object) else {
+            return self.refuse("the properties of this value");
+        };
+        let code = self.code(index);
+        let above = superclasses(code.class);
+        let in_library = code.class.library_class() != Class::Object;
+        if in_library || above.iter().any(|class| class.is_java()) {
+            return self.refuse("the properties of an object that extends a class of a library");
+        }
+        if self.has_added(object) {
+            return self.refuse("the properties of an object with members that metaClass added");
+        }
+        let mut getters: BTreeMap<String, &str> = BTreeMap::new();
+        // Who declares a name: the class and whether that is usual, which
+        // static members and getters that are not public are not.
+        let mut declared: HashMap<String, HashSet<(usize, bool)>> = HashMap::new();
+        let mut declare = |name: &str, class: usize, is_usual: bool| {
+            let known = declared.entry(name.to_owned()).or_default();
+            known.insert((class, is_usual));
+        };
+        for class in above.iter().filter_map(|class| class.index()) {
+            let code = self.code(class);
+            for field in code.fields.iter().filter(|f| f.owner == Some(class)) {
+                declare(&field.name, class, true);
+            }
+            for field in &code.statics {
+                declare(&field.name, class, false);
+            }
+            for method in &code.methods {
+                let function = &method.function;
+                let is_boolean = function.returns == hir::Returns::Value(Class::PrimitiveBoolean);
+                let is = function.name.strip_prefix("is").filter(|_| is_boolean);
+                let name = is.or_else(|| function.name.strip_prefix("get"));
+                let Some(name) = name.filter(|name| !name.is_empty()).map(decapitalized) else {
+                    continue;
+                };
+                if function.returns == hir::Returns::Void
+                    || !function.overloads.iter().any(Vec::is_empty)
+                {
+                    continue;
+                }
+                let is_usual = !method.is_static && method.visibility == Visibility::Public;
+                declare(&name, class, is_usual);
+                if is_usual {
+                    let getter = getters.entry(name).or_default();
+                    // Groovy prefers `isName()`.
+                    if is.is_some() || getter.is_empty() {
+                        *getter = &function.name;
+                    }
+                }
+            }
+        }
+        let mut names = declared.values();
+        if names.any(|by| by.len() > 1 && by.iter().any(|(_, is_usual)| !is_usual)) {
+            return self.refuse(
+                "the properties of an object if a static member or a getter that is not public \
+                 shares its name",
+            );
+        }
+        getters.remove("metaClass");
+        // Each one with its getter, or else with its field.
+        let mut found: Vec<(&str, std::result::Result<&str, usize>)> = Vec::new();
+        for (slot, field) in code.fields.iter().enumerate() {
+            let is_public = field.visibility == Visibility::Public;
+            if field.is_from_trait {
+                if is_public {
+                    return self.refuse("the properties of an object with a public trait field");
+                }
+                continue;
+            }
+            let getter = getters.get(&field.name).copied();
+            let is_own = field.owner == Some(index);
+            let is_visible = is_own || field.visibility != Visibility::Private;
+            let is_listed = is_public || getter.is_some() || (is_own && is_record(code.class));
+            if !is_visible || !is_listed {
+                // It hides a public field of a class above.
+                found.retain(|(name, _)| *name != field.name);
+                continue;
+            }
+            let source = getter.ok_or(slot);
+            match found.iter_mut().find(|(name, _)| *name == field.name) {
+                Some((_, known)) => *known = source,
+                None => found.push((&field.name, source)),
+            }
+        }
+        for (name, getter) in &getters {
+            if !found.iter().any(|(known, _)| known == name) {
+                found.push((name, Ok(getter)));
+            }
+        }
+        let mut properties = Vec::new();
+        for (name, source) in found {
+            let value = match source {
+                Ok(getter) => self.call_value(object, getter, self.stack.len())?,
+                Err(slot) => self.field(object, slot),
+            };
+            self.kept.push(value);
+            properties.push((name.to_owned(), value));
+        }
+        Ok(properties)
     }
 
     /// The exception for a field that a script class does not declare itself.

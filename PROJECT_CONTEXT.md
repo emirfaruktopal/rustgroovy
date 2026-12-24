@@ -62,7 +62,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`, and `statics.txt`, the
   static members for static imports, by `statics.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 205 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 207 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `jvm`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -103,7 +103,7 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `f570c38` is pushed. The first
+Groovy. Everything up to `a989187` is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
 Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
 as a value, records and annotations such as `@CompileStatic` came after it; they are
@@ -191,8 +191,8 @@ threads, Gradle and Jenkins.
 
 Last verified on 2026-12-24 on Linux: fmt and clippy clean; `cargo test
 --workspace` 121 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 205 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 205 verified, 0 stale. Everything up to `f570c38` also
+`--always-collect`, and with the release build) 207 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 207 verified, 0 stale. Everything up to `a989187` also
 passed on Windows in CI.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -208,8 +208,8 @@ Verified on 2026-12-22:
 - **Refused as unsupported:** most Java classes (for example `Date`),
   `setProperty()` on objects of script classes, annotations that generate code other than `@Canonical`, `@Immutable`,
   `@ToString`, `@EqualsAndHashCode` and `@TupleConstructor` (for example `@Builder`), `type`/`method`/`arguments` of a missing member's exception,
-  and what `docs/compatibility.md` lists (for example `JsonGenerator`, script
-  objects in `toJson`, time zones, `Year`, `ChronoField`).
+  and what `docs/compatibility.md` lists (for example `StreamingJsonBuilder`,
+  time zones, `Year`, `ChronoField`).
 - **Static code runs like dynamic code.** `docs/compatibility.md` lists what can differ in
   code with `@CompileStatic` and in records, for example `NaN == NaN`.
 - **Bridge to Java:** `docs/compatibility.md` lists what is refused, for example
@@ -237,6 +237,15 @@ Verified on 2026-12-22:
   often than in Groovy before the same `ConcurrentModificationException`.
 - **Refused, but an exception in Groovy:** `[x] as Set contains x` is reported as not
   supported here; Apache Groovy throws `MissingPropertyException` at run time.
+- **A property `boolean x` next to `Boolean isX()` or `def isX()`** gets no accessors here,
+  but Groovy adds `getX()` and `isX()`. So `isX()` gives the result of the script's method
+  instead of the field, `getX()` is missing, and `toJson` leaves out `x`.
+  For a property `Boolean x` next to `boolean isX()`, `object.x` reads the field, but
+  Groovy calls `isX()`. Found on 2026-12-24, not fixed.
+- **Overriding methods:** a method that returns something incompatible with the one it
+  replaces is accepted in some cases that Groovy's compiler rejects, and a static getter that
+  hides an inherited one is rejected although Groovy accepts it. Found on 2026-12-24, not
+  fixed.
 - **Similarity to the source of OpenJDK (GPL):** a comparison on 2026-12-23 found that
   three functions of `crates/stdlib/src/time_format.rs` followed it closely. They were
   rewritten on 2026-12-24 without that source. A comparison with tag `jdk-27-ga` on the
@@ -283,6 +292,11 @@ licenses and the name (0006), move to register bytecode in parts
 - **One JVM records all cases**; it resets metaclasses, locale and time zone
   between scripts, and since `b15fef1` empties its working directory before
   each script. rustgroovy runs each case in a new empty directory.
+- **JSON of objects takes its properties from `Host::properties`.** `stdlib` does not know the
+  classes of the script, so `Interpreter::list_properties` gives names and values in Groovy's
+  order: public fields of superclasses, own fields, then the other getters by name. The order
+  was measured. Where a static member or a getter that is not public shares a name, it is
+  refused. `Field::is_from_trait` exists only for this order.
 - **`methods.txt` is edited by section.** Regenerating it reorders the
   methods Groovy adds, which changes "Possible solutions" order, so only
   sections for new classes are copied in (`crates/runtime/data/methods.groovy`).
@@ -409,13 +423,30 @@ licenses and the name (0006), move to register bytecode in parts
   1. `@EqualsAndHashCode` and `@TupleConstructor` — done
   2. `MissingFieldException` for `object.@x`, and the message of a failed cast of a
      `GString` — done
-  3. `toJson` for objects of script classes and dates, and `JsonGenerator` — planned
+  3. `toJson` for objects of script classes and dates, and `JsonGenerator` — done
+  4. Prepare, tag and publish `0.1.4` — planned
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-24** — Added objects of script classes and of `java.time` to `toJson`, and
+  `JsonGenerator`, the third step of package 3. `Host::properties` lists the properties of an
+  object, and `json.rs` writes every value with `JsonOptions`, which `JsonOutput` leaves at
+  their defaults. New classes `JsonGenerator`, `JsonGenerator.Options` and
+  `DefaultJsonGenerator` with their sections in `methods.txt`; names such as
+  `JsonGenerator.Options` are found through the import of the outer class
+  (`nested_in_library`). Of 1000 random scripts with class hierarchies and generators, 665
+  print the same as in Groovy, 92 fail in both and 169 are refused. The other 74 differ for
+  reasons that are older than this change, now under known limitations: 58 have methods that
+  Groovy's compiler rejects, 14 a static getter that hides an inherited one, and 2 a
+  `boolean` property next to `Boolean isX()`. New cases: `core/json_objects`,
+  `core/json_generator`. On Linux: fmt and clippy clean, 121 tests passed, 207 of 207 cases
+  passed with the debug and the release build, also with `--always-collect`, and `cargo
+  conformance verify` found no stale record. Writing 200,000 maps takes about
+  2 % longer than in `0.1.3` (0.66 s instead of 0.64 s for three times). Not run in CI yet.
 
 - **2026-12-24** — Corrected two errors, the second step of package 3. `object.@name` of a field
   that the class does not declare itself throws a `MissingFieldException`
@@ -427,7 +458,8 @@ Newest first. Dates and hashes are from `git log`.
   `errors/gstring_cast`, `errors/missing_field`. On Linux: fmt and clippy clean, 121 tests
   passed, 205 of 205 cases passed with the debug and the release build, also with
   `--always-collect`, and `cargo conformance verify` found no stale record. `cargo speed` is
-  within 2 % of `f570c38`, except for `text`, which varies more. Not run in CI yet.
+  within 2 % of `f570c38`, except for `text`, which varies more. Passed on Linux and
+  Windows in CI (`a989187`).
 
 - **2026-12-24** — Added `@EqualsAndHashCode` and `@TupleConstructor`, the first step of
   package 3. The code that `@Canonical` used for them moved to files of its own, and the

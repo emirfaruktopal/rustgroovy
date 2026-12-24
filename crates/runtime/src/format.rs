@@ -204,7 +204,7 @@ fn write(host: &mut dyn Host, value: Value, out: &mut TextBuilder, style: Style)
             }
             host.release(kept);
         }
-        Object::Instance(_) | Object::Json(Json::Builder(_)) => {
+        Object::Instance(_) | Object::Json(Json::Builder(..)) => {
             let text = host.invoke(value, "toString", &[])?;
             host.keep(text);
             write(host, text, out, Style::Java)?;

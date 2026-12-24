@@ -313,6 +313,16 @@ impl Interpreter<'_> {
         Ok(true)
     }
 
+    /// Whether `metaClass` added something for an object.
+    pub(crate) fn has_added(&self, object: Value) -> bool {
+        let meta = &self.state.meta;
+        let class = object.class(&self.state.heap).unwrap_or(Class::Object);
+        matches!(object, Value::Object(handle) if meta.objects.contains_key(&handle))
+            || superclasses(class)
+                .iter()
+                .any(|class| meta.classes.contains_key(class))
+    }
+
     /// Finds what `get` takes from what was added for the receiver: to the
     /// object itself, to its class, or to a class or interface above it.
     fn find_added<T>(
