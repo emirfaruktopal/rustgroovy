@@ -1212,8 +1212,18 @@ impl<'a> Interpreter<'a> {
         match self.visible_field(index, name, is_class) {
             Some((class, slot, true)) => self.static_value(class, slot),
             Some((_, slot, false)) => Ok(self.field(object, slot)),
-            None => Err(self.missing_property(index, name)),
+            None => Err(self.missing_field(index, name)),
         }
+    }
+
+    /// The exception for a field that a script class does not declare itself.
+    fn missing_field(&self, index: usize, name: &str) -> Box<Fault> {
+        if name == "metaClass" {
+            return Fault::unsupported("`.@metaClass`");
+        }
+        let class = self.code(index).class.name();
+        let message = format!("No such field: {name} for class: {class}");
+        Fault::exception("groovy.lang.MissingFieldException", message)
     }
 
     /// `object.@name = value`
@@ -1226,7 +1236,7 @@ impl<'a> Interpreter<'a> {
             return self.refuse("`.@` on this value");
         };
         let Some((class, slot, is_static)) = self.visible_field(index, name, is_class) else {
-            return Err(self.missing_property(index, name));
+            return Err(self.missing_field(index, name));
         };
         let declared = match is_static {
             true => &self.code(class).statics[slot],

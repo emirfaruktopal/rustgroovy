@@ -1,0 +1,7 @@
+{
+  "script_hash": "bef5cd5a6a0b6daf",
+  "stdout": "1\ngroovy.lang.MissingFieldException: No such field: x for class: Base\ngroovy.lang.MissingFieldException: No such field: x for class: Base\ngroovy.lang.MissingFieldException: No such field: only for class: Base\n3\n3\ngroovy.lang.MissingFieldException: No such field: x for class: Base\ngroovy.lang.MissingFieldException: No such field: a for class: Base\ngroovy.lang.MissingFieldException: No such field: x for class: Base\n5\ngroovy.lang.MissingFieldException: No such field: a for class: Sub\ngroovy.lang.MissingFieldException: No such field: hidden for class: Sub\ngroovy.lang.MissingFieldException: No such field: x for class: Sub\n2\ngroovy.lang.MissingFieldException: No such field: x for class: Color\nfield\nNo such field: x for class: Base\n",
+  "ending": {
+    "status": "completed"
+  }
+}

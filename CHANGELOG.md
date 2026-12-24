@@ -17,6 +17,10 @@ Corrected to match Groovy:
   arrays had different values.
 - `new T(map: [a: 1])` for a `@Canonical` class whose only property is a `Map` sets the
   property to the whole map `[map: [a: 1]]`, as in Groovy, and `new T([a: 1])` works.
+- `object.@name` of a missing field throws a `MissingFieldException`. Before, it threw a
+  `MissingPropertyException`, which a script could catch as such.
+- The message of a failed cast of a string such as `"a$b"` names its class `GStringImpl`,
+  except for casts to numbers and characters, and closures in the string run only once.
 
 ## 0.1.3 (2026-12-24)
 

@@ -194,8 +194,6 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
 - An exception in the first value of a variable with `@Field` is reported itself. Apache
   Groovy reports an `InvocationTargetException` or `ExceptionInInitializerError` that it
   causes.
-- `object.@name` of a missing field throws a `MissingPropertyException`. Apache Groovy
-  throws a `MissingFieldException`.
 - If `propertyMissing` throws the `MissingPropertyException` of the property that was read,
   and that has a setter, Apache Groovy says that it is write-only instead.
 - A constructor may use an earlier parameter in the default value of a later one, as in

@@ -62,7 +62,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`, and `statics.txt`, the
   static members for static imports, by `statics.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 203 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 205 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `jvm`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -103,7 +103,7 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `a5d69fa` is pushed. The first
+Groovy. Everything up to `f570c38` is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
 Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
 as a value, records and annotations such as `@CompileStatic` came after it; they are
@@ -191,8 +191,8 @@ threads, Gradle and Jenkins.
 
 Last verified on 2026-12-24 on Linux: fmt and clippy clean; `cargo test
 --workspace` 121 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 203 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 203 verified, 0 stale. Everything up to `a5d69fa` also
+`--always-collect`, and with the release build) 205 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 205 verified, 0 stale. Everything up to `f570c38` also
 passed on Windows in CI.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -220,9 +220,6 @@ Verified on 2026-12-22:
   (`docs/compatibility.md`).
 - **`?=` in static code** is refused where its two values have types that `?:` is
   refused for too, for example `Object x = null; x ?= 5`.
-- **Wrong error:** a `GString` that cannot be cast is called a `java.lang.String` in the
-  message, and `object.@name` of a missing field throws `MissingPropertyException` instead of
-  `MissingFieldException`. Not yet fixed.
 - **Slow on large collections:** `substring` and `indexOf` of a `StringBuilder`
   copy its text, `asImmutable()` copies the list, and `hashCode()` of a string is
   computed every time. The results are right.
@@ -411,7 +408,7 @@ licenses and the name (0006), move to register bytecode in parts
 - Package 3, chosen by the maintainer on 2026-12-24, then `0.1.4`. Each step needs approval:
   1. `@EqualsAndHashCode` and `@TupleConstructor` — done
   2. `MissingFieldException` for `object.@x`, and the message of a failed cast of a
-     `GString` — planned
+     `GString` — done
   3. `toJson` for objects of script classes and dates, and `JsonGenerator` — planned
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
@@ -419,6 +416,18 @@ licenses and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-24** — Corrected two errors, the second step of package 3. `object.@name` of a field
+  that the class does not declare itself throws a `MissingFieldException`
+  (`Interpreter::missing_field`), which is no `MissingPropertyException`; `.@metaClass` is
+  refused now. The message of a failed cast names the class of a `GString`, except for
+  numbers and characters, for which Groovy converts it first (`cast_error`, `plain_text` in
+  `convert.rs`). Closures in a `GString` also ran two or three times in a failed cast, now
+  once. `.@` on values that are not of a script class stays refused. New cases:
+  `errors/gstring_cast`, `errors/missing_field`. On Linux: fmt and clippy clean, 121 tests
+  passed, 205 of 205 cases passed with the debug and the release build, also with
+  `--always-collect`, and `cargo conformance verify` found no stale record. `cargo speed` is
+  within 2 % of `f570c38`, except for `text`, which varies more. Not run in CI yet.
 
 - **2026-12-24** — Added `@EqualsAndHashCode` and `@TupleConstructor`, the first step of
   package 3. The code that `@Canonical` used for them moved to files of its own, and the
@@ -433,7 +442,7 @@ Newest first. Dates and hashes are from `git log`.
   `objects/tuple_constructor`, `errors/equality_name`, `errors/tuple_name`,
   `errors/tuple_defaults`. On Linux: fmt and clippy clean, 121 tests passed, 203 of 203 cases
   passed with the debug and the release build, also with `--always-collect`, and `cargo
-  conformance verify` found no stale record. Not run in CI yet.
+  conformance verify` found no stale record. Passed on Linux and Windows in CI (`f570c38`).
 
 - **2026-12-24** — Published `v0.1.3` on GitHub, after the maintainer approved it. Both
   programs passed 198 of 198 cases in the release workflow, also with `--always-collect`. The

@@ -32,7 +32,10 @@ pub fn cast(host: &mut dyn Host, value: Value, class: Class) -> Result<Value> {
             Ok(host.string(text))
         }
         Class::PrimitiveBoolean | Class::Boolean => Ok(Value::Boolean(is_true(host, value)?)),
-        Class::Character | Class::PrimitiveChar => to_character(host, value),
+        Class::Character | Class::PrimitiveChar => {
+            let value = plain_text(host, value)?;
+            to_character(host, value)
+        }
         Class::Class => host.unsupported("finding classes by name"),
         _ if class.element().is_some() => {
             let items = array_items(host, value, from)?;
@@ -43,6 +46,7 @@ pub fn cast(host: &mut dyn Host, value: Value, class: Class) -> Result<Value> {
             to_collection(host, value, from, class)
         }
         _ if class.boxed().is_number() && class != Class::Number => {
+            let value = plain_text(host, value)?;
             let number = match single_unit(host, value)? {
                 Some(unit) => Value::Integer(unit.into()),
                 None if from.is_number() => value,
@@ -182,8 +186,9 @@ fn to_collection(host: &mut dyn Host, value: Value, from: Class, class: Class) -
     }
 }
 
-/// Groovy turns a `GString` into a `String` before it notices the problem, and
-/// looks for a constructor with the items of a list as arguments.
+/// For numbers, Groovy turns a `GString` into a `String` before it notices the
+/// problem. For other classes, it looks for a constructor with the items of a
+/// list as arguments.
 fn cast_error(host: &mut dyn Host, value: Value, class: Class) -> Box<Fault> {
     let from = value.class(host.heap()).unwrap_or(Class::Object);
     let is_map = from.extends(Class::Map);
@@ -197,19 +202,25 @@ fn cast_error(host: &mut dyn Host, value: Value, class: Class) -> Box<Fault> {
             Err(fault) => fault,
         };
     }
-    let is_number = match single_unit(host, value) {
-        Ok(unit) => class == Class::Number && unit.is_some(),
-        Err(fault) => return fault,
+    let text = match class.boxed().is_number() {
+        true => plain_text(host, value),
+        false => Ok(value),
     };
-    let value = if value.is_text(host.heap()) && class != Class::GString && !is_number {
-        match to_text(host, value) {
-            Ok(text) => host.string(text),
-            Err(fault) => return fault,
-        }
-    } else {
-        value
-    };
-    Fault::cast(host, value, class)
+    let is_single = |text: Value| text.as_string(host.heap()).is_some_and(|t| t.len() == 1);
+    match text {
+        Ok(text) if class == Class::Number && is_single(text) => Fault::cast(host, value, class),
+        Ok(text) => Fault::cast(host, text, class),
+        Err(fault) => fault,
+    }
+}
+
+/// Turns a `GString` into a `String`, so that the closures in it run only once.
+fn plain_text(host: &mut dyn Host, value: Value) -> Result<Value> {
+    if !value.is_text(host.heap()) || value.as_string(host.heap()).is_some() {
+        return Ok(value);
+    }
+    let text = to_text(host, value)?;
+    Ok(host.string(text))
 }
 
 fn constructor_error(
