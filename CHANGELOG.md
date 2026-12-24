@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.1.4 (2026-12-24)
 
 New:
 
@@ -15,8 +15,8 @@ New:
 
 Corrected to match Groovy:
 
-- `==` of `@Canonical` objects that contain themselves no longer throws a
-  `StackOverflowError`.
+- `==` of `@Canonical` objects that contain themselves in a property of their own class no
+  longer throws a `StackOverflowError`.
 - `hashCode()` of `@Canonical` objects counts the items of arrays. Before, equal objects with
   arrays had different values.
 - `new T(map: [a: 1])` for a `@Canonical` class whose only property is a `Map` sets the
