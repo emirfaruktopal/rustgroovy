@@ -18,6 +18,11 @@
   Before, it set `x`.
 - `getProperty('name')` on objects that do not have this method in Groovy, such as numbers
   and strings, throws a `MissingMethodException`. Before, it returned the property.
+- Reading a property that only has a setter says `Cannot get write-only property`, also for
+  files. If the class is an inner one, the property of the object around it is no longer
+  returned to code outside of the class.
+- Records have no `getProperty` and `setProperty`, as in Groovy. Before, the first returned
+  the component.
 
 ## 0.1.2 (2026-12-24)
 

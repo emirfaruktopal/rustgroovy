@@ -104,7 +104,7 @@ pub(crate) fn expand_records(classes: &[ast::Class]) -> Result<Vec<ast::Class>> 
                 inner.modifiers.is_static |= is_record;
             }
         }
-        let Some(record) = class.record.take() else {
+        let Some(record) = &class.record else {
             return Ok(class);
         };
         let span = class.name_span;
@@ -116,7 +116,7 @@ pub(crate) fn expand_records(classes: &[ast::Class]) -> Result<Vec<ast::Class>> 
             classes,
             span,
         }
-        .record(&record)
+        .record(record)
     };
     classes.iter().map(expand).collect()
 }

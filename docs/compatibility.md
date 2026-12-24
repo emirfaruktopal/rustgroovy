@@ -194,8 +194,10 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
 - An exception in the first value of a variable with `@Field` is reported itself. Apache
   Groovy reports an `InvocationTargetException` or `ExceptionInInitializerError` that it
   causes.
-- `getProperty('a')` on a record returns the component. Apache Groovy throws a
-  `MissingMethodException`.
+- `object.@name` of a missing field throws a `MissingPropertyException`. Apache Groovy
+  throws a `MissingFieldException`.
+- If `propertyMissing` throws the `MissingPropertyException` of the property that was read,
+  and that has a setter, Apache Groovy says that it is write-only instead.
 - `switch (x) { ... }.method()` and `case 1 -> x -> x + 1` are accepted. Apache Groovy
   finds a syntax error there.
 - `new P(null)` for a record with one component throws a `NullPointerException` with
@@ -272,6 +274,8 @@ until they behave the same:
   looking one up, where Java throws a `ClassCastException`; and adding a `GString`
   key to a map with `String` keys. Finding a `String` key by a `GString` works.
 - adding to the `keySet()` of a sorted map, which returns a `TreeSet`
+- reading a property that only has several setters. Apache Groovy throws a
+  `GroovyRuntimeException` or a `MissingPropertyException`, depending on how it is read.
 - the class of an iterator, as in `list.iterator().class`
 - of arrays: `equals`, sorting arrays of arrays, `grep` on them, `swap`, `chop`,
   `reverse(true)`, `stream`, `String.join` with an array, and `transpose`,

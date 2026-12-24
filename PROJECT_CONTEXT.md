@@ -62,7 +62,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`, and `statics.txt`, the
   static members for static imports, by `statics.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 196 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 198 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `jvm`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -103,7 +103,7 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `eaa967c` is pushed. The first
+Groovy. Everything up to `d7966cd` is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
 Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
 as a value, records and annotations such as `@CompileStatic` came after it; they are
@@ -190,8 +190,8 @@ threads, Gradle and Jenkins.
 
 Last verified on 2026-12-24 on Linux: fmt and clippy clean; `cargo test
 --workspace` 121 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 196 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 196 verified, 0 stale. Everything up to `eaa967c` also
+`--always-collect`, and with the release build) 198 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 198 verified, 0 stale. Everything up to `d7966cd` also
 passed on Windows in CI.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -219,11 +219,9 @@ Verified on 2026-12-22:
   (`docs/compatibility.md`).
 - **`?=` in static code** is refused where its two values have types that `?:` is
   refused for too, for example `Object x = null; x ?= 5`.
-- **Accepted here, refused by Groovy:** `getProperty('a')` on a record, which throws
-  `MissingMethodException` in Apache Groovy. Not yet fixed.
-- **Wrong error:** reading a property that only has a setter throws `No such property`
-  instead of `Cannot get write-only property`, and a `GString` that cannot be cast is
-  called a `java.lang.String` in the message. Not yet fixed.
+- **Wrong error:** a `GString` that cannot be cast is called a `java.lang.String` in the
+  message, and `object.@name` of a missing field throws `MissingPropertyException` instead of
+  `MissingFieldException`. Not yet fixed.
 - **Slow on large collections:** `substring` and `indexOf` of a `StringBuilder`
   copy its text, `asImmutable()` copies the list, and `hashCode()` of a string is
   computed every time. The results are right.
@@ -274,7 +272,8 @@ licenses and the name (0006), move to register bytecode in parts
 - **`toString` of `@ToString`, `@Canonical` and `@Immutable` has one writer**
   (`transform/to_string.rs`). Groovy shows the properties, then those that only have a
   getter, then fields, and calls a getter once for each check and for the text.
-- **Records become classes** in `transform.rs`, like `@Canonical`. Their components are public
+- **Records become classes** in `transform.rs`, like `@Canonical`, but keep a mark
+  (`Definition::is_record`), because they have no methods of `GroovyObject`. Their components are public
   final fields, because records have no getters; only an own accessor adds one.
 - **Every case must pass** unless listed in `pending.txt`, so a case cannot
   fall back to "unsupported" unnoticed (`docs/roadmap.md`).
@@ -410,6 +409,19 @@ licenses and the name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-24** — Corrected two differences from Groovy. Reading a property that only has a
+  setter says `Cannot get write-only property` (`Interpreter::write_only`), also for files
+  and for setters that `metaClass` added; with several setters it is refused, because Groovy
+  throws different exceptions. Code outside of an inner class no longer gets the property of
+  the object around it in that case. Records have no `getProperty` and `setProperty`, and one
+  that they declare is not called for `record.name`. Affected: `interp`, `runtime`, `sema`,
+  `stdlib`. New cases: `errors/write_only_property`, `objects/record_properties`. Of 1,275
+  reads in random classes, 1,194 give the same as in Groovy and 79 are refused; the other 2
+  come from the test setup. On Linux: fmt and clippy clean, 121 tests passed, 198 of 198
+  cases passed with the debug and the release build, also with `--always-collect`, and `cargo
+  conformance verify` found no stale record. `cargo speed` is within 3 % of `d7966cd`. Not run
+  in CI yet.
+
 - **2026-12-24** — Added `LocalDate.now()`, `LocalTime.now()` and `LocalDateTime.now()`, with
   the new dependency `chrono` (technical decisions). `now(zone)` stays refused. Affected:
   `crates/stdlib/src/time.rs`, `Cargo.toml` and `THIRD-PARTY-LICENSES.md`. New case
@@ -417,8 +429,8 @@ Newest first. Dates and hashes are from `git log`.
   with Groovy for 16 values of `TZ`; 13 give the same, and `GMT+3`, an empty value and an
   unknown name differ (`docs/compatibility.md`). On Linux: fmt and clippy clean, 121 tests
   passed, 196 of 196 cases passed with the debug and the release build, also with
-  `--always-collect`, and `cargo conformance verify` found no stale record. Not run on
-  Windows or in CI yet, so the time zone there is not checked.
+  `--always-collect`, and `cargo conformance verify` found no stale record. Passed on
+  Linux and Windows in CI (`d7966cd`), which does not check the time zone on Windows.
 
 - **2026-12-24** — Added `@ToString` for classes and enums, and corrected the text of
   `@Canonical` and `@Immutable`: properties that only have a getter were missing, an object

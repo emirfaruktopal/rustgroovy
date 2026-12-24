@@ -480,7 +480,14 @@ fn accepts_call(class: Class, heap: &Heap, name: &str, args: &[Value]) -> bool {
     let args = classes(heap, args);
     let members = all_members(class);
     let mut methods = members.into_iter().flat_map(|members| members.named(name));
-    methods.any(|method| accepts(&method.params, &args))
+    !is_hidden(class, name) && methods.any(|method| accepts(&method.params, &args))
+}
+
+/// Whether a class lacks a method that `methods.txt` has for all classes of
+/// scripts. Those of records do not have the methods of `GroovyObject`.
+fn is_hidden(class: Class, name: &str) -> bool {
+    class.definition().is_some_and(|class| class.is_record)
+        && matches!(name, "getProperty" | "setProperty")
 }
 
 fn accepts(params: &[&str], args: &[Option<Class>]) -> bool {
@@ -711,6 +718,13 @@ pub fn missing_property(class: Class, name: &str) -> Box<Fault> {
     no_such_property(class.name(), class, &[], name)
 }
 
+/// The exception for reading a property that only has a setter.
+pub fn write_only_property(class: Class, name: &str) -> Box<Fault> {
+    let class = class.name();
+    let message = format!("Cannot get write-only property: {name} for class: {class}");
+    Fault::exception("groovy.lang.MissingPropertyException", message)
+}
+
 /// The exception for a variable that does not exist. `own` lists the fields of
 /// the script.
 pub fn missing_variable(script: &str, own: &[&str], name: &str) -> Box<Fault> {
@@ -759,7 +773,10 @@ fn suggestions(class: Class, own: &[Signature<'_>], name: &str, args: &[String])
         .iter()
         .chain(own)
         .chain(&members.added)
-        .chain(interfaces);
+        .chain(interfaces)
+        .filter(|method| {
+            own.iter().any(|own| own.name == method.name) || !is_hidden(class, method.name)
+        });
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     let mut ranked: Vec<_> = methods
         .map(|method| {

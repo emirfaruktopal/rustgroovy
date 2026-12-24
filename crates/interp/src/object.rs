@@ -8,6 +8,7 @@ use rustgroovy_runtime::{
     Array, Choice, Class, ClassKind, Fault, Instance, Object, Result, Value, capitalized, cast,
     cast_argument, decapitalized, entry_value, has_library_method, has_method, items_of,
     library_overloads, missing_in_class, missing_in_object, other_spelling, to_text, type_list,
+    write_only_property,
 };
 use rustgroovy_sema::hir::{self, Action, OUTER_FIELD};
 use rustgroovy_stdlib::{call_method, get_property};
@@ -509,6 +510,7 @@ impl<'a> Interpreter<'a> {
         if !is_class
             && let ("getProperty", [property]) = (name, &args[..])
             && property.is_text(&self.state.heap)
+            && !is_record(self.code(index).class)
         {
             let property = to_text(self, *property)?.to_output();
             return self.read_property(receiver, &property).map(Some);
@@ -573,9 +575,12 @@ impl<'a> Interpreter<'a> {
         result.map(Some)
     }
 
-    /// Whether a class or a class or interface above it declares a method with
-    /// this name. This is cheaper than finding the method.
+    /// Whether a class or a class or interface above it declares this method of
+    /// `GroovyObject`, which records are not. This is cheaper than finding it.
     fn declares(&self, class: Class, name: &str) -> bool {
+        if is_record(class) {
+            return false;
+        }
         let methods = class.index().map(|index| &self.code(index).methods);
         methods.is_some_and(|methods| methods.iter().any(|method| method.function.name == name))
             || class
@@ -1012,6 +1017,7 @@ impl<'a> Interpreter<'a> {
             }
             _ => {}
         }
+        let write_only = self.write_only(receiver, index, name, is_class)?;
         if !is_class {
             for hook in ["get", "propertyMissing"] {
                 if let Some(value) = self.call_hook(receiver, index, hook, name, None)? {
@@ -1019,13 +1025,50 @@ impl<'a> Interpreter<'a> {
                 }
             }
         }
+        // Only the code of a class finds the object around it in spite of a setter.
+        let class = self.code(index).class;
+        let is_inside = superclasses(class)
+            .iter()
+            .any(|class| class.index().is_some() && class.index() == self.class);
+        if !is_inside && let Some(fault) = write_only {
+            return Err(fault);
+        }
         if let Some(outer) = self.outer(receiver, index) {
             match self.read_property(outer, name) {
                 Err(fault) if is_missing_property(&fault) => {}
                 result => return result.map(Some),
             }
         }
-        Err(self.missing_property(index, name))
+        Err(write_only.unwrap_or_else(|| self.missing_property(index, name)))
+    }
+
+    /// The exception for reading a property without a getter or field, if it
+    /// has a setter.
+    fn write_only(
+        &self,
+        receiver: Value,
+        index: usize,
+        name: &str,
+        is_class: bool,
+    ) -> Result<Option<Box<Fault>>> {
+        let setter = format!("set{}", capitalized(name));
+        let is_readable = is_class && self.has_member_property(index, name, false);
+        if is_readable || decapitalized(&setter["set".len()..]) != name {
+            return Ok(None);
+        }
+        let setters = self.methods(index, &setter, false);
+        let overloads = setters.own.iter().flat_map(|&(class, method)| {
+            let function = &self.code(class).methods[method].function;
+            function.overloads.iter()
+        });
+        match overloads.filter(|params| params.len() == 1).count() {
+            0 if !self.has_added_setter(receiver, &setter)? => return Ok(None),
+            0 | 1 => {}
+            _ if is_class => return Ok(None),
+            // Groovy throws different exceptions, depending on how it is read.
+            _ => return self.refuse("reading a property that only has several setters"),
+        }
+        Ok(Some(write_only_property(self.code(index).class, name)))
     }
 
     fn missing_property(&self, index: usize, name: &str) -> Box<Fault> {
@@ -1263,4 +1306,8 @@ pub(crate) fn superclasses(class: Class) -> Vec<Class> {
 fn same_params(a: &hir::Function, b: &hir::Function) -> bool {
     let classes = |f: &hir::Function| f.params.iter().map(|p| p.class).collect::<Vec<_>>();
     classes(a) == classes(b)
+}
+
+fn is_record(class: Class) -> bool {
+    class.definition().is_some_and(|class| class.is_record)
 }

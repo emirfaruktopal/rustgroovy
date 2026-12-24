@@ -1,0 +1,9 @@
+{
+  "script_hash": "fb791442cfe206c1",
+  "stdout": "object: level, Cannot get write-only property: level for class: Lamp\ninside: level, Cannot get write-only property: level for class: Lamp\nsubclass: level, Cannot get write-only property: level for class: Child\nindex: level, Cannot get write-only property: level for class: Lamp\ngetProperty: level, Cannot get write-only property: level for class: Lamp\nlist: null, Exception evaluating property 'level' for java.util.ArrayList, Reason: groovy.lang.MissingPropertyException: Cannot get write-only property: level for class: Lamp\nspread: level, Cannot get write-only property: level for class: Lamp\nwith: level, Cannot get write-only property: level for class: Lamp\nupdate: level, Cannot get write-only property: level for class: Lamp\ncapitals: URL, Cannot get write-only property: URL for class: Lamp\nother spelling: Level, No such property: Level for class: Lamp\nfield: 1\nfield of superclass: hidden, Cannot get write-only property: hidden for class: Child\ntwo parameters: pair, No such property: pair for class: Lamp\nstatic: shared, Cannot get write-only property: shared for class: Lamp\nclass: shared, Cannot get write-only property: shared for class: Lamp\nclass, setter of objects: level, Cannot get write-only property: level for class: Lamp\nclass, property of objects: both, No such property: both for class: Lamp\npropertyMissing: missing level\nfile: lastModified, Cannot get write-only property: lastModified for class: java.io.File\ninner: outer\ninner from outside: size, Cannot get write-only property: size for class: Outer$Inner\nmetaClass: added, Cannot get write-only property: added for class: Lamp\n",
+  "ending": {
+    "status": "exception",
+    "class": "groovy.lang.MissingPropertyException",
+    "message": "Cannot get write-only property: level for class: Lamp"
+  }
+}

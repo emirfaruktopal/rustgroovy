@@ -466,6 +466,7 @@ impl State {
                 interfaces: interfaces.collect::<io::Result<_>>()?,
                 index: None,
                 is_java: true,
+                is_record: false,
                 members: Vec::new(),
                 element: None,
                 functional: functional.map_or_else(OnceLock::new, OnceLock::from),

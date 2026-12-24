@@ -459,6 +459,15 @@ fn explain(host: &dyn Host, fault: Fault, class: &str, item: Value, name: &str) 
                 format!("Exception evaluating property '{name}' for {class}, Reason: {cause}");
             Fault::exception(missing, message)
         }
+        Fault::Exception {
+            class: missing @ "groovy.lang.MissingPropertyException",
+            message: Some(message),
+        } if message.starts_with("Cannot get write-only property") => {
+            let message = format!(
+                "Exception evaluating property '{name}' for {class}, Reason: {missing}: {message}"
+            );
+            Fault::exception(missing, message)
+        }
         other => Box::new(other),
     }
 }

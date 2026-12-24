@@ -34,7 +34,7 @@ use rustgroovy_runtime::{
     TextBuilder, Value, binary, capitalized, cast, compare, convert_as, equal, has_method,
     has_property, identity, inspect, is_case, is_true, items_of, java_equals, java_hash, map_put,
     missing_method, missing_property, new_set, other_spelling, static_member, step,
-    takes_interface, to_java_text, to_text,
+    takes_interface, to_java_text, to_text, write_only_property,
 };
 
 /// The copy of a list or map that an object of an `@Immutable` class keeps.
@@ -665,13 +665,13 @@ fn read_property(host: &mut dyn Host, receiver: Value, name: &str) -> Result<Val
         || matches!(class, Class::BitSet | Class::File | Class::JsonBuilder)
         || matches!(host.object(receiver), Some(Object::Time(_)));
     if has_property(class, name) && has_getters {
-        let name = capitalized(name);
-        let getter = format!("get{name}");
-        let getter = match has_method(host.heap(), receiver, &getter, &[]) {
-            true => getter,
-            false => format!("is{name}"),
+        let getters = ["get", "is"].map(|prefix| prefix.to_owned() + &capitalized(name));
+        let mut getters = getters.iter();
+        let Some(getter) = getters.find(|getter| has_method(host.heap(), receiver, getter, &[]))
+        else {
+            return Err(write_only_property(class, name));
         };
-        return dispatch(host, receiver, &getter, &[]);
+        return dispatch(host, receiver, getter, &[]);
     }
     if has_property(class, name) {
         let class = class.simple_name();

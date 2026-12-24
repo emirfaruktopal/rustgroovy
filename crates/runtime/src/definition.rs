@@ -35,6 +35,8 @@ pub struct Definition {
     /// Whether the class is in a JVM. Its objects are there too, and only have
     /// their number in the JVM as a field.
     pub is_java: bool,
+    /// Whether the class is a record, whose objects are no `GroovyObject`.
+    pub is_record: bool,
     /// For a library, the parameter types of the constructors, or of the
     /// methods that an interface demands, with their names.
     pub members: Vec<(&'static str, Vec<&'static str>)>,
@@ -123,6 +125,7 @@ fn read(line: &'static str, known: &[Class]) -> Option<Definition> {
         interfaces,
         index: None,
         is_java: false,
+        is_record: false,
         members,
         element: None,
         functional,
@@ -171,6 +174,7 @@ pub(crate) fn array_of(element: Class) -> Option<Class> {
             interfaces: Vec::new(),
             index: None,
             is_java: false,
+            is_record: false,
             members: Vec::new(),
             element: Some(element),
             functional: OnceLock::new(),

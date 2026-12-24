@@ -23,6 +23,7 @@ pub(crate) struct Info {
     is_abstract: bool,
     /// Whether it was declared as a trait.
     is_trait: bool,
+    is_record: bool,
     /// Whether its class exists, or is being created.
     state: State,
     type_params: Vec<(String, Class)>,
@@ -168,6 +169,7 @@ impl Resolver<'_> {
             is_final: class.modifiers.is_final,
             is_abstract: class.modifiers.is_abstract,
             is_trait: outer.is_none() && self.traits.contains(&class.name),
+            is_record: class.record.is_some(),
             state: State::New,
             type_params: Vec::new(),
             missing: Vec::new(),
@@ -300,6 +302,7 @@ impl Resolver<'_> {
             interfaces,
             index: Some(index),
             is_java: false,
+            is_record: info.is_record,
             members: Vec::new(),
             element: None,
             functional: Default::default(),

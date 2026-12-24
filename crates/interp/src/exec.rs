@@ -40,7 +40,9 @@ impl Interpreter<'_> {
     /// The name that a `MissingPropertyException` keeps after its message and
     /// cause. Groovy keeps none if its message starts in another way.
     pub(crate) fn name_in_message(&mut self, message: &str) -> Option<Value> {
-        let rest = message.strip_prefix("No such property: ")?;
+        let rest = message
+            .strip_prefix("No such property: ")
+            .or_else(|| message.strip_prefix("Cannot get write-only property: "))?;
         let (name, _) = rest.split_once(" for class: ")?;
         Some(self.state.heap.string(name))
     }

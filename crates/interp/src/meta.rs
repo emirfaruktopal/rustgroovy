@@ -260,6 +260,17 @@ impl Interpreter<'_> {
         Ok(Some(set.copied().unwrap_or(start)))
     }
 
+    /// Whether `metaClass` added a setter for an object.
+    pub(crate) fn has_added_setter(&self, receiver: Value, setter: &str) -> Result<bool> {
+        if self.state.meta.is_empty() || matches!(receiver, Value::Class(_)) {
+            return Ok(false);
+        }
+        let found = self.find_added(receiver, false, &|_| false, |added| {
+            added.methods.get(setter).map(drop)
+        })?;
+        Ok(found.is_some())
+    }
+
     /// Sets a property that was added for the receiver, or calls an added
     /// setter. Returns `false` if neither was added.
     pub(crate) fn write_added(

@@ -1,0 +1,7 @@
+{
+  "script_hash": "e52d176f985c2b2f",
+  "stdout": "No signature of method: getProperty for class: Point is applicable for argument types: (String) values: [x]\nPossible solutions: hasProperty(java.lang.String), getProperties()\nNo signature of method: getProperty for class: Point is applicable for argument types: (String) values: [other]\nPossible solutions: hasProperty(java.lang.String), getProperties()\nNo signature of method: getProperty for class: Point is applicable for argument types: () values: []\nPossible solutions: getProperties(), hasProperty(java.lang.String)\nNo signature of method: getProperty for class: Point is applicable for argument types: (Integer) values: [1]\nPossible solutions: getProperties(), hasProperty(java.lang.String)\nNo signature of method: setProperty for class: Point is applicable for argument types: (String, Integer) values: [x, 2]\nPossible solutions: hasProperty(java.lang.String), getProperties()\nNo signature of method: getProperty for class: Point is applicable for argument types: (String) values: [x]\nPossible solutions: hasProperty(java.lang.String), getProperties()\n1\nNo signature of method: getProperty for class: Point is applicable for argument types: (String) values: [x]\nPossible solutions: hasProperty(java.lang.String), getProperties()\n2\nfalse\n3 own x\ngetProperty [x]\n",
+  "ending": {
+    "status": "completed"
+  }
+}
