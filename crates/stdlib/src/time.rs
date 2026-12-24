@@ -21,6 +21,7 @@ pub(crate) const DAYS_UNIT: u8 = 7;
 const WEEKS: u8 = 8;
 const MONTHS_UNIT: u8 = 9;
 const YEARS: u8 = 10;
+const ERAS: u8 = 14;
 const FOREVER: u8 = 15;
 
 /// The nanoseconds of the units up to a day.
@@ -386,10 +387,12 @@ pub(crate) fn plus(value: &Time, count: i64, unit: u8) -> Result<Time> {
 }
 
 fn minus(value: &Time, count: i64, unit: u8) -> Result<Time> {
-    match count.checked_neg() {
-        Some(count) => plus(value, count, unit),
-        None => plus(&plus(value, i64::MAX, unit)?, 1, unit),
+    let moved = plus(value, count.saturating_neg(), unit)?;
+    if count == i64::MIN {
+        // Its opposite is one more than a `long` can hold.
+        return plus(&moved, 1, unit);
     }
+    Ok(moved)
 }
 
 /// `value.plus(amount)` or `minus` for dates and times, where the amount is a
@@ -456,54 +459,41 @@ fn nanos_between(start: &Time, end: &Time) -> i128 {
 
 /// `start.until(end, unit)`
 fn until(start: &Time, end: &Time, unit: u8) -> Result<i64> {
-    let end = end_like(start, end)?;
-    let (Some(from), Some(mut to)) = (parts(start).0, parts(&end).0) else {
-        if unit >= DAYS_UNIT {
-            return Err(unsupported_unit(unit));
+    let nanos = nanos_between(start, &end_like(start, end)?);
+    match (unit, parts(start)) {
+        (..DAYS_UNIT, (_, Some(_))) | (DAYS_UNIT | WEEKS, (Some(_), _)) => {
+            long(nanos / length(unit))
         }
-        return long(nanos_between(start, &end) / i128::from(LENGTHS[usize::from(unit)]));
-    };
-    if unit < DAYS_UNIT {
-        if parts(start).1.is_none() {
-            return Err(unsupported_unit(unit));
+        (MONTHS_UNIT..FOREVER, (Some(first), _)) => {
+            // Java compares dates that are whole days apart, which can make it a
+            // month less than the times of day would.
+            let last = from_epoch_day(epoch_day(first) + (nanos / i128::from(DAY)) as i64);
+            let months = whole_months(first, last);
+            Ok(match unit {
+                MONTHS_UNIT => months,
+                ERAS => i64::from(last.year > 0) - i64::from(first.year > 0),
+                _ => months / (12 * 10_i64.pow(u32::from(unit - YEARS))),
+            })
         }
-        return long(nanos_between(start, &end) / i128::from(LENGTHS[usize::from(unit)]));
+        _ => Err(unsupported_unit(unit)),
     }
-    let days = epoch_day(to) - epoch_day(from);
-    if let (Some(from), Some(until)) = (parts(start).1, parts(&end).1) {
-        // Only whole days count.
-        if days > 0 && until < from {
-            to = plus_days(to, -1)?;
-        } else if days < 0 && until > from {
-            to = plus_days(to, 1)?;
-        }
-    }
-    let days = epoch_day(to) - epoch_day(from);
-    let packed = |date: Date| month_number(date) * 32 + i64::from(date.day);
-    let months = (packed(to) - packed(from)) / 32;
-    Ok(match unit {
-        DAYS_UNIT => days,
-        WEEKS => days / 7,
-        MONTHS_UNIT => months,
-        YEARS => months / 12,
-        11 => months / 120,
-        12 => months / 1200,
-        13 => months / 12_000,
-        FOREVER => return Err(unsupported_unit(unit)),
-        _ => i64::from(to.year >= 1) - i64::from(from.year >= 1),
-    })
+}
+
+/// The months that fit between two dates, negative if the end is earlier. Every
+/// month has 32 places for its days, so that only the day decides.
+fn whole_months(start: Date, end: Date) -> i64 {
+    let place = |date: Date| month_number(date) * 32 + i64::from(date.day);
+    (place(end) - place(start)) / 32
 }
 
 /// `Period.between(start, end)`
 fn period_between(start: Date, end: Date) -> Result<Time> {
-    let mut months = month_number(end) - month_number(start);
-    let mut days = i64::from(end.day) - i64::from(start.day);
-    if months > 0 && days < 0 {
-        months -= 1;
-        days = epoch_day(end) - epoch_day(plus_months(start, months)?);
-    } else if months < 0 && days > 0 {
-        months += 1;
-        days -= i64::from(days_of_month(end.year, end.month));
+    let months = whole_months(start, end);
+    let near = plus_months(start, months)?;
+    let mut days = epoch_day(end) - epoch_day(near);
+    if months < 0 {
+        // Going back, Java also counts the days that the shorter month lacks.
+        days -= i64::from(start.day - near.day);
     }
     period(months / 12, months % 12, days)
 }

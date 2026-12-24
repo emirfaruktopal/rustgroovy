@@ -49,9 +49,9 @@ impl BitSet {
     }
 
     fn reserve(&mut self, words: usize) {
-        if self.words.len() < words {
-            let size = words.max(2 * self.words.len());
-            self.words.resize(size, 0);
+        let old = self.words.len();
+        if words > old {
+            self.words.resize(words.max(2 * old), 0);
             self.is_sticky = false;
         }
     }

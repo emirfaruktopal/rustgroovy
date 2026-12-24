@@ -1,0 +1,7 @@
+{
+  "script_hash": "b0f1b9f7787f4041",
+  "stdout": "P1M1D\nP-1M-1D\nP-11M-3D\nP-2Y-1M-30D\nP1Y1D\nDays 30 29 -29\nWeeks 4 4 -4\nMonths 1 0 -1\n0 1\nYears -2023\nDecades -202\nCenturies -20\nMillennia -2\n-21\n23:47:16.854775808\n+292279048-09-16T17:12:55.808\n1731-10-22T10:12:43.145224193\njava.time.DateTimeException: Invalid value for Year (valid values -999999999 - 999999999): -768614336404562627\njava.lang.ArithmeticException: long overflow\njava.lang.ArithmeticException: long overflow\njava.time.temporal.UnsupportedTemporalTypeException: Unsupported unit: Hours\njava.time.temporal.UnsupportedTemporalTypeException: Unsupported unit: Days\njava.time.temporal.UnsupportedTemporalTypeException: Unsupported unit: Forever\njava.time.DateTimeException: Unable to obtain LocalDateTime from TemporalAccessor: 2024-03-01 of type java.time.LocalDate\n",
+  "ending": {
+    "status": "completed"
+  }
+}

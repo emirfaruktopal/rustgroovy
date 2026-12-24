@@ -62,7 +62,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`, and `statics.txt`, the
   static members for static imports, by `statics.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 186 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 188 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `jvm`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -103,7 +103,7 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `90318e0` is pushed. The first
+Groovy. Everything up to `fca33c3` is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
 Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
 as a value, records and annotations such as `@CompileStatic` came after it; they are
@@ -189,8 +189,8 @@ threads, Gradle and Jenkins.
 
 Last verified on 2026-12-24 on Linux: fmt and clippy clean; `cargo test
 --workspace` 120 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`) 186 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 186 verified, 0 stale. Everything up to `a9257f9` also
+`--always-collect`) 188 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 188 verified, 0 stale. Everything up to `a9257f9` also
 passed on Windows in CI.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -239,8 +239,12 @@ Verified on 2026-12-22:
   supported here; Apache Groovy throws `MissingPropertyException` at run time.
 - **Similarity to the source of OpenJDK (GPL):** a comparison on 2026-12-23 found that
   three functions of `crates/stdlib/src/time_format.rs` followed it closely. They were
-  rewritten on 2026-12-24 without that source (see the history); the new code has not
-  been compared with it. `sort.rs`, `bits.rs` and `time.rs` have not been compared either.
+  rewritten on 2026-12-24 without that source. A comparison with tag `jdk-27-ga` on the
+  same day found nothing in `time_format.rs` that follows it, but `period_between` and
+  `BitSet::reserve` followed it closely, and `until`, `minus`, `plus_days`, `plus_months`,
+  `BitSet::copy` and `sort_short` partly. The maintainer chose to rewrite the first four,
+  which is done (see the history); the new code has not been compared. The other four stay
+  as they are, because their similarity comes mostly from behavior that must match.
 - Formatting always follows `en_US`; `File` follows Unix path rules, also on
   Windows (`docs/compatibility.md` lists all known differences).
 - `java.time` and everything after `b15fef1` has never run on macOS.
@@ -372,15 +376,32 @@ licenses and the name (0006), move to register bytecode in parts
      builds and tests.
   3. Release notes and a download section in the README — done. Published
      as `v0.1.0`.
-  4. crates.io, only after a separate decision — planned. The functions of
-     `time_format.rs` that followed OpenJDK are rewritten; `sort.rs`, `bits.rs` and
-     `time.rs` should be compared with it before (known limitations).
+  4. crates.io, only after a separate decision — planned. The functions that followed
+     OpenJDK and that the maintainer chose are rewritten; those in `time.rs` and
+     `bits.rs` have not been compared with it again (known limitations).
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-24** — Rewrote `period_between`, `until` and `minus` in
+  `crates/stdlib/src/time.rs` and `BitSet::reserve` in `crates/runtime/src/bits.rs`, because
+  a comparison found that they followed the GPL source of OpenJDK closely or partly. The
+  sources were the callers and types here and what Groovy 6.0.1 prints. The source of
+  OpenJDK was not read, and the old bodies were not opened, but a search by mistake showed
+  parts of three lines of the old `until`, about moving the date when the time of day is
+  earlier; the new code does not do it that way. An AI agent did it, and what its training
+  contained cannot be ruled out. Dates are now compared through `whole_months`, which gives
+  every month 32 places for its days, and `until` counts whole days from nanoseconds first.
+  `minus` and `reserve` could change little: Groovy shows that `Long.MIN_VALUE` is taken off
+  in two steps, and `size()` shows how a `BitSet` grows. 111,628 expressions and sequences,
+  written and random, give the same as in Groovy and as before, also in a debug build,
+  except 26 that subtract `ERAS`, which stay unsupported. New cases: `core/date_spans`,
+  `collections/bit_set_growth`. On Linux: fmt and clippy clean, 120 tests passed, 188 of 188
+  cases passed, also with `--always-collect`, and `cargo conformance verify` found no stale
+  record.
 
 - **2026-12-24** — Rewrote `push_number` (now `Section::finish`), `resolve_time` and
   `resolve_date` in `time_format.rs`, because they followed the GPL source of OpenJDK. The
