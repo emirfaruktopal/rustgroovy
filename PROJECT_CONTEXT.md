@@ -29,8 +29,10 @@ Grails and `@Grab` are out of scope because they need a JVM (`README.md`,
 - Apache Groovy 6.0.1 on a JDK is needed only to record expected results
   (`tests/conformance/origin.json` names Java 27.0.1.1).
 - Java 17 or later is needed to run scripts with `--classpath`, and for their tests.
-- License Apache-2.0, `publish = false`. `THIRD-PARTY-LICENSES.md` lists the
-  packages inside the program.
+- The code is under MIT or Apache-2.0, except for the files in `NOTICE`, which are
+  under Apache-2.0 only, and so is the program as a whole. The documentation is under
+  CC-BY-4.0 (0006). `publish = false`. `THIRD-PARTY-LICENSES.md` lists the packages
+  inside the program.
 
 ## Architecture
 
@@ -101,7 +103,7 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `a9257f9` is pushed. The first
+Groovy. Everything up to `90318e0` is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
 Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
 as a value, records and annotations such as `@CompileStatic` came after it; they are
@@ -233,8 +235,13 @@ Verified on 2026-12-22:
   and `take` and `drop` of an iterator return a list. Not yet fixed.
 - **A closure of `subList(...).unique { }` that changes the list** is called more
   often than in Groovy before the same `ConcurrentModificationException`.
-- **Wrong error kind:** `[x] as Set contains x` is a syntax error here;
-  Apache Groovy parses it and throws `MissingPropertyException` at run time.
+- **Refused, but an exception in Groovy:** `[x] as Set contains x` is reported as not
+  supported here; Apache Groovy throws `MissingPropertyException` at run time.
+- **License risk in `crates/stdlib/src/time_format.rs`:** a comparison with the source
+  of OpenJDK (GPL) on 2026-12-23 found that `push_number`, `resolve_time` and parts of
+  `resolve_date` follow it closely. The maintainer postponed the rewrite. Whoever does
+  it should work from the documented behavior and tests, without reading that source.
+  `sort.rs`, `bits.rs` and `time.rs` have not been compared.
 - Formatting always follows `en_US`; `File` follows Unix path rules, also on
   Windows (`docs/compatibility.md` lists all known differences).
 - `java.time` and everything after `b15fef1` has never run on macOS.
@@ -366,13 +373,21 @@ licenses and the name (0006), move to register bytecode in parts
      builds and tests.
   3. Release notes and a download section in the README — done. Published
      as `v0.1.0`.
-  4. crates.io, only after a separate decision — planned
+  4. crates.io, only after a separate decision — planned. The license risk in
+     `time_format.rs` (known limitations) should be solved before.
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-24** — Compared this file with the repository and corrected the license, the
+  last pushed commit and the error for `[x] as Set contains x`; added the license risk in
+  `time_format.rs`, which was only known from earlier work and was not checked again. No
+  code changed. On `90318e0`, on Linux: fmt and clippy clean, 120 tests passed, 185 of 185
+  cases passed, also with `--always-collect`, and `cargo conformance verify` found no
+  stale record.
 
 - **2026-12-23** — Shortened `README.md`: no uninstalling, no links to the finished roadmap
   and the first plan, no commands that `CONTRIBUTING.md` has. The related projects became
