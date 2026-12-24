@@ -103,7 +103,7 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `7816c8c` is pushed. The first
+Groovy. Everything up to `8200625` is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
 Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
 as a value, records and annotations such as `@CompileStatic` came after it; they are
@@ -111,8 +111,8 @@ pushed (`a9257f9`). Version `v0.1.1` (`ebf445c`) with them was
 published on 2026-12-23. Version `v0.1.2` (`e8a8f69`), with rewritten code for
 dates and `BitSet`, was published on 2026-12-24. Version `v0.1.3` (`a5d69fa`), with
 `@ToString`, `@Field`, `?=`, `now()` and corrections, was published on 2026-12-24. Version
-`0.1.4`, with `@EqualsAndHashCode`, `@TupleConstructor`, objects in `toJson` and
-`JsonGenerator`, is prepared but not tagged or published.
+`v0.1.4` (`8200625`), with `@EqualsAndHashCode`, `@TupleConstructor`, objects in `toJson` and
+`JsonGenerator`, was published on 2026-12-24.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -194,7 +194,7 @@ threads, Gradle and Jenkins.
 Last verified on 2026-12-24 on Linux: fmt and clippy clean; `cargo test
 --workspace` 121 passed, 0 failed; `cargo conformance check` (also with
 `--always-collect`, and with the release build) 207 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 207 verified, 0 stale. Everything up to `7816c8c` also
+`cargo conformance verify` 207 verified, 0 stale. Everything up to `8200625` also
 passed on Windows in CI.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -426,14 +426,19 @@ licenses and the name (0006), move to register bytecode in parts
   2. `MissingFieldException` for `object.@x`, and the message of a failed cast of a
      `GString` — done
   3. `toJson` for objects of script classes and dates, and `JsonGenerator` — done
-  4. Release `0.1.4` — prepared. Commit, tag `v0.1.4`, try the files of the draft and
-     publish are left.
+  4. Release `0.1.4` — done
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-24** — Published `v0.1.4` on GitHub, after the maintainer approved it. Both
+  programs passed 207 of 207 cases in the release workflow, also with `--always-collect`. The
+  public files have the checksums of `SHA256SUMS`, and the Linux program passes the cases here
+  too. It still needs no newer glibc than 2.17; newer symbols are weak. The Windows program has
+  only run on the machines of GitHub.
 
 - **2026-12-24** — Prepared version `0.1.4`: the version number and the release notes. Small
   scripts for each note were compared with `v0.1.3` and with Groovy. That narrowed one note:
