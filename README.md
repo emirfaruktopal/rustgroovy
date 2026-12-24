@@ -86,6 +86,16 @@ rustgroovy --classpath a.jar x.groovy  # Use Java libraries
 
 [tests/conformance/scripts](https://github.com/emirfaruktopal/rustgroovy/blob/main/tests/conformance/scripts) has longer examples: a log analysis, reports from CSV and JSON, sorting files into directories, a build DSL and more.
 
+## Use from Rust
+
+From version 0.1.5, the crate is also a library:
+
+```rust
+let output = rustgroovy::run("println([1, 2, 3].sum())")?;
+```
+
+Scripts are not isolated: they have the rights of your program. See the [documentation](https://docs.rs/rustgroovy).
+
 ## Performance
 
 Seconds for the whole run, with the start of the program, on one Linux computer:

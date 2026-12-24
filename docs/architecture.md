@@ -14,7 +14,7 @@ placeholders.
 | Crate | Purpose | Phase |
 |---|---|---|
 | `diagnostics` | Source locations, errors, run reports | exists |
-| `cli` | The `rustgroovy` command | exists |
+| `cli` | The crate `rustgroovy`: the command and the library | exists |
 | `conformance` | Comparison with Apache Groovy | exists |
 | `lexer`, `ast`, `parser` | Source text to syntax tree | exists |
 | `regex` | Regular expressions with the rules of `java.util.regex` | exists |

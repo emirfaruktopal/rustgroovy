@@ -50,7 +50,7 @@ source -> lexer -> parser -> AST -> sema -> HIR -> interp (bytecode) -> runtime 
 | `stdlib` | GDK methods and the supported JDK classes (`File`, `printf`, JSON, `java.time`, regex, collections, ...) |
 | `jvm` | Finds and calls Java classes through a JVM in its own process (`--classpath`) |
 | `regex` | Backtracking matcher with the rules of `java.util.regex` |
-| `cli` | The crate `rustgroovy` with the binary: run a file, `-e`, `check`, `repl` |
+| `cli` | The crate `rustgroovy`: the binary (run a file, `-e`, `check`, `repl`; `command.rs`) and a small public library (`lib.rs`) |
 | `conformance` | Runs cases on rustgroovy and compares them with recorded Apache Groovy results |
 
 `runtime` does not depend on `interp`; library code calls closures through
@@ -434,12 +434,24 @@ licenses and the name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-24** — Made the crate `rustgroovy` a library too, so that docs.rs has a page for it
+  and Rust programs can run scripts, as the maintainer asked. Public are `run`, `Script`
+  (`name`, `args`, `check`, `run`), `Error` and `ErrorKind`. They have types of their own,
+  because the other crates have no stable interface; changing them breaks other people's code.
+  Each run gets a thread with the stack that scripts need. `--classpath` is not offered,
+  because Java classes print to the standard output of the process. The command line moved
+  from `main.rs` to `command.rs` and runs scripts through the same function `execute`. It
+  works as before. New tests: `crates/cli/tests/library.rs` and three examples in the
+  documentation. Needs a new version to reach docs.rs. On Linux: fmt and clippy clean, 129
+  tests passed, 207 of 207 cases passed with the debug and the release build, also with
+  `--always-collect`. `cargo speed` is within 5 % of `0.1.4`. Not run in CI yet.
+
 - **2026-12-24** — Added the workflow `codspeed.yml` for CodSpeed, as the maintainer asked.
   It runs the eight scripts of `cargo speed`, listed in `codspeed.yml` in the root, with the
   release build. The mode `simulation` counts the work of a simulated processor, so the noise
   of the CI machines does not matter, but it is not elapsed time; `cargo speed` stays for
   that. No dependency is added and the upload uses OIDC. A new script must also be added to
-  `codspeed.yml`. The workflow has not run yet. No code changed.
+  `codspeed.yml`. The first run measured and uploaded all eight (`34ed553`). No code changed.
 
 - **2026-12-24** — Added the job `coverage` to `ci.yml`, which sends the line coverage to
   Codecov, as the maintainer asked. It runs the tests and the conformance cases with

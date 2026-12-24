@@ -1,5 +1,12 @@
 # Changes
 
+## Unreleased
+
+New:
+
+- The crate `rustgroovy` is also a library. `rustgroovy::run` and `Script` run or check
+  scripts from a Rust program.
+
 ## 0.1.4 (2026-12-24)
 
 New:
