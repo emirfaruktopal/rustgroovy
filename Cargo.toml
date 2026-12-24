@@ -23,6 +23,7 @@ rustgroovy-sema = { path = "crates/sema" }
 rustgroovy-stdlib = { path = "crates/stdlib" }
 
 annotate-snippets = "0.12.18"
+chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
 clap = { version = "4.6", features = ["derive"] }
 num-bigint = "0.5"
 serde = { version = "1", features = ["derive"] }

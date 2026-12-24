@@ -61,7 +61,7 @@ cargo install --git https://github.com/emirfaruktopal/rustgroovy rustgroovy-cli
 ### Not supported
 
 - Gradle builds, Jenkins pipelines, Spock, Grails and `@Grab`, which need a JVM
-- Threads, time zones and the current time, such as `new Date()`
+- Threads, `Date`, and time zones other than the one of the system
 - Most annotations that generate code, such as `@EqualsAndHashCode`
 - Script classes that extend Java classes, and most of the Java library without `--classpath`
 

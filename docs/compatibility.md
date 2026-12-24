@@ -186,6 +186,9 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
 - Text always follows the `en_US` locale, whatever the system's is. For example
   `String.format('%.2f', 3.14159)` gives `3.14`, while Apache Groovy on a Turkish
   system gives `3,14`.
+- `now()` follows the variable `TZ` like other Linux programs: `GMT+3` is three hours behind
+  UTC and an empty value means UTC. Java takes `GMT+3` as three hours ahead and ignores an
+  empty value. For an unknown name, Java uses UTC, and rustgroovy the zone of the system.
 - `File.deleteDir()` removes a symbolic link inside the directory but not what it
   points to. Apache Groovy also empties a directory behind a link.
 - An exception in the first value of a variable with `@Field` is reported itself. Apache
@@ -238,8 +241,8 @@ until they behave the same:
   `prettyPrint` inputs whose error messages were not ported
 - changing the lists that a JSON builder makes from several arguments
   (`Arrays$ArrayList`), and keys of a slurped map that are not strings
-- in `java.time`: everything that needs the clock or a time zone (`now()`,
-  `Instant`, `ZoneId`, `ZonedDateTime`, `OffsetDateTime`), `Year`, `YearMonth`,
+- in `java.time`: everything with a time zone or a clock of its own (`now(zone)`, `Instant`,
+  `ZoneId`, `ZonedDateTime`, `OffsetDateTime`), `Year`, `YearMonth`,
   `ChronoField`, localized styles, `datesUntil`, `is` for equal dates that are
   different objects, dates in `toJson`, and passing null to most methods
 - in patterns of `DateTimeFormatter`: the letters

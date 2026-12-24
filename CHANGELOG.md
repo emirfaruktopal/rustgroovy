@@ -3,6 +3,8 @@
 ## Unreleased
 
 - `@Field`, for variables of the script that its methods can use.
+- `LocalDate.now()`, `LocalTime.now()` and `LocalDateTime.now()`, in the time zone of the
+  system.
 - `@ToString` with `includeNames`, `includes`, `excludes`, `includeFields`, `includeSuper`,
   `includePackage` and `ignoreNulls`, also together with `@Canonical` or `@Immutable`.
 - The text of `@Canonical` and `@Immutable` objects also shows properties that only have a

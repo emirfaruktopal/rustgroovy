@@ -24,7 +24,7 @@ Grails and `@Grab` are out of scope because they need a JVM (`README.md`,
 - Workspace lints: `unsafe_code = "forbid"`, `missing_docs = "warn"`, clippy
   `all`, `unwrap_used`, `todo` and `dbg_macro` warn; CI denies warnings.
   `clippy.toml` allows `unwrap` in tests.
-- Dependencies: `num-bigint`, `clap`, `annotate-snippets`, `serde`,
+- Dependencies: `num-bigint`, `chrono` (only for the current local time), `clap`, `annotate-snippets`, `serde`,
   `serde_json`, `tempfile`. Nothing else.
 - Apache Groovy 6.0.1 on a JDK is needed only to record expected results
   (`tests/conformance/origin.json` names Java 27.0.1.1).
@@ -62,7 +62,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`, and `statics.txt`, the
   static members for static imports, by `statics.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 195 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 196 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `jvm`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -103,7 +103,7 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `e645dc6` is pushed. The first
+Groovy. Everything up to `eaa967c` is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
 Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
 as a value, records and annotations such as `@CompileStatic` came after it; they are
@@ -189,9 +189,9 @@ Out of scope: `@Grab`, extending Java classes, closures called from other
 threads, Gradle and Jenkins.
 
 Last verified on 2026-12-24 on Linux: fmt and clippy clean; `cargo test
---workspace` 120 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 195 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 195 verified, 0 stale. Everything up to `e645dc6` also
+--workspace` 121 passed, 0 failed; `cargo conformance check` (also with
+`--always-collect`, and with the release build) 196 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 196 verified, 0 stale. Everything up to `eaa967c` also
 passed on Windows in CI.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -208,7 +208,7 @@ Verified on 2026-12-22:
   `setProperty()` on objects of script classes, annotations that generate code other than `@Canonical`, `@Immutable`
   and `@ToString` (for example `@EqualsAndHashCode`), `type`/`method`/`arguments` of a missing member's exception,
   and what `docs/compatibility.md` lists (for example `JsonGenerator`, script
-  objects in `toJson`, `LocalDate.now()`, time zones, `Year`, `ChronoField`).
+  objects in `toJson`, time zones, `Year`, `ChronoField`).
 - **Static code runs like dynamic code.** `docs/compatibility.md` lists what can differ in
   code with `@CompileStatic` and in records, for example `NaN == NaN`.
 - **Bridge to Java:** `docs/compatibility.md` lists what is refused, for example
@@ -293,7 +293,12 @@ licenses and the name (0006), move to register bytecode in parts
 - **`java.time` follows OpenJDK 27**, including its oddities (adding `HALF_DAYS`
   to a `LocalDateTime` counts 256 of them as a day). A `DateTimeFormatter` is
   kept as its pattern and compiled at each use. Names are those of `en_US`.
-  No date crate was added.
+  No date crate was added for it.
+- **The current time comes from `chrono`** (`time.rs`, `now`), because the standard library
+  does not know the time zone of the system, and asking Windows for it needs unsafe code.
+  `jiff` adds fewer packages to `Cargo.lock`, but would put a time zone database into the
+  Windows program. `chrono` adds itself and `iana-time-zone` to the Linux program and only
+  itself to the Windows one; its other packages are for other systems.
 - **A property with exactly one setter converts the value first**, also from
   `double` to `BigDecimal` (`0.1d` becomes `0.1`, but `setX(0.1d)` keeps the
   exact value). With several setters nothing is converted, as in Groovy.
@@ -405,6 +410,16 @@ licenses and the name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-24** — Added `LocalDate.now()`, `LocalTime.now()` and `LocalDateTime.now()`, with
+  the new dependency `chrono` (technical decisions). `now(zone)` stays refused. Affected:
+  `crates/stdlib/src/time.rs`, `Cargo.toml` and `THIRD-PARTY-LICENSES.md`. New case
+  `core/current_time`, and a test of the command line that sets `TZ`. The time was compared
+  with Groovy for 16 values of `TZ`; 13 give the same, and `GMT+3`, an empty value and an
+  unknown name differ (`docs/compatibility.md`). On Linux: fmt and clippy clean, 121 tests
+  passed, 196 of 196 cases passed with the debug and the release build, also with
+  `--always-collect`, and `cargo conformance verify` found no stale record. Not run on
+  Windows or in CI yet, so the time zone there is not checked.
+
 - **2026-12-24** — Added `@ToString` for classes and enums, and corrected the text of
   `@Canonical` and `@Immutable`: properties that only have a getter were missing, an object
   that contains itself overflowed the stack instead of showing `(this)`, and names with `$`
@@ -414,8 +429,8 @@ Newest first. Dates and hashes are from `git log`.
   `errors/to_string_name`. A test in `sema` that expected `@ToString` to be refused now
   uses `cache`. 1,620 random classes give the same as in Groovy. On Linux: fmt and clippy
   clean, 120 tests passed, 195 of 195 cases passed with the debug and the release build,
-  also with `--always-collect`, and `cargo conformance verify` found no stale record. Not
-  run in CI yet.
+  also with `--always-collect`, and `cargo conformance verify` found no stale record. Passed
+  on Linux and Windows in CI (`eaa967c`).
 
 - **2026-12-24** — Added `@Field`, also `static` and `final`, with several variables and with
   a type that converts values. Affected: parser, AST, `sema` (new `field.rs`), and how the

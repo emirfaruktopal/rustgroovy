@@ -1,6 +1,6 @@
-//! The classes of `java.time`, without those that need the clock or a time
-//! zone.
+//! The classes of `java.time`, without those that need a time zone.
 
+use chrono::{Datelike, Local, Timelike};
 use rustgroovy_runtime::{
     Array, Class, DAYS, Date, Fault, Host, LOCALES, MONTHS, Object, ROUNDING_MODES, Result, SECOND,
     Text, Time, UNITS, Value, missing_method, to_text,
@@ -1277,7 +1277,25 @@ pub(crate) fn call_static(
     Ok(time.map(|time| Found::Time(time).into_value(host)))
 }
 
+/// The date and the time of day on the clock of the system, in its time zone.
+fn now() -> Result<(Date, i64)> {
+    let now = Local::now();
+    let date = new_date(now.year().into(), now.month().into(), now.day().into())?;
+    let seconds = i64::from(now.num_seconds_from_midnight());
+    // `chrono` counts a leap second as more than a second of nanoseconds.
+    let nanos = i64::from(now.nanosecond()).min(SECOND - 1);
+    Ok((date, seconds * SECOND + nanos))
+}
+
 fn new_temporal(class: Class, name: &str, args: &[Arg]) -> Result<Option<Time>> {
+    if let ("now", []) = (name, args) {
+        let (date, clock) = now()?;
+        return Ok(Some(match class {
+            Class::LocalDate => Time::Date(date),
+            Class::LocalTime => Time::Clock(clock),
+            _ => Time::DateTime(date, clock),
+        }));
+    }
     if name == "parse" {
         return Ok(match args {
             [Arg::Text(text)] => {

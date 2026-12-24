@@ -116,6 +116,27 @@ fn scripts_get_their_arguments() {
     assert_eq!(output.stdout, b"[q]");
 }
 
+#[cfg(unix)]
+#[test]
+fn the_current_time_is_that_of_the_time_zone() {
+    let now = |zone: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_rustgroovy"))
+            .args(["-e", "print java.time.LocalDateTime.now()"])
+            .env("TZ", zone)
+            .output()
+            .unwrap();
+        String::from_utf8(output.stdout).unwrap()
+    };
+    // POSIX counts the hours to the west, so the second is five hours ahead.
+    let (start, end) = (now("UTC0"), now("AAA-5"));
+    let code = format!(
+        "import java.time.*
+         def between = Duration.between(LocalDateTime.parse('{start}'), LocalDateTime.parse('{end}'))
+         print between.toMinutes() == 300"
+    );
+    assert_eq!(rustgroovy(&["-e", &code]).stdout, b"true");
+}
+
 #[test]
 fn missing_files_are_reported() {
     for args in [&["no_such.groovy"][..], &["check", "no_such.groovy"]] {

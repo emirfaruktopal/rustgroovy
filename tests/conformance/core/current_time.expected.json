@@ -1,0 +1,7 @@
+{
+  "script_hash": "1d6c0a44a633dab3",
+  "stdout": "[class java.time.LocalDate, class java.time.LocalTime, class java.time.LocalDateTime]\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nLocalDate\ntrue\n",
+  "ending": {
+    "status": "completed"
+  }
+}
