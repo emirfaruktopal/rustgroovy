@@ -103,13 +103,14 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `d7966cd` is pushed. The first
+Groovy. Everything up to `86fdd8f` is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
 Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
 as a value, records and annotations such as `@CompileStatic` came after it; they are
 pushed (`a9257f9`). Version `v0.1.1` (`ebf445c`) with them was
 published on 2026-12-23. Version `v0.1.2` (`e8a8f69`), with rewritten code for
-dates and `BitSet`, was published on 2026-12-24.
+dates and `BitSet`, was published on 2026-12-24. Version `0.1.3`, with `@ToString`, `@Field`,
+`?=`, `now()` and corrections, is prepared but not tagged or published.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -191,7 +192,7 @@ threads, Gradle and Jenkins.
 Last verified on 2026-12-24 on Linux: fmt and clippy clean; `cargo test
 --workspace` 121 passed, 0 failed; `cargo conformance check` (also with
 `--always-collect`, and with the release build) 198 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 198 verified, 0 stale. Everything up to `d7966cd` also
+`cargo conformance verify` 198 verified, 0 stale. Everything up to `86fdd8f` also
 passed on Windows in CI.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -402,12 +403,22 @@ licenses and the name (0006), move to register bytecode in parts
   4. crates.io, only after a separate decision — planned. The functions that followed
      OpenJDK and that the maintainer chose are rewritten and compared again (known
      limitations). The name has to be decided before (0006).
+- Release `0.1.3`: commit, tag `v0.1.3`, try the files of the draft, publish. Each step
+  needs the approval of the maintainer.
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-24** — Prepared version `0.1.3`: the version number and the release notes. Small
+  scripts for each note were compared with a build of `v0.1.2` and with Groovy. No code
+  changed. On Linux: fmt and clippy clean, 121 tests passed, 198 of 198 cases passed with the
+  debug and the release build, also with `--always-collect`, and `cargo conformance verify`
+  found no stale record. On one core, `cargo speed` shows `calls` and `closures` 4 to 5 %
+  slower than `v0.1.2`, `text` 4 to 6 % faster and the others within 2 to 3 %; the cause was
+  not looked into. The release workflow has not built the program with `chrono` yet.
 
 - **2026-12-24** — Corrected two differences from Groovy. Reading a property that only has a
   setter says `Cannot get write-only property` (`Interpreter::write_only`), also for files
@@ -419,8 +430,8 @@ Newest first. Dates and hashes are from `git log`.
   reads in random classes, 1,194 give the same as in Groovy and 79 are refused; the other 2
   come from the test setup. On Linux: fmt and clippy clean, 121 tests passed, 198 of 198
   cases passed with the debug and the release build, also with `--always-collect`, and `cargo
-  conformance verify` found no stale record. `cargo speed` is within 3 % of `d7966cd`. Not run
-  in CI yet.
+  conformance verify` found no stale record. `cargo speed` is within 3 % of `d7966cd`. Passed on
+  Linux and Windows in CI (`86fdd8f`).
 
 - **2026-12-24** — Added `LocalDate.now()`, `LocalTime.now()` and `LocalDateTime.now()`, with
   the new dependency `chrono` (technical decisions). `now(zone)` stays refused. Affected:

@@ -1,18 +1,23 @@
 # Changes
 
-## Unreleased
+## 0.1.3 (2026-12-24)
 
+New:
+
+- `@ToString` with `includeNames`, `includes`, `excludes`, `includeFields`, `includeSuper`,
+  `includePackage` and `ignoreNulls`, also together with `@Canonical` or `@Immutable`.
 - `@Field`, for variables of the script that its methods can use.
 - `LocalDate.now()`, `LocalTime.now()` and `LocalDateTime.now()`, in the time zone of the
   system.
-- `@ToString` with `includeNames`, `includes`, `excludes`, `includeFields`, `includeSuper`,
-  `includePackage` and `ignoreNulls`, also together with `@Canonical` or `@Immutable`.
+- `?=`, as in `name ?= 'default'`.
+- `inspect()`, which shows strings in quotes.
+
+Corrected to match Groovy:
+
 - The text of `@Canonical` and `@Immutable` objects also shows properties that only have a
   getter, shows `(this)` for the object itself if the type of the property says so, and
   leaves out names with `$`. Before, the first were missing, and an object that contains
   itself threw a `StackOverflowError`.
-- `?=`, as in `name ?= 'default'`.
-- `inspect()`, which shows strings in quotes.
 - A property whose name starts with a capital letter, as in `file.Directory`, is found when
   it is read. Setting one, as in `point.X = 1`, throws a `MissingPropertyException`.
   Before, it set `x`.
@@ -20,7 +25,8 @@
   and strings, throws a `MissingMethodException`. Before, it returned the property.
 - Reading a property that only has a setter says `Cannot get write-only property`, also for
   files. If the class is an inner one, the property of the object around it is no longer
-  returned to code outside of the class.
+  returned to code outside of the class. A property with several setters and nothing to read
+  is refused as not supported.
 - Records have no `getProperty` and `setProperty`, as in Groovy. Before, the first returned
   the component.
 
