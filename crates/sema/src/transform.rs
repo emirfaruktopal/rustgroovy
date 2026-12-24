@@ -186,7 +186,7 @@ fn overlap(a: &Function, b: &Function) -> bool {
     least(a).max(least(b)) <= most && first[..most] != second[..most]
 }
 
-fn check_imported(name: &str, imports: &[&str], span: Span) -> Result<()> {
+pub(crate) fn check_imported(name: &str, imports: &[&str], span: Span) -> Result<()> {
     let imported = imports.iter().any(|import| {
         *import == "groovy.transform.*" || import.strip_prefix("groovy.transform.") == Some(name)
     });

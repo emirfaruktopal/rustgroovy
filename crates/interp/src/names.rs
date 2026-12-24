@@ -2,7 +2,7 @@
 
 use rustgroovy_runtime::{
     Class, Closure, ClosureKind, Fault, Object, Result, Value, class_name, has_property,
-    missing_property, missing_variable, script_has_property,
+    missing_property, missing_variable, other_spelling, script_has_property,
 };
 use rustgroovy_sema::hir::Variable;
 use rustgroovy_stdlib::{closure_property, get_property, set_closure_property, set_property};
@@ -73,7 +73,7 @@ impl Interpreter<'_> {
             }
             Variable::Global(index) => {
                 if self.has_plain_scope(self.closure) {
-                    self.state.globals[index] = Some(value);
+                    self.write_global(index, value)?;
                 } else {
                     let program = self.program;
                     let name = &program.globals[index];
@@ -90,6 +90,28 @@ impl Interpreter<'_> {
             }
         }
         Ok(())
+    }
+
+    fn write_global(&mut self, index: usize, value: Value) -> Result<()> {
+        let mut fields = self.program.fields.iter();
+        let value = match fields.find(|field| field.global == index) {
+            Some(field) if field.is_final => {
+                return self.refuse("changing a final field of the script");
+            }
+            Some(field) => self.field_value(field.class, value)?,
+            None => value,
+        };
+        self.state.globals[index] = Some(value);
+        Ok(())
+    }
+
+    /// Converts the value for a field of the script.
+    pub(crate) fn field_value(&mut self, class: Class, value: Value) -> Result<Value> {
+        // Groovy throws a `WrongMethodTypeException` for some of them.
+        if class == Class::Boolean.boxed() && value.is(&self.state.heap, Class::Number) {
+            return self.refuse("a number as the value of a boolean field of the script");
+        }
+        rustgroovy_runtime::cast(self, value, class)
     }
 
     /// Whether the code of a closure, or of a method for null, finds nothing
@@ -175,10 +197,22 @@ impl Interpreter<'_> {
         if let Some(value) = index.and_then(|index| self.state.globals[index]) {
             return Ok(value);
         }
+        if let Some(other) = other_spelling(name) {
+            let mut fields = self.program.fields.iter();
+            if let Some(field) = fields.find(|field| self.state.names[field.global] == other) {
+                return Ok(self.state.globals[field.global].unwrap_or(Value::Null));
+            }
+        }
         self.check_script_property(name)?;
         match self.call_script_hook("propertyMissing", name, None)? {
             Some(value) => Ok(value),
-            None => Err(missing_variable(&self.options.class, name)),
+            None => {
+                let fields = self.program.fields.iter();
+                let own: Vec<_> = fields
+                    .map(|field| self.state.names[field.global].as_str())
+                    .collect();
+                Err(missing_variable(&self.options.class, &own, name))
+            }
         }
     }
 
@@ -249,8 +283,7 @@ impl Interpreter<'_> {
                     self.state.names.len() - 1
                 }
             };
-            self.state.globals[index] = Some(value);
-            return Ok(());
+            return self.write_global(index, value);
         }
         if receiver.as_proxy(&self.state.heap).is_some() {
             return self.refuse("setting a property of an object made from a closure");

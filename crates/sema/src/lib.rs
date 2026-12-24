@@ -4,6 +4,7 @@
 mod assertion;
 mod class;
 mod expression;
+mod field;
 pub mod hir;
 mod imports;
 mod scope;
@@ -109,6 +110,10 @@ impl Session {
                 .collect(),
             constants: program.constants,
             globals: program.globals,
+            fields: Vec::new(),
+            static_values: field::Values::default(),
+            values: field::Values::default(),
+            in_static_field: false,
             closures: program.closures,
             parents: std::mem::take(&mut self.parents),
             current: Parent::Main,
@@ -142,6 +147,7 @@ impl Session {
         let classes = resolver.declare_classes(&expanded.classes)?;
         resolver.check_signatures()?;
         resolver.check_static_imports()?;
+        resolver.declare_fields(script, program.kept.is_some(), &imports)?;
         let first_closure = resolver.closures.len();
         for (index, class) in classes {
             resolver.class_code(index, class)?;
@@ -170,8 +176,10 @@ impl Session {
                 slots: resolver.scope.slots(),
                 statements,
             },
+            initializer: field::initializer(resolver.static_values, resolver.values),
             constants: resolver.constants,
             globals: resolver.globals,
+            fields: resolver.fields,
             closures: resolver.closures,
             functions: replaced(old, functions),
             classes: resolver.classes,
@@ -217,6 +225,8 @@ const HOOKS: &[&str] = &[
 /// The code around a closure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Parent {
+    /// The first values of the script's fields.
+    Fields,
     Main,
     Function(usize),
     /// The constructors and fields of a class.
@@ -243,6 +253,13 @@ struct Resolver<'a> {
     type_params: Vec<(String, Class)>,
     constants: Vec<ast::Literal>,
     globals: Vec<String>,
+    /// The variables with `@Field`.
+    fields: Vec<hir::ScriptField>,
+    /// The code for their first values, that of the static ones first.
+    static_values: field::Values,
+    values: field::Values,
+    /// Whether the first value of a static field is being resolved.
+    in_static_field: bool,
     closures: Vec<hir::Closure>,
     /// What is around each closure.
     parents: Vec<Parent>,
@@ -407,6 +424,7 @@ impl Resolver<'_> {
         });
 
         let mut scope = Scope::new(&closure.captured);
+        scope.fields.clone_from(&self.scope.fields);
         let mut captures = Vec::new();
         for name in &closure.names {
             if let Some(local) = self.scope.find_captured(name)
@@ -454,7 +472,10 @@ impl Resolver<'_> {
     /// name yet.
     fn name_closures(&mut self, first: usize, first_function: usize, first_class: usize) {
         let script = &self.script_class;
-        let mut roots = vec![(Parent::Main, format!("{script}$_run"))];
+        let mut roots = vec![
+            (Parent::Fields, format!("{script}$")),
+            (Parent::Main, format!("{script}$_run")),
+        ];
         let functions = self.names.iter().enumerate().skip(first_function);
         roots.extend(
             functions.map(|(index, name)| (Parent::Function(index), format!("{script}$_{name}"))),

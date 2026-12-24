@@ -1,0 +1,9 @@
+{
+  "script_hash": "21df4b09c6ec36c2",
+  "stdout": "first\nfirst second\nstart first\n6\n15\n15 [2, 11] 55 first second [1] LinkedHashSet\n[115, 18, 10, 12, b, 15, 15]\n2\n99\nLongInteger\nnull\n3 Long true null null\nCannot cast object 'text' with class 'java.lang.String' to class 'java.lang.Integer'\nfirst 55\nfirst 55\ndelegate null\n[closure, method]\nfirst\nNo such property: first for class: Other\n",
+  "ending": {
+    "status": "exception",
+    "class": "groovy.lang.MissingPropertyException",
+    "message": "No such property: secondd for class: field\nPossible solutions: second"
+  }
+}

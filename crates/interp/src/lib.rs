@@ -144,6 +144,9 @@ impl State {
             frames: 0,
             faults: Vec::new(),
         };
+        if let Err(fault) = interpreter.initialize_fields() {
+            return Err(interpreter.diagnostic(*fault));
+        }
         let code = interpreter.code_of(&program.main);
         let slots = code
             .as_ref()
@@ -247,6 +250,22 @@ fn at(span: Span) -> impl Fn(Box<Fault>) -> Box<Fault> {
 }
 
 impl<'a> Interpreter<'a> {
+    /// Gives the variables with `@Field` their first values.
+    fn initialize_fields(&mut self) -> Result<()> {
+        let program = self.program;
+        if program.fields.is_empty() {
+            return Ok(());
+        }
+        for field in &program.fields {
+            self.state.globals[field.global] = Some(Value::Null);
+        }
+        let code = self.code_of(&program.initializer)?;
+        self.enter(code.registers);
+        self.run_code(code)?;
+        self.stack.clear();
+        Ok(())
+    }
+
     /// Runs the statements outside of methods. Returns the text of their value.
     fn main(&mut self, code: &'a bytecode::Code<'a>) -> Result<Option<Text>> {
         let Some((value, span)) = self.run_code(code)? else {

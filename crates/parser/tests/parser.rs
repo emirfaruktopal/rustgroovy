@@ -456,7 +456,7 @@ fn classes_and_exceptions() {
 fn later_features_are_not_syntax_errors() {
     for source in [
         "@Canonical(includes = 'a') class A { }",
-        "@Field x = 1",
+        "if (true) { @Field x = 1 }",
         "x = (List<?>) y",
         "static f() { }",
         "x instanceof String s",

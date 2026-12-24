@@ -238,6 +238,15 @@ pub enum StmtKind {
     Expr(Expr),
     /// `def a = 1, b`
     Declare(Declaration),
+    /// `@Field def a = 1, b` at the top level.
+    Field {
+        /// The annotation.
+        annotation: TypeRef,
+        /// Whether it is `static`.
+        is_static: bool,
+        /// The variables.
+        declaration: Declaration,
+    },
     /// `def (a, b) = value`. No parameter has a default value.
     DeclareMany {
         /// The variables.

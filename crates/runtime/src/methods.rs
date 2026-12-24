@@ -711,9 +711,10 @@ pub fn missing_property(class: Class, name: &str) -> Box<Fault> {
     no_such_property(class.name(), class, &[], name)
 }
 
-/// The exception for a variable that does not exist.
-pub fn missing_variable(script: &str, name: &str) -> Box<Fault> {
-    no_such_property(script, Class::Script, &[], name)
+/// The exception for a variable that does not exist. `own` lists the fields of
+/// the script.
+pub fn missing_variable(script: &str, own: &[&str], name: &str) -> Box<Fault> {
+    no_such_property(script, Class::Script, own, name)
 }
 
 /// The exception for a property that objects of a script class do not have.

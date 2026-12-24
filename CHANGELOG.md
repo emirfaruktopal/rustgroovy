@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `@Field`, for variables of the script that its methods can use.
 - `?=`, as in `name ?= 'default'`.
 - `inspect()`, which shows strings in quotes.
 - A property whose name starts with a capital letter, as in `file.Directory`, is found when

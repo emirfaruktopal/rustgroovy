@@ -24,7 +24,7 @@ impl Resolver<'_> {
         list.iter().map(|expr| self.expression(expr)).collect()
     }
 
-    fn boxed(&mut self, expr: &ast::Expr) -> Result<Box<Expr>> {
+    pub(crate) fn boxed(&mut self, expr: &ast::Expr) -> Result<Box<Expr>> {
         self.expression(expr).map(Box::new)
     }
 
@@ -122,7 +122,10 @@ impl Resolver<'_> {
                 ExprKind::Map(resolved)
             }
             E::Spread(value) => ExprKind::Spread(self.boxed(value)?),
-            E::Closure(closure) => ExprKind::Closure(self.closure(closure)?),
+            E::Closure(closure) => {
+                self.check_static_field("a closure", expr.span)?;
+                ExprKind::Closure(self.closure(closure)?)
+            }
             E::Switch { subject, cases } => {
                 // The message of an assertion shows no values of its parts.
                 let assertion = self.assertion.take();
@@ -132,7 +135,10 @@ impl Resolver<'_> {
             }
             E::JavaEquals(a, b) => ExprKind::JavaEquals(self.boxed(a)?, self.boxed(b)?),
             E::ImmutableCopy(value) => ExprKind::ImmutableCopy(self.boxed(value)?),
-            E::This => ExprKind::This,
+            E::This => {
+                self.check_static_field("`this`", expr.span)?;
+                ExprKind::This
+            }
             E::Super => return Err(Diagnostic::unsupported("`super` without a member", span)),
             E::OuterThis(ty) => self.outer_this(ty)?,
             E::Attribute {
@@ -347,9 +353,14 @@ impl Resolver<'_> {
     }
 
     /// Refuses names that mean something else than a variable in Groovy.
-    fn check_global(&self, name: &str, span: Span) -> Result<()> {
+    pub(crate) fn check_global(&self, name: &str, span: Span) -> Result<()> {
         if self.context.class.is_some() {
             return Ok(());
+        }
+        let fields = self.fields.iter();
+        let mut statics = fields.filter(|field| field.is_static);
+        if !statics.any(|field| self.globals[field.global] == name) {
+            self.check_static_field(&format!("`{name}`"), span)?;
         }
         let is_package = matches!(name, "java" | "javax" | "groovy" | "org");
         if name == self.script_class {
@@ -486,6 +497,10 @@ impl Resolver<'_> {
             return self.call(Some(&class), &name, args, access, span);
         }
         let args = self.expressions(args)?;
+        if local.is_none() && self.scope.fields.iter().any(|field| field == name) {
+            let kind = ExprKind::Read(Variable::Global(self.global(name)));
+            return self.call_object(Box::new(Expr { kind, span }), args, Access::Plain, span);
+        }
         if let Some(variable) = local {
             // `name(args)` calls the value of a local variable.
             let kind = ExprKind::Read(variable);
@@ -509,6 +524,7 @@ impl Resolver<'_> {
                 args,
             });
         }
+        self.check_static_field("this call", span)?;
         let functions = (0..self.names.len())
             .filter(|&index| self.names[index] == name)
             .collect();

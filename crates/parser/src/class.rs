@@ -65,7 +65,7 @@ impl Parser<'_> {
     }
 
     /// Takes an annotation. Returns it if it could change its class.
-    fn annotation(&mut self) -> Result<Option<TypeRef>> {
+    pub(crate) fn annotation(&mut self) -> Result<Option<TypeRef>> {
         self.expect(Symbol::At)?;
         let ty = self.type_ref()?;
         let name = ty.name.strip_prefix("java.lang.").unwrap_or(&ty.name);

@@ -16,6 +16,10 @@ pub struct Program {
     pub constants: Vec<Literal>,
     /// The names of the variables that all methods share.
     pub globals: Vec<String>,
+    /// Those of them that are declared with `@Field`.
+    pub fields: Vec<ScriptField>,
+    /// Gives the fields their first values, before the statements run.
+    pub initializer: Body,
     /// The methods of the script.
     pub functions: Vec<Function>,
     /// The closures of the script.
@@ -51,9 +55,23 @@ impl Program {
             class.initializer.set_number(&mut next);
             class.static_initializer.set_number(&mut next);
         }
+        self.initializer.set_number(&mut next);
         self.main.set_number(&mut next);
         self.bodies = next;
     }
+}
+
+/// A variable with `@Field`.
+#[derive(Debug, Clone)]
+pub struct ScriptField {
+    /// Its number among the variables that all methods share.
+    pub global: usize,
+    /// The class of its values, which is never a primitive type.
+    pub class: Class,
+    /// Whether it cannot be assigned again.
+    pub is_final: bool,
+    /// Whether it is static.
+    pub is_static: bool,
 }
 
 /// Code with its own local variables.

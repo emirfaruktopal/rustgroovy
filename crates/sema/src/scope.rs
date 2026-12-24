@@ -33,6 +33,9 @@ pub(crate) struct Scope {
     slots: usize,
     /// The names that closures inside of this code use.
     captured: BTreeSet<String>,
+    /// The fields of the script that were declared before this code and
+    /// around it, whose names no variable can have.
+    pub(crate) fields: Vec<String>,
     /// Whether later code can use the variables outside of inner scopes. They
     /// can then be declared again, and all of them are shared, because later
     /// closures may need them.
@@ -53,6 +56,14 @@ impl Scope {
         Self {
             captured: captured.clone(),
             ..Self::default()
+        }
+    }
+
+    /// A scope for other code at this place, which cannot see the variables.
+    pub(crate) fn beside(&self) -> Self {
+        Self {
+            fields: self.fields.clone(),
+            ..Self::new(&self.captured)
         }
     }
 
@@ -94,6 +105,9 @@ impl Scope {
     /// Adds a variable, or returns `None` if the name is in use. Groovy does
     /// not allow that in an inner scope either.
     pub(crate) fn declare(&mut self, name: &str, class: Class, is_final: bool) -> Option<Variable> {
+        if self.fields.iter().any(|field| field == name) {
+            return None;
+        }
         let stays = self.keeps_variables && self.depth == 0;
         let visible = self.locals[self.hidden..].iter();
         if !stays && visible.rev().any(|local| local.name == name) {

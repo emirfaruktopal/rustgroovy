@@ -62,7 +62,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`, and `statics.txt`, the
   static members for static imports, by `statics.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 191 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 193 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `jvm`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -190,8 +190,8 @@ threads, Gradle and Jenkins.
 
 Last verified on 2026-12-24 on Linux: fmt and clippy clean; `cargo test
 --workspace` 120 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 191 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 191 verified, 0 stale. Everything up to `e8a8f69` also
+`--always-collect`, and with the release build) 193 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 193 verified, 0 stale. Everything up to `e8a8f69` also
 passed on Windows in CI.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -206,7 +206,7 @@ Verified on 2026-12-22:
 
 - **Refused as unsupported:** most Java classes (for example `Date`),
   `setProperty()` on objects of script classes, annotations that generate code other than `@Canonical` and `@Immutable` (for example
-  `@ToString`, `@Field`), `type`/`method`/`arguments` of a missing member's exception,
+  `@ToString`), `type`/`method`/`arguments` of a missing member's exception,
   and what `docs/compatibility.md` lists (for example `JsonGenerator`, script
   objects in `toJson`, `LocalDate.now()`, time zones, `Year`, `ChronoField`).
 - **Static code runs like dynamic code.** `docs/compatibility.md` lists what can differ in
@@ -214,6 +214,9 @@ Verified on 2026-12-22:
 - **Bridge to Java:** `docs/compatibility.md` lists what is refused, for example
   a GString that a closure returns to Java. A call or callback gets slower with the size
   of the collections that both sides share.
+- **`@Field`** is refused in blocks, methods and the REPL; an assignment to a final field,
+  a number for a `boolean` field, and some first values of static fields are refused too
+  (`docs/compatibility.md`).
 - **`?=` in static code** is refused where its two values have types that `?:` is
   refused for too, for example `Object x = null; x ?= 5`.
 - **Accepted here, refused by Groovy:** `getProperty('a')` on a record, which throws
@@ -300,6 +303,11 @@ licenses and the name (0006), move to register bytecode in parts
 - **`target ?= value` becomes `target = target ?: value`** in `sema`, as in Groovy, so
   `a().x ?= b` calls `a()` twice and always sets `x`. Only `a[i] ?= b` evaluates `a` and
   `i` once (`ExprKind::ElvisPlace`).
+- **A variable with `@Field` is a global with a class** (`Program::fields`), because
+  scripts have no `binding` here that could tell them apart. The class is never primitive:
+  in Groovy 6.0.1 `@Field int x` is null. The first values run as a body of their own
+  before the statements (`Program::initializer`), and `Scope::fields` keeps the names that
+  later variables cannot have.
 - **A name with a capital letter is another spelling only for reading**
   (`other_spelling`): `file.Name` finds `getName()`, but `file.Name = x` finds nothing.
 - **The right side of `a().x = b()` is evaluated before `a()`**, as in Groovy.
@@ -394,6 +402,17 @@ licenses and the name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-24** — Added `@Field`, also `static` and `final`, with several variables and with
+  a type that converts values. Affected: parser, AST, `sema` (new `field.rs`), and how the
+  interpreter starts and writes shared variables. New cases: `core/field`,
+  `errors/field_name`. A parser test that expected `@Field` to be refused now checks it
+  inside a block. Of 600 random fields with assignments, 582 give the same as in Groovy, 12
+  use something that is refused, and 6 differ in the known message about casting a
+  `GString`. On Linux: fmt and clippy clean, 120 tests passed, 193 of 193 cases passed with
+  the debug and the release build, also with `--always-collect`, `cargo conformance verify`
+  found no stale record, and `cargo speed` shows no clear change from `0.1.2`. Not run in CI
+  yet.
+
 - **2026-12-24** — Added `?=` and `inspect()`, and corrected two differences from Groovy.
   A property with a capital letter (`file.Directory`) is found when it is read; setting
   one (`object.Size = 1`, `new Point(X: 1)`) was accepted silently and now throws
@@ -406,7 +425,7 @@ Newest first. Dates and hashes are from `git log`.
   with the name of a `GString` in a cast message, which was wrong before too. On Linux: fmt
   and clippy clean, 120 tests passed, 191 of 191 cases passed with the debug and the
   release build, also with `--always-collect`, `cargo conformance verify` found no stale
-  record, and `cargo speed` shows no change from `0.1.2`. Not run in CI yet.
+  record, and `cargo speed` shows no change from `0.1.2`. Passed on Windows in CI (`07973f7`).
 
 - **2026-12-24** — Published `v0.1.2` on GitHub, after the maintainer approved it. Both
   programs passed 188 of 188 cases in the release workflow, also with `--always-collect`.

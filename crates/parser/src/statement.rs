@@ -38,6 +38,13 @@ impl Parser<'_> {
                 continue;
             }
             let start = self.span();
+            if self.field_starts() {
+                let kind = self.field()?;
+                let span = self.span_since(start);
+                script.statements.push(Stmt { kind, span });
+                self.end_statement()?;
+                continue;
+            }
             match self.declaration()? {
                 Some(Declared::Function(function)) => script.functions.push(function),
                 Some(Declared::Variables(kind)) => script.statements.push(Stmt {
@@ -825,9 +832,56 @@ impl Parser<'_> {
         }
     }
 
+    /// Whether `@Field` comes next.
+    fn field_starts(&self) -> bool {
+        let is_name = |at, name| self.name_ahead(at) == Some(name);
+        self.is_symbol(Symbol::At)
+            && (is_name(1, "Field")
+                || is_name(1, "groovy") && is_name(3, "transform") && is_name(5, "Field"))
+    }
+
+    /// Parses a declaration with `@Field`.
+    fn field(&mut self) -> Result<StmtKind> {
+        let start = self.at;
+        let span = self.span();
+        let Some(annotation) = self.annotation()? else {
+            unreachable!("only called for `@Field`")
+        };
+        self.harmless_annotations()?;
+        let mut is_static = false;
+        let mut is_final = false;
+        loop {
+            match self.token().kind {
+                TokenKind::Keyword(Keyword::Static) => is_static = true,
+                TokenKind::Keyword(Keyword::Final) => is_final = true,
+                TokenKind::Keyword(Keyword::Public | Keyword::Protected | Keyword::Private) => {}
+                _ => break,
+            }
+            self.advance();
+        }
+        match self.declaration_since(start)? {
+            Some(Declared::Variables(StmtKind::Declare(mut declaration))) => {
+                declaration.is_final |= is_final;
+                Ok(StmtKind::Field {
+                    annotation,
+                    is_static,
+                    declaration,
+                })
+            }
+            _ => Err(Diagnostic::invalid(
+                "@Field needs a declaration of variables",
+                span,
+            )),
+        }
+    }
+
     /// Parses a declaration, or takes nothing if none starts here.
     fn declaration(&mut self) -> Result<Option<Declared>> {
-        let start = self.at;
+        self.declaration_since(self.at)
+    }
+
+    /// Parses a declaration whose first tokens, from `start` on, may be taken.
+    fn declaration_since(&mut self, start: usize) -> Result<Option<Declared>> {
         self.harmless_annotations()?;
         self.reject_unsupported_declarations()?;
 

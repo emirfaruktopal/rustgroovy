@@ -188,6 +188,9 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
   system gives `3,14`.
 - `File.deleteDir()` removes a symbolic link inside the directory but not what it
   points to. Apache Groovy also empties a directory behind a link.
+- An exception in the first value of a variable with `@Field` is reported itself. Apache
+  Groovy reports an `InvocationTargetException` or `ExceptionInInitializerError` that it
+  causes.
 - `getProperty('a')` on a record returns the component. Apache Groovy throws a
   `MissingMethodException`.
 - `switch (x) { ... }.method()` and `case 1 -> x -> x + 1` are accepted. Apache Groovy
@@ -209,6 +212,11 @@ until they behave the same:
 
 - changing what a static import brings in with `n++` or `n += 1`. Apache Groovy
   loses the new value or fails to load the class. `n = 1` works.
+- for `@Field`: use in blocks, closures, methods and the REPL; assignments to a final
+  field, which fail in several ways; numbers as the value of a `boolean` field, for which
+  Apache Groovy often throws a `WrongMethodTypeException`; the names `args`, `it`, `owner`,
+  `delegate` and those of classes and static imports; and `this`, closures, methods of the
+  script and fields that are not static in the first value of a static field
 - in records: components with the names of their methods, such as `size`; own
   `getX()` for a component `x`; a constructor for a map; `return` in a constructor
   without parameters; and annotations that generate code

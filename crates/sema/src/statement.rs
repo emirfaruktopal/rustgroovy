@@ -49,6 +49,11 @@ impl Resolver<'_> {
             StmtKind::Empty => return Ok(()),
             StmtKind::Expr(expr) => Stmt::Expr(self.expression(expr)?),
             StmtKind::Declare(declaration) => return self.declaration(declaration, out),
+            StmtKind::Field {
+                is_static,
+                declaration,
+                ..
+            } => return self.script_field(*is_static, declaration),
             StmtKind::DeclareMany { variables, value } => {
                 let value = self.expression(value)?;
                 let mut declared = Vec::new();

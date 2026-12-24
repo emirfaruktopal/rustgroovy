@@ -55,7 +55,13 @@ impl Interpreter<'_> {
             Variable::Local(slot, class) => (slot, class, false),
             Variable::Shared(slot, class) => (slot, class, true),
             Variable::Global(index) => {
-                self.state.globals[index] = Some(value.unwrap_or(Value::Null));
+                let mut fields = self.program.fields.iter();
+                let value = value.unwrap_or(Value::Null);
+                let value = match fields.find(|field| field.global == index) {
+                    Some(field) => self.field_value(field.class, value)?,
+                    None => value,
+                };
+                self.state.globals[index] = Some(value);
                 return Ok(());
             }
             Variable::Field(..) | Variable::Static(..) => {
