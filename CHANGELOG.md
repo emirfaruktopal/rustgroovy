@@ -1,5 +1,18 @@
 # Changes
 
+## 0.1.2 (2026-12-24)
+
+- Reading dates and times with a pattern works in cases that were refused before: a text
+  with only AM or PM (06:00 or 18:00), different hours in one text, which give the message
+  of Groovy, and wrong seconds after an hour without minutes, which Groovy ignores.
+- `LocalTime.parse` of a text with only seconds is refused as not supported. Before, it
+  threw the right exception with a wrong message.
+- Parts of the code for dates, times and `BitSet` are written anew, because they followed
+  the source code of OpenJDK closely.
+- The source code is now under the MIT License or the Apache License 2.0, except for the
+  files that `NOTICE` names, and the documentation under CC-BY-4.0. The program as a
+  whole stays under the Apache License 2.0.
+
 ## 0.1.1 (2026-12-23)
 
 More of the syntax of Groovy:

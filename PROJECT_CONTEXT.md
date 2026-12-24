@@ -103,12 +103,13 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `fca33c3` is pushed. The first
+Groovy. Everything up to `2addac5` is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
 Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
 as a value, records and annotations such as `@CompileStatic` came after it; they are
 pushed (`a9257f9`). Version `v0.1.1` (`ebf445c`) with them was
-published on 2026-12-23.
+published on 2026-12-23. Version `0.1.2`, with rewritten code for dates and `BitSet`, is
+prepared but not tagged or published.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -189,8 +190,8 @@ threads, Gradle and Jenkins.
 
 Last verified on 2026-12-24 on Linux: fmt and clippy clean; `cargo test
 --workspace` 120 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`) 188 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 188 verified, 0 stale. Everything up to `a9257f9` also
+`--always-collect`, and with the release build) 188 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 188 verified, 0 stale. Everything up to `2addac5` also
 passed on Windows in CI.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -243,7 +244,9 @@ Verified on 2026-12-22:
   same day found nothing in `time_format.rs` that follows it, but `period_between` and
   `BitSet::reserve` followed it closely, and `until`, `minus`, `plus_days`, `plus_months`,
   `BitSet::copy` and `sort_short` partly. The maintainer chose to rewrite the first four,
-  which is done (see the history); the new code has not been compared. The other four stay
+  which is done (see the history). A second comparison at `2addac5` found that none of them
+  follows it closely or partly any more; what is left of the similarity in `minus` and
+  `BitSet::reserve` comes from behavior that must match. The other four stay
   as they are, because their similarity comes mostly from behavior that must match.
 - Formatting always follows `en_US`; `File` follows Unix path rules, also on
   Windows (`docs/compatibility.md` lists all known differences).
@@ -377,14 +380,26 @@ licenses and the name (0006), move to register bytecode in parts
   3. Release notes and a download section in the README — done. Published
      as `v0.1.0`.
   4. crates.io, only after a separate decision — planned. The functions that followed
-     OpenJDK and that the maintainer chose are rewritten; those in `time.rs` and
-     `bits.rs` have not been compared with it again (known limitations).
+     OpenJDK and that the maintainer chose are rewritten and compared again (known
+     limitations). The name has to be decided before (0006).
+- Release `0.1.2`: commit, tag `v0.1.2`, try the files of the draft, publish. Each step
+  needs the approval of the maintainer.
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-24** — Prepared version `0.1.2`: the version number and the release notes, whose
+  behavior was compared with a build of `v0.1.1` and with Groovy. No code changed. Before
+  that, a session of its own compared the rewritten functions with tag `jdk-27-ga` again
+  and found nothing left to rewrite; it is a technical comparison by an AI agent, not legal
+  advice. `v0.1.0`, `v0.1.1` and the history of Git still contain the old code. On Linux:
+  fmt and clippy clean, 120 tests passed, 188 of 188 cases passed with the debug and the
+  release build, also with `--always-collect`, and `cargo conformance verify` found no
+  stale record. The archives with the new licenses are made by the workflow for the first
+  time with this version.
 
 - **2026-12-24** — `whole_months` in `crates/stdlib/src/time.rs` subtracts the months and
   takes one back if the last is not complete. The version of the entry below, with 32
