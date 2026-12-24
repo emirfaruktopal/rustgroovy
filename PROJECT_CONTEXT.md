@@ -433,6 +433,13 @@ licenses and the name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-24** — Added the job `coverage` to `ci.yml`, which sends the line coverage to
+  Codecov, as the maintainer asked. It runs the tests and the conformance cases with
+  `-C instrument-coverage` and writes `lcov.info` with the LLVM tools of the Rust toolchain,
+  so no coverage tool is added. The upload signs in with OIDC, so the repository keeps no
+  token. Tests, benchmarks and `crates/conformance` are left out. Measured locally: 88.3 % of
+  the lines (`stdlib` 79 %, the lowest). The upload itself has not run yet. No code changed.
+
 - **2026-12-24** — Published the eleven crates on crates.io as `0.1.4`, from `5351902`,
   whose lint, Linux and Windows jobs passed in CI. crates.io accepted five new crates at once
   and then one every ten minutes, so it took an hour. The program installed with the command
