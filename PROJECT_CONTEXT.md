@@ -104,7 +104,7 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `37f05ec` is pushed. The first
+Groovy. Everything up to `dbd1874` is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
 Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
 as a value, records and annotations such as `@CompileStatic` came after it; they are
@@ -118,9 +118,9 @@ dates and `BitSet`, was published on 2026-12-24. Version `v0.1.3` (`a5d69fa`), w
 crates.io on 2026-12-25. Version `v0.1.6` (`38a7c37`), with corrected `boolean`
 properties, was published on GitHub and on crates.io on 2026-12-25. Version `v0.1.7`
 (`51cd32f`), with corrected getters of `metaClass`, was published on both on the same day.
-So were versions `v0.1.8` (`265b2c3`), with static getters of `metaClass`, and `v0.1.9`
-(`a898c68`), with static setters. Version `0.1.10`, with static methods that hide inherited
-ones, is prepared but not tagged or published.
+So were versions `v0.1.8` (`265b2c3`), with static getters of `metaClass`, `v0.1.9`
+(`a898c68`), with static setters, and `v0.1.10` (`dbd1874`), with static methods that hide
+inherited ones.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -202,7 +202,7 @@ threads, Gradle and Jenkins.
 Last verified on 2026-12-25 on Linux: fmt and clippy clean; `cargo test
 --workspace` 129 passed, 0 failed; `cargo conformance check` (also with
 `--always-collect`, and with the release build) 212 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 212 verified, 0 stale. Everything up to `37f05ec` also
+`cargo conformance verify` 212 verified, 0 stale. Everything up to `dbd1874` also
 passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -442,14 +442,19 @@ licenses and the name (0006), move to register bytecode in parts
 - Release `0.1.7` — done
 - Release `0.1.8` — done
 - Release `0.1.9` — done
-- Release `0.1.10` — prepared. Commit, tag `v0.1.10`, try the files of the draft, and publish
-  on GitHub and on crates.io are left.
+- Release `0.1.10` — done
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-25** — Published `0.1.10` on GitHub and, from the same tag `v0.1.10`, on crates.io.
+  The files of the draft were tried first: both programs passed 212 of 212 cases, the one for
+  Windows only in the workflow. The program installed from crates.io passed 212 of 212 cases, a
+  small program that uses the library works, and docs.rs shows the new version. Only
+  documentation changed.
 
 - **2026-12-25** — Prepared version `0.1.10`: the version number, also of the ten parts, and the
   release notes. Scripts for the notes were compared with `0.1.9` and with Groovy. No code
