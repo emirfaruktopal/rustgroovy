@@ -2,17 +2,17 @@
 
 # rustgroovy
 
-[![CI on Linux](https://img.shields.io/github/check-runs/emirfaruktopal/rustgroovy/main?nameFilter=test%20%28ubuntu-latest%29&label=CI%20%28Linux%29&logo=github)](https://github.com/emirfaruktopal/rustgroovy/actions/workflows/ci.yml?query=branch%3Amain)
-[![Coverage](https://codecov.io/gh/emirfaruktopal/rustgroovy/graph/badge.svg)](https://app.codecov.io/gh/emirfaruktopal/rustgroovy)
-[![CodSpeed](https://img.shields.io/endpoint?url=https://codspeed.io/badge.json)](https://codspeed.io/emirfaruktopal/rustgroovy)
-[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-green)](https://github.com/emirfaruktopal/rustgroovy#license)
-[![Contributors](https://img.shields.io/github/contributors/emirfaruktopal/rustgroovy)](https://github.com/emirfaruktopal/rustgroovy/graphs/contributors)
-[![Documentation](https://img.shields.io/docsrs/rustgroovy)](https://docs.rs/rustgroovy)
-[![crates.io](https://img.shields.io/crates/v/rustgroovy)](https://crates.io/crates/rustgroovy)
-[![Dependencies](https://deps.rs/crate/rustgroovy/latest/status.svg)](https://deps.rs/crate/rustgroovy)
-[![Open in GitHub Codespaces](https://img.shields.io/badge/Open%20in-GitHub%20Codespaces-1d76db?logo=github)](https://codespaces.new/emirfaruktopal/rustgroovy)
-
 A Groovy interpreter written in Rust that runs scripts without a JVM.
+
+[![CI on Linux](https://img.shields.io/github/check-runs/emirfaruktopal/rustgroovy/main?nameFilter=test%20%28ubuntu-latest%29&label=CI%20%28Linux%29&logo=github&style=for-the-badge)](https://github.com/emirfaruktopal/rustgroovy/actions/workflows/ci.yml?query=branch%3Amain)
+[![Coverage](https://img.shields.io/codecov/c/github/emirfaruktopal/rustgroovy?logo=codecov&style=for-the-badge)](https://app.codecov.io/gh/emirfaruktopal/rustgroovy)
+[![CodSpeed](https://img.shields.io/endpoint?url=https://codspeed.io/badge.json&style=for-the-badge)](https://codspeed.io/emirfaruktopal/rustgroovy)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-green?style=for-the-badge)](https://github.com/emirfaruktopal/rustgroovy#license)
+[![Contributors](https://img.shields.io/github/contributors/emirfaruktopal/rustgroovy?style=for-the-badge)](https://github.com/emirfaruktopal/rustgroovy/graphs/contributors)
+[![Documentation](https://img.shields.io/docsrs/rustgroovy?style=for-the-badge)](https://docs.rs/rustgroovy)
+[![crates.io](https://img.shields.io/crates/v/rustgroovy?style=for-the-badge)](https://crates.io/crates/rustgroovy)
+[![Dependencies](https://img.shields.io/deps-rs/rustgroovy/latest?style=for-the-badge)](https://deps.rs/crate/rustgroovy)
+[![Open in GitHub Codespaces](https://img.shields.io/badge/Open%20in-GitHub%20Codespaces-1d76db?logo=github&style=for-the-badge)](https://codespaces.new/emirfaruktopal/rustgroovy)
 
 `rustgroovy` runs as a single binary with its own parser, bytecode interpreter, garbage collector and libraries. It covers a large subset of Groovy, is checked against [Apache Groovy](https://groovy-lang.org/) 6.0.1, starts in a few milliseconds, and can use Java libraries if Java is installed.
 
