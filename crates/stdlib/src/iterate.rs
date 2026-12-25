@@ -10,6 +10,7 @@ use rustgroovy_runtime::{
 
 use crate::callback::{Each, entry_parts, is_closure, kept_items, max_params, order};
 use crate::index::is_backwards;
+use crate::iterator;
 use crate::list::check_current;
 use crate::map::put_all;
 use crate::sort::{sorted, unique};
@@ -23,8 +24,17 @@ pub(crate) fn unsupported_operation() -> Box<Fault> {
     Fault::bare("java.lang.UnsupportedOperationException")
 }
 
+/// Whether the value has the keys of a `TreeMap` or a part of them.
+fn is_sorted_set(host: &dyn Host, value: Value) -> bool {
+    let class = value.class(host.heap());
+    matches!(class, Some(Class::TreeSet | Class::TreeKeySet))
+}
+
 /// A collection of the same kind as `like` with these items.
 pub(crate) fn similar(host: &mut dyn Host, like: Value, items: Vec<Value>) -> Result<Value> {
+    if is_sorted_set(host, like) {
+        return new_set(host, Class::TreeSet, &items);
+    }
     if like.is(host.heap(), Class::Set) {
         return new_set(host, Class::LinkedHashSet, &items);
     }
@@ -135,6 +145,11 @@ pub(crate) fn call(
     name: &str,
     args: &[Value],
 ) -> Result<Option<Value>> {
+    if receiver.is(host.heap(), Class::iterator())
+        && let Some(value) = iterator::call(host, receiver, name, args)?
+    {
+        return Ok(Some(value));
+    }
     let result = match args {
         [] => without_args(host, receiver, name)?,
         [closure] if is_closure(host, *closure) => with_closure(host, receiver, name, *closure)?,
@@ -296,12 +311,6 @@ pub(crate) fn call(
             return Err(unsupported_operation());
         }
         ("plus", [other]) if !is_map && is_container(host, receiver) => {
-            if let Some(Object::View(view)) = host.object(receiver)
-                && view.class == Class::KeySet
-                && view.map.is(host.heap(), Class::TreeMap)
-            {
-                return host.unsupported("adding to the keys of a sorted map");
-            }
             let mut items = kept_items(host, receiver)?;
             let size = items.len();
             let element = receiver.class(host.heap()).and_then(Class::element);
@@ -459,9 +468,13 @@ fn without_args(host: &mut dyn Host, receiver: Value, name: &str) -> Result<Opti
             let separator = host.string("");
             join(host, receiver, separator)?
         }
+        "sort" if is_sorted_set(host, receiver) => receiver,
         "sort" if !is_map => sort(host, receiver, true, None)?,
         "toSorted" if !is_map => {
             let items = kept_items(host, receiver)?;
+            if is_sorted_set(host, receiver) {
+                return new_set(host, Class::LinkedHashSet, &items).map(Some);
+            }
             let items = sorted(host, &items, None)?;
             match host.object(receiver) {
                 Some(Object::Array(_)) => similar_or_array(host, receiver, items)?,

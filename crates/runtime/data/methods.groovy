@@ -18,7 +18,10 @@ def types = [Integer, Long, Short, Byte, Character, Boolean, Float, Double, BigI
              java.time.LocalDate, java.time.LocalTime, java.time.LocalDateTime, java.time.Duration, java.time.Period,
              java.time.DayOfWeek, java.time.Month, java.time.temporal.ChronoUnit,
              java.math.RoundingMode, Locale, [].subList(0, 0).getClass(), BitSet,
-             java.time.format.DateTimeFormatter, Closure]
+             java.time.format.DateTimeFormatter, Closure, TreeSet]
+[new HashMap(a: 1), new TreeMap(a: 1)].each {
+    types += [it.keySet(), it.values(), it.entrySet(), it.entrySet()[0]]*.getClass()
+}
 def closure = { -> }.getClass()
 def script = new GroovyShell().parse('1').class
 def signature = { "${it.name}(${it.parameterTypes*.name.join(',')})".toString() }

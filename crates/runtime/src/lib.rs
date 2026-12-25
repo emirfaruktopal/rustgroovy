@@ -27,7 +27,7 @@ mod value;
 pub use bits::BitSet;
 pub use class::Class;
 pub use convert::{cast, cast_argument, convert_as, is_true, parse_number, to_number, widen_float};
-pub use cursor::{Cursor, changed, items_of, ordered_ids, table_ids};
+pub use cursor::{Cursor, Derived, changed, items_of, ordered_ids, table_ids};
 pub use decimal::{BigDecimal, DecimalError, ROUNDING_MODES};
 pub use definition::{ClassKind, Definition, library_exceptions};
 pub use equality::{

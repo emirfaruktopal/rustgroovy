@@ -3,7 +3,7 @@
 
 use rustgroovy_runtime::{
     Class, Fault, Host, List, Object, Result, SubList, Value, changed, contains, equal, items_of,
-    java_equals, map_get, map_put, map_remove, ordered_ids, to_text,
+    java_equals, map_put, map_remove, ordered_ids, to_text,
 };
 
 use crate::callback::{is_closure, kept_items};
@@ -483,10 +483,9 @@ fn call_set(
             Value::Null
         }
         ("add" | "leftShift", [item]) if view.is_none() => {
-            let added = map_get(host, receiver, *item)?.is_none();
-            if added {
-                map_put(host, receiver, *item, Value::Null)?;
-            }
+            let before = host.table(receiver).len();
+            map_put(host, receiver, *item, Value::Null)?;
+            let added = host.table(receiver).len() > before;
             if name == "add" {
                 Value::Boolean(added)
             } else {
@@ -500,9 +499,7 @@ fn call_set(
         {
             let before = host.table(receiver).len();
             for item in kept_items(host, *items)? {
-                if map_get(host, receiver, item)?.is_none() {
-                    map_put(host, receiver, item, Value::Null)?;
-                }
+                map_put(host, receiver, item, Value::Null)?;
             }
             Value::Boolean(host.table(receiver).len() > before)
         }

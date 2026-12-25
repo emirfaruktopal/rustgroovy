@@ -55,6 +55,9 @@ pub enum Class {
     MapWithDefault,
     LinkedHashSet,
     HashSet,
+    /// Parts of the keys of a `TreeMap`. Scripts get the class of Java by this
+    /// name, because this one has only a part of its methods.
+    TreeSet,
     /// What `map.keySet()` returns.
     KeySet,
     /// What `map.values()` returns.
@@ -63,6 +66,16 @@ pub enum Class {
     EntrySet,
     /// An entry of a map.
     MapEntry,
+    /// The same four of a `HashMap`.
+    HashKeySet,
+    HashValues,
+    HashEntrySet,
+    HashNode,
+    /// The same four of a `TreeMap`.
+    TreeKeySet,
+    TreeValues,
+    TreeEntrySet,
+    TreeEntry,
     IntRange,
     NumberRange,
     ObjectRange,
@@ -239,10 +252,19 @@ impl Class {
             Self::MapWithDefault => "groovy.lang.MapWithDefault",
             Self::LinkedHashSet => "java.util.LinkedHashSet",
             Self::HashSet => "java.util.HashSet",
+            Self::TreeSet => "java.util.TreeSet",
             Self::KeySet => "java.util.LinkedHashMap$LinkedKeySet",
             Self::Values => "java.util.LinkedHashMap$LinkedValues",
             Self::EntrySet => "java.util.LinkedHashMap$LinkedEntrySet",
             Self::MapEntry => "java.util.LinkedHashMap$Entry",
+            Self::HashKeySet => "java.util.HashMap$KeySet",
+            Self::HashValues => "java.util.HashMap$Values",
+            Self::HashEntrySet => "java.util.HashMap$EntrySet",
+            Self::HashNode => "java.util.HashMap$Node",
+            Self::TreeKeySet => "java.util.TreeMap$KeySet",
+            Self::TreeValues => "java.util.TreeMap$Values",
+            Self::TreeEntrySet => "java.util.TreeMap$EntrySet",
+            Self::TreeEntry => "java.util.TreeMap$Entry",
             Self::IntRange => "groovy.lang.IntRange",
             Self::NumberRange => "groovy.lang.NumberRange",
             Self::ObjectRange => "groovy.lang.ObjectRange",
@@ -534,7 +556,9 @@ impl Class {
                 &[Self::Comparable, Self::CharSequence]
             }
             Self::Collection => &[Self::Iterable],
-            Self::List | Self::Set | Self::Values => &[Self::Collection],
+            Self::List | Self::Set | Self::Values | Self::HashValues | Self::TreeValues => {
+                &[Self::Collection]
+            }
             Self::Range
             | Self::ArrayList
             | Self::SubList
@@ -545,13 +569,20 @@ impl Class {
             Self::IntRange | Self::NumberRange | Self::ObjectRange | Self::EmptyRange => {
                 &[Self::Range]
             }
-            Self::HashSet | Self::KeySet | Self::EntrySet => &[Self::Set],
+            Self::HashSet
+            | Self::TreeSet
+            | Self::KeySet
+            | Self::EntrySet
+            | Self::HashKeySet
+            | Self::HashEntrySet
+            | Self::TreeKeySet
+            | Self::TreeEntrySet => &[Self::Set],
             Self::HashMap
             | Self::TreeMap
             | Self::UnmodifiableMap
             | Self::MapWithDefault
             | Self::LazyMap => &[Self::Map],
-            Self::MapEntry => &[Self::Entry],
+            Self::MapEntry | Self::HashNode | Self::TreeEntry => &[Self::Entry],
             Self::DefaultJsonGenerator => &[Self::JsonGenerator],
             // Not an interface, but an array of strings is an array of objects.
             Self::StringArray => &[Self::ObjectArray],
@@ -601,12 +632,24 @@ impl Class {
                     || !own.is_primitive() && !element.is_primitive() && own.extends(element)
             }),
             _ => {
-                self.superclass().is_some_and(|class| class.extends(other))
+                self == Self::TreeSet && other.is_java_tree_set()
+                    || self.superclass().is_some_and(|class| class.extends(other))
                     || self.interfaces().iter().any(|i| i.extends(other))
                     || (other.is_serializable() && self.serializable().is_some())
                     || (other.is_cloneable() && self.implements_cloneable())
             }
         }
+    }
+
+    /// Whether this is what a `TreeSet` is in Java and not here.
+    fn is_java_tree_set(self) -> bool {
+        const NAMES: [&str; 4] = [
+            "java.util.TreeSet",
+            "java.util.AbstractSet",
+            "java.util.NavigableSet",
+            "java.util.SortedSet",
+        ];
+        self.is_java() && NAMES.contains(&self.name())
     }
 
     fn is_cloneable(self) -> bool {
@@ -623,6 +666,7 @@ impl Class {
                     | Self::TreeMap
                     | Self::HashSet
                     | Self::LinkedHashSet
+                    | Self::TreeSet
             )
     }
 
@@ -650,6 +694,7 @@ impl Class {
             | Self::TreeMap
             | Self::UnmodifiableMap
             | Self::HashSet
+            | Self::TreeSet
             | Self::IntRange
             | Self::NumberRange
             | Self::BitSet

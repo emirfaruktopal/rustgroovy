@@ -367,7 +367,7 @@ impl Object {
                 out.extend(&range.items);
             }
             Self::Variable(value) | Self::MetaClass { target: value, .. } => out.push(*value),
-            Self::Iterator(cursor) => out.push(cursor.source()),
+            Self::Iterator(cursor) => cursor.trace(out),
             Self::Instance(instance) => {
                 out.extend(&instance.fields);
                 out.extend(instance.captured.iter());
@@ -426,6 +426,21 @@ impl Object {
     }
 }
 
+/// The class of a view or entry, which depends on the class of its map.
+fn class_in(part: Class, map: Option<Class>) -> Class {
+    match (part, map) {
+        (Class::KeySet, Some(Class::HashMap)) => Class::HashKeySet,
+        (Class::Values, Some(Class::HashMap)) => Class::HashValues,
+        (Class::EntrySet, Some(Class::HashMap)) => Class::HashEntrySet,
+        (Class::MapEntry, Some(Class::HashMap)) => Class::HashNode,
+        (Class::KeySet, Some(Class::TreeMap)) => Class::TreeKeySet,
+        (Class::Values, Some(Class::TreeMap)) => Class::TreeValues,
+        (Class::EntrySet, Some(Class::TreeMap)) => Class::TreeEntrySet,
+        (Class::MapEntry, Some(Class::TreeMap)) => Class::TreeEntry,
+        _ => part,
+    }
+}
+
 impl Value {
     /// The class of the value, or `None` for `null`.
     pub fn class(self, heap: &Heap) -> Option<Class> {
@@ -451,8 +466,8 @@ impl Value {
                 Object::Map(map) => map.class,
                 Object::MapWithDefault { .. } => Class::MapWithDefault,
                 Object::Set(set) => set.class,
-                Object::View(view) => view.class,
-                Object::Entry(_) => Class::MapEntry,
+                Object::View(view) => class_in(view.class, view.map.class(heap)),
+                Object::Entry(entry) => class_in(Class::MapEntry, entry.map.class(heap)),
                 Object::Range(range) => range.class,
                 Object::Array(array) => array.class,
                 Object::Buffer(buffer) => buffer.class,

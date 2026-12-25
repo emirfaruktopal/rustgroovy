@@ -294,9 +294,10 @@ fn longest_way(class: Class, interface: Class) -> Option<u64> {
 fn interface_distance(class: Class, interface: Class) -> u64 {
     use Class::{
         ArrayList, ArraysList, CharSequence, Collection, EmptyRange, EntrySet, GStringImpl,
-        GroupList, HashMap, HashSet, IntRange, Iterable, KeySet, LinkedHashMap, LinkedHashSet,
-        List, Map, MapEntry, NumberRange, ObjectRange, Range, Set, StringBuffer, StringBuilder,
-        SubList, TreeMap, Tuple2, UnmodifiableList, Values,
+        GroupList, HashEntrySet, HashKeySet, HashMap, HashSet, HashValues, IntRange, Iterable,
+        KeySet, LinkedHashMap, LinkedHashSet, List, Map, MapEntry, NumberRange, ObjectRange, Range,
+        Set, StringBuffer, StringBuilder, SubList, TreeEntrySet, TreeKeySet, TreeMap, TreeSet,
+        TreeValues, Tuple2, UnmodifiableList, Values,
     };
     if interface.is_serializable()
         && let Some(steps) = class.serializable()
@@ -323,8 +324,14 @@ fn interface_distance(class: Class, interface: Class) -> u64 {
         (HashSet | KeySet | EntrySet, Iterable) => 4,
         (HashSet | KeySet | EntrySet, Collection) => 3,
         (HashSet | KeySet | EntrySet, Set) => 2,
-        (Values, Iterable) => 3,
-        (Values, _) => 2,
+        (HashKeySet | HashEntrySet | TreeEntrySet, Iterable) => 4,
+        (HashKeySet | HashEntrySet | TreeEntrySet, Collection) => 3,
+        (HashKeySet | HashEntrySet | TreeEntrySet, Set) => 2,
+        (TreeSet | TreeKeySet, Iterable) => 6,
+        (TreeSet | TreeKeySet, Collection) => 5,
+        (TreeSet | TreeKeySet, Set) => 4,
+        (Values | HashValues | TreeValues, Iterable) => 3,
+        (Values | HashValues | TreeValues, _) => 2,
         (LinkedHashMap, Map) => 3,
         (HashMap, Map) => 2,
         (TreeMap, Map) => 4,
@@ -351,6 +358,9 @@ fn superclasses(class: Class) -> u64 {
         // Between these and Object is `GroovyObjectSupport`.
         Class::GStringImpl | Class::ArrayList | Class::SubList | Class::LinkedHashMap => 3,
         Class::HashSet | Class::KeySet | Class::EntrySet => 3,
+        Class::HashKeySet | Class::HashEntrySet => 3,
+        Class::TreeSet | Class::TreeKeySet | Class::TreeEntrySet => 3,
+        Class::HashValues | Class::TreeValues => 2,
         Class::IntRange | Class::NumberRange | Class::ObjectRange | Class::EmptyRange => 3,
         Class::LinkedHashSet => 4,
         Class::GString | Class::HashMap | Class::TreeMap | Class::Values | Class::MapEntry => 2,

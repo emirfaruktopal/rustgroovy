@@ -47,9 +47,9 @@ nested classes, `==`, `<=>`, `println` and the other operators, properties with
 getters and setters, public fields, and constants such as `TimeUnit.DAYS`.
 
 Numbers, strings, booleans, classes and `null` are copied. Of `ArrayList`,
-`HashMap`, `LinkedHashMap`, `TreeMap`, `HashSet`, `LinkedHashSet`, arrays,
-`StringBuilder`, `StringBuffer`, `Arrays.asList(...)` and the unmodifiable versions
-of `ArrayList`, `HashMap` and `LinkedHashMap`, both sides have a copy, and each
+`HashMap`, `LinkedHashMap`, `TreeMap`, `HashSet`, `LinkedHashSet`, parts of the keys of a
+`TreeMap`, arrays, `StringBuilder`, `StringBuffer`, `Arrays.asList(...)` and the
+unmodifiable versions of `ArrayList`, `HashMap` and `LinkedHashMap`, both sides have a copy, and each
 call passes on what changed. All other objects stay in the JVM.
 
 This includes collections of other classes, such as `LinkedList`, `List.of(...)`,
@@ -313,10 +313,15 @@ until they behave the same:
 - keys of a sorted map (`TreeMap`, `map.sort()`) of different classes, also for
   looking one up, where Java throws a `ClassCastException`; and adding a `GString`
   key to a map with `String` keys. Finding a `String` key by a `GString` works.
-- adding to the `keySet()` of a sorted map, which returns a `TreeSet`
+- `new TreeSet(...)` and the name `TreeSet`, except with `--classpath`. Parts of the `keySet()`
+  of a `TreeMap` are a `TreeSet`, but methods that only sorted sets have, such as `higher` and
+  `headSet`, are refused for them.
 - reading a property that only has several setters. Apache Groovy throws a
   `GroovyRuntimeException` or a `MissingPropertyException`, depending on how it is read.
-- the class of an iterator, as in `list.iterator().class`
+- the class and the text of an iterator, as in `list.iterator().class`; messages about its
+  missing methods name `java.util.Iterator` instead of its class
+- of iterators: `flatten`, `reverse`, `collate`, `chop`, `zip`, `buffered`, `findIndexValues`,
+  `iterator[i]`, `toUnique { }`, `remove`, `forEachRemaining`, and going back with `previous`
 - of arrays: `equals`, sorting arrays of arrays, `grep` on them, `swap`, `chop`,
   `reverse(true)`, `stream`, `String.join` with an array, and `transpose`,
   `column` and `eachColumn` of nested arrays of numbers

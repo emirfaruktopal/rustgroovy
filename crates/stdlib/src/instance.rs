@@ -194,6 +194,10 @@ pub(crate) fn call_iterator(
             }
         }
         ("iterator", []) => receiver,
+        // Only a `ListIterator` has these.
+        ("hasPrevious" | "previous" | "nextIndex" | "previousIndex", []) => {
+            return host.unsupported(&format!("the method Iterator.{name}()"));
+        }
         _ => return Ok(None),
     }))
 }

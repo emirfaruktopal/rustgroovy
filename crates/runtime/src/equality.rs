@@ -183,6 +183,8 @@ pub fn java_equals(host: &mut dyn Host, a: Value, b: Value) -> Result<bool> {
         (Value::Float(a), Value::Float(b)) => a.to_bits() == b.to_bits(),
         (Value::Double(a), Value::Double(b)) => a.to_bits() == b.to_bits(),
         _ if a == b => true,
+        // A `TreeSet` has another definition for scripts.
+        (Value::Class(a), Value::Class(b)) => a.name() == b.name(),
         (Value::Object(_), _) if a.as_instance(heap).is_some() => {
             let equal = host.invoke(a, "equals", &[b])?;
             is_true(host, equal)?
@@ -437,7 +439,7 @@ pub fn map_put(host: &mut dyn Host, map: Value, key: Value, value: Value) -> Res
         Some(Object::MapWithDefault { map, .. }) => map.class(heap),
         _ => map.class(heap),
     };
-    if class == Some(Class::TreeMap) {
+    if matches!(class, Some(Class::TreeMap | Class::TreeSet)) {
         return put_sorted(host, map, key, value);
     }
     if class == Some(Class::UnmodifiableMap) {
@@ -506,6 +508,7 @@ pub fn new_set(host: &mut dyn Host, class: Class, items: &[Value]) -> Result<Val
     let table = match class {
         // Java makes room for the items of the collection in advance.
         Class::HashSet => Table::with_java_capacity((items.len() * 4).div_ceil(3).max(16)),
+        Class::TreeSet => Table::sorted(),
         _ => Table::default(),
     };
     let set = host.heap_mut().set(class, table);

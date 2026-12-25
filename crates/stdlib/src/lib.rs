@@ -11,6 +11,7 @@ mod file;
 mod index;
 mod instance;
 mod iterate;
+mod iterator;
 mod json;
 mod list;
 mod map;
@@ -627,8 +628,8 @@ fn read_property(host: &mut dyn Host, receiver: Value, name: &str) -> Result<Val
         return Ok(value);
     }
     let method = match (class, name) {
-        (Class::MapEntry, "key") => Some("getKey"),
-        (Class::MapEntry, "value") => Some("getValue"),
+        (Class::MapEntry | Class::HashNode | Class::TreeEntry, "key") => Some("getKey"),
+        (Class::MapEntry | Class::HashNode | Class::TreeEntry, "value") => Some("getValue"),
         (Class::Matcher, "count") => Some("getCount"),
         (Class::Tuple2, "v1" | "v2") => {
             let at = i32::from(name == "v2");
@@ -698,7 +699,7 @@ pub fn set_property(host: &mut dyn Host, receiver: Value, name: &str, value: Val
     if class == Class::Closure && set_closure_property(host, receiver, name, value)? {
         return Ok(());
     }
-    if class == Class::MapEntry && name == "value" {
+    if matches!(host.object(receiver), Some(Object::Entry(_))) && name == "value" {
         return map::set_entry_value(host, receiver, value);
     }
     if class == Class::File && name == "text" {

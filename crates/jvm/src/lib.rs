@@ -301,7 +301,11 @@ impl Jvm {
             return Ok(*number);
         }
         let found = self.find(state, class.name());
-        state.checked(found)?;
+        let found = state.checked(found)?;
+        let class = match class {
+            Class::TreeSet => found.unwrap_or(class),
+            _ => class,
+        };
         let number = state.numbers.get(&class);
         number.copied().ok_or_else(|| {
             Fault::unsupported(format!("passing the class {} to Java", class.name()))

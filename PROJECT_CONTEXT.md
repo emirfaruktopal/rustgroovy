@@ -201,8 +201,8 @@ threads, Gradle and Jenkins.
 
 Last verified on 2026-12-25 on Linux: fmt and clippy clean; `cargo test
 --workspace` 129 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 212 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 212 verified, 0 stale. Everything up to `dbd1874` also
+`--always-collect`, and with the release build) 215 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 215 verified, 0 stale. Everything up to `dbd1874` also
 passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -239,10 +239,11 @@ Verified on 2026-12-22:
 - **How often `compareTo`, `equals` and `hashCode` of the script are called** by
   sorted maps and by comparing maps and sets differs from Java. The results are
   the same unless these methods have side effects.
-- **Classes of views and iterators:** parts of the `keySet()` of a `TreeMap` are
-  a `LinkedHashSet` instead of a `TreeSet`, entries of a `HashMap` are of the
-  class of a `LinkedHashMap`, `any { }` of an iterator is reported as missing,
-  and `take` and `drop` of an iterator return a list. Not yet fixed.
+- **Classes of views and iterators:** an entry of a `HashMap` always has the class
+  `HashMap$Node`, but in Java it is a `HashMap$TreeNode` where many keys share a place;
+  the `keySet()` of an immutable map has the class of the one of a `LinkedHashMap`; and
+  with `--classpath`, `treeMap instanceof SortedMap`, `treeMap.keySet() instanceof
+  SortedSet` and `list instanceof AbstractList` are false. Found on 2026-12-25, not fixed.
 - **A closure of `subList(...).unique { }` that changes the list** is called more
   often than in Groovy before the same `ConcurrentModificationException`.
 - **Refused, but an exception in Groovy:** `[x] as Set contains x` is reported as not
@@ -360,6 +361,11 @@ licenses and the name (0006), move to register bytecode in parts
 - **Texts and the order of hash and sorted maps are shared** (`Rc`), so that
   going through them starts without a copy. `Table` forgets the order of a
   `HashMap` with every change.
+- **`Class::TreeSet` is not found by its name.** It is what Groovy makes from parts of the keys
+  of a `TreeMap`, and has only a part of the methods. If scripts found it, `new TreeSet(...)`
+  with `--classpath` would no longer make the class of Java with all methods. `extends`, `==`
+  of classes and the bridge treat both as the same class. Both sides have a copy of one made
+  here, while one made by Java stays there.
 - **Sorted maps only compare their keys**, like `TreeMap`; `hashCode` and `equals`
   are never used to find one. `find_key` in `crates/runtime/src/equality.rs` is the
   single place for that. Keys that Java could not cast are refused.
@@ -449,6 +455,21 @@ licenses and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-25** — Collections: methods of iterators and the classes of parts of maps now match
+  Groovy. `State::Derived` in `runtime/src/cursor.rs` is an iterator that reads another one as
+  lazily as Groovy does, and `stdlib/src/iterator.rs` has the methods that return one. Methods
+  of objects such as `any` were reported as missing for iterators, because `accepts_call` did
+  not look at them. `class_in` in `runtime/src/value.rs` chooses the class of a view or entry
+  by its map. Parts of sorted keys are the new `Class::TreeSet` (see the technical decisions).
+  The first version made that name known to scripts, and `jvm/other_collections` found that
+  `new TreeSet(...)` then failed with `--classpath`. `Bridge.java` can now copy a `TreeSet` and
+  was compiled with Java 17, whose bytes for the old source were the same as before. New cases:
+  `collections/iterator_methods`, `collections/sorted_keys` and `jvm/sorted_sets`. On Linux:
+  fmt and clippy clean, 129 tests passed, 215 of 215 cases passed with the debug and the
+  release build, also with `--always-collect`, and `cargo conformance verify` found no stale
+  record. Compared with `0.1.10`, no benchmark in `crates/cli/benches/speed` got slower by more
+  than 3 %, which is within the noise. Not yet run in CI.
 
 - **2026-12-25** — Published `0.1.10` on GitHub and, from the same tag `v0.1.10`, on crates.io.
   The files of the draft were tried first: both programs passed 212 of 212 cases, the one for

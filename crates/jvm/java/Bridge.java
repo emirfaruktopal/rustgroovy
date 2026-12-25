@@ -744,6 +744,7 @@ public final class Bridge extends OutputStream implements InvocationHandler {
         if (value instanceof ArrayList<?>) return (int) peek(AbstractList.class, "modCount", value);
         if (value instanceof HashMap<?, ?>) return (int) peek(HashMap.class, "modCount", value);
         if (value instanceof HashSet<?>) return changes(peek(HashSet.class, "map", value));
+        if (value instanceof TreeSet<?>) return changes(peek(TreeSet.class, "m", value));
         if (value instanceof TreeMap<?, ?>) return (int) peek(TreeMap.class, "modCount", value);
         return isFixed(value) ? changes(behind(value)) : 0;
     }
@@ -890,6 +891,7 @@ public final class Bridge extends OutputStream implements InvocationHandler {
                 case "java.util.LinkedHashMap" -> new LinkedHashMap<>();
                 case "java.util.HashMap" -> new HashMap<>();
                 case "java.util.TreeMap" -> new TreeMap<>();
+                case "java.util.TreeSet" -> new TreeSet<>();
                 case "java.lang.StringBuilder" -> new StringBuilder();
                 case "java.lang.StringBuffer" -> new StringBuffer();
                 case "java.util.Arrays$ArrayList" -> Arrays.asList(new Object[length]);
@@ -899,7 +901,8 @@ public final class Bridge extends OutputStream implements InvocationHandler {
                 default -> type.isArray() ? Array.newInstance(type.getComponentType(), length)
                     : exception(type, (String) value());
             };
-            register(number, value, isShared(value));
+            // One from Java stays there, because rustgroovy knows only a part of its methods.
+            register(number, value, value instanceof TreeSet<?> || isShared(value));
         }
         int changed = in.readInt();
         for (int i = 0; i < changed; i++) {

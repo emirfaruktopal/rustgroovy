@@ -1,5 +1,21 @@
 # Changes
 
+## Unreleased
+
+Corrected to match Groovy:
+
+- `take`, `drop`, `takeWhile`, `dropWhile`, `dropRight`, `init`, `tail`, `withIndex`, `indexed`,
+  `toUnique`, `unique`, `sort` and `toSorted` of an iterator return an iterator, which asks the
+  first one for an item only when Groovy does. Before, they returned a list. Use `toList()` to
+  print the result.
+- `any`, `every`, `each`, `eachWithIndex`, `inject`, `grep`, `split`, `findResult` and
+  `findIndexOf` work for iterators. Before, they were reported as missing.
+- Parts of the `keySet()` of a `TreeMap`, such as `keys.findAll { }` or `keys - x`, are a
+  `TreeSet`, so they stay sorted when something is added. `keys + x` works. `toSorted()` of
+  sorted keys returns a set.
+- `keySet()`, `values()`, `entrySet()` and the entries of a `HashMap` or `TreeMap` have the
+  classes that they have in Java, for example in messages about missing methods.
+
 ## 0.1.10 (2026-12-25)
 
 Corrected to match Groovy:

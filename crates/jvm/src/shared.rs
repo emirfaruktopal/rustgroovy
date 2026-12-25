@@ -99,6 +99,7 @@ fn is_shared_class(class: Class) -> bool {
             | Class::UnmodifiableMap
             | Class::LinkedHashSet
             | Class::HashSet
+            | Class::TreeSet
             | Class::StringBuffer
             | Class::StringBuilder
     ) || class.element().is_some()
@@ -243,7 +244,7 @@ impl Jvm {
                 // The order in which they were added also decides about the order
                 // of a `HashMap`.
                 let ids = match class {
-                    Class::TreeMap => table_ids(table, *class),
+                    Class::TreeMap | Class::TreeSet => table_ids(table, *class),
                     _ => table.ids().collect(),
                 };
                 for id in ids {
@@ -410,6 +411,8 @@ impl State {
             return Ok(());
         }
         if heap.table(value).is_some() {
+            // The class of a `TreeSet` has another definition for scripts.
+            let class = value.class(heap).unwrap_or(class);
             return self.take_table(heap, value, class, is_resized);
         }
         if self.running()?.byte()? != 0 {
@@ -474,7 +477,7 @@ impl State {
                 table.remove(*id);
             }
         }
-        let is_sorted = class == Class::TreeMap;
+        let is_sorted = matches!(class, Class::TreeMap | Class::TreeSet);
         let mut order = Vec::new();
         for (at, (place, hash, key, item)) in entries.iter().enumerate() {
             match place.and_then(|place| old.get(place)) {

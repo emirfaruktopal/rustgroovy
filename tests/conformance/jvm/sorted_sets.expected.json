@@ -1,0 +1,7 @@
+{
+  "script_hash": "166122a45757f304",
+  "stdout": "[a, b, d]\nd\n[a, a0, b, c, d]\n[a0, b, bb, c, d]\ntrue\n5\n2\n[1, 2]\n[d, c, bb, b, a0]\n[true, true, false, true]\n[true, true, false, true]\n[true, true, false]\njava.util.TreeSet\ntrue\n[a0, b, bb, c, d, z]\n[1, 2]\n",
+  "ending": {
+    "status": "completed"
+  }
+}

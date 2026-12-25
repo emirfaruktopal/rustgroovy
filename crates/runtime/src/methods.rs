@@ -478,7 +478,11 @@ pub fn script_accepts_call(heap: &Heap, name: &str, args: &[Value]) -> bool {
 /// Whether Groovy finds a method for a call.
 fn accepts_call(class: Class, heap: &Heap, name: &str, args: &[Value]) -> bool {
     let args = classes(heap, args);
-    let members = all_members(class);
+    let mut members = all_members(class);
+    if class == Class::iterator() {
+        // What every object has is not in the section of an interface.
+        members.extend(MEMBERS.get(Class::Object.name()));
+    }
     let mut methods = members.into_iter().flat_map(|members| members.named(name));
     !is_hidden(class, name) && methods.any(|method| accepts(&method.params, &args))
 }
