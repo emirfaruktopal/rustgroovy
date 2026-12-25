@@ -1,7 +1,7 @@
 //! Categories: while the closure of `use` runs, the static methods of the
 //! given classes act as methods of the values their first parameter takes.
 
-use rustgroovy_runtime::{Class, Fault, Result, Value, capitalized, has_method};
+use rustgroovy_runtime::{Class, Fault, Host, Result, Value, capitalized, has_method};
 
 use crate::Interpreter;
 use crate::meta::FIXED;
@@ -70,12 +70,10 @@ impl Interpreter<'_> {
             return Ok(None);
         }
         let Some(class) = receiver.class(&self.state.heap) else {
-            if self
-                .categories
-                .iter()
-                .any(|&index| !self.category_methods(index, name, None).is_empty())
-            {
-                return self.refuse("calling a method of a category on null");
+            for &index in &self.categories {
+                if !self.category_methods(index, name, None)?.is_empty() {
+                    return self.refuse("calling a method of a category on null");
+                }
             }
             return Ok(None);
         };
@@ -85,10 +83,15 @@ impl Interpreter<'_> {
         if last_wins {
             order.reverse();
         }
-        let mut found = order
-            .into_iter()
-            .map(|index| (index, self.category_methods(index, name, Some(class))));
-        let Some((index, methods)) = found.find(|(_, methods)| !methods.is_empty()) else {
+        let mut found = Vec::new();
+        for index in order {
+            let methods = self.category_methods(index, name, Some(class))?;
+            if !methods.is_empty() {
+                found.push((index, methods));
+            }
+        }
+        let mut found = found.into_iter();
+        let Some((index, methods)) = found.next() else {
             return Ok(None);
         };
         let self_class = |this: &Self, index: usize, method: usize| {
@@ -163,29 +166,34 @@ impl Interpreter<'_> {
         self.stack.truncate(top);
         let is_set = set?.is_some();
         let class = receiver.class(&self.state.heap);
-        let mut categories = self.categories.iter();
-        if !is_set
-            && categories.any(|&index| !self.category_methods(index, &setter, class).is_empty())
-        {
-            return self.refuse("converting a value for a setter of a category");
+        for &index in self.categories.iter().filter(|_| !is_set) {
+            if !self.category_methods(index, &setter, class)?.is_empty() {
+                return self.refuse("converting a value for a setter of a category");
+            }
         }
         Ok(is_set)
     }
 
     /// The static methods of a category with this name whose first
     /// parameter takes a value of `class`, or any value if `None`.
-    fn category_methods(&self, index: usize, name: &str, class: Option<Class>) -> Vec<usize> {
-        let methods = self.code(index).methods.iter().enumerate();
-        let fits = methods.filter(|(_, method)| {
+    fn category_methods(
+        &self,
+        index: usize,
+        name: &str,
+        class: Option<Class>,
+    ) -> Result<Vec<usize>> {
+        let mut found = Vec::new();
+        for (number, method) in self.code(index).methods.iter().enumerate() {
             let function = &method.function;
-            method.is_static
+            if method.is_static
                 && function.name == name
-                && function
-                    .params
-                    .first()
-                    .is_some_and(|param| class.is_none_or(|class| class.extends(param.class)))
-        });
-        fits.map(|(number, _)| number).collect()
+                && let Some(param) = function.params.first()
+                && class.map_or(Ok(true), |class| self.is_subclass(class, param.class))?
+            {
+                found.push(number);
+            }
+        }
+        Ok(found)
     }
 
     /// Whether the receiver has a method with this name of its own that is

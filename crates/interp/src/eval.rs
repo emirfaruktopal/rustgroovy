@@ -34,8 +34,8 @@ impl Interpreter<'_> {
             ExprKind::As(class, _) => convert_as(self, value, *class),
             ExprKind::InstanceOf(class, _) => {
                 let from = value.class(&self.state.heap);
-                let is_instance = from.is_some_and(|from| from.extends(*class));
-                Ok(Value::Boolean(is_instance))
+                let is_instance = from.map_or(Ok(false), |from| self.is_subclass(from, *class));
+                is_instance.map(Value::Boolean)
             }
             ExprKind::Unbox { class, source, .. } => match value {
                 Value::Null => Err(null_unboxed(*class, source.as_deref())),

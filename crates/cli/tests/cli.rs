@@ -227,6 +227,14 @@ fn faults_in_java_end_the_script_with_a_message() {
         ),
         ("class A extends Random {}", "extending java.util.Random"),
         (
+            "def f(SortedMap m) {}; def f(Map m) {}; f(new TreeMap())",
+            "choosing between methods for java.util.TreeMap if one takes java.util.SortedMap",
+        ),
+        (
+            "def f(RandomAccess... lists) {}; f([1])",
+            "collecting java.util.ArrayList in an array of java.util.RandomAccess",
+        ),
+        (
             "import a.B",
             "the class a.B, which is not on the class path",
         ),

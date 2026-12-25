@@ -216,7 +216,7 @@ fn array_item(host: &mut dyn Host, value: Value, element: Class) -> Result<Value
         };
     };
     let boxed = element.boxed();
-    if from.extends(boxed) {
+    if host.is_subclass(from, boxed)? {
         return Ok(value);
     }
     let is_text = value.is_text(heap);

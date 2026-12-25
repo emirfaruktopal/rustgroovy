@@ -1,0 +1,7 @@
+{
+  "script_hash": "571a70bb45ce3f83",
+  "stdout": "list: [AbstractList, AbstractCollection, RandomAccess]\nlinked: [AbstractMap]\nhashed: [AbstractMap]\nsorted: [SortedMap, NavigableMap, AbstractMap]\nset: [AbstractSet, AbstractCollection]\nkeys: [AbstractSet, AbstractCollection]\nsortedKeys: [SortedSet, AbstractSet, AbstractCollection]\nvalues: [AbstractCollection]\nrange: [AbstractList, AbstractCollection]\nletters: [AbstractList, AbstractCollection]\ntext: [Constable]\nnumber: [Constable]\nfixed: [RandomAccess]\nlazy: []\nnone: []\nfalse\ntrue\ntrue\ntrue\n[[a:2, b:1]]\nmap\nfalse\nfalse\n[a:2, b:1]\n[a:2, b:1]\ntrue\n1\n1..3\n[a:2, b:1]\n[1, 2]\n[a:2, b:1]\n[2]\ngroovy.lang.MissingMethodException\norg.codehaus.groovy.runtime.typehandling.GroovyCastException\ntrue\ntrue\nfalse\n[[a:2, b:1]]\nb\nclass java.util.LinkedHashMap$LinkedKeySet\n",
+  "ending": {
+    "status": "completed"
+  }
+}

@@ -573,10 +573,11 @@ pub fn is_case(host: &mut dyn Host, case: Value, value: Value) -> Result<bool> {
     }
     let heap = host.heap();
     if let Value::Class(class) = case {
-        return Ok(match value {
-            Value::Class(other) => other.extends(class),
-            _ => value.is(heap, class),
-        });
+        let from = match value {
+            Value::Class(other) => Some(other),
+            _ => value.class(heap),
+        };
+        return from.map_or(Ok(false), |from| host.is_subclass(from, class));
     }
     match heap.object(case) {
         Some(Object::Instance(_)) if let Some(kind) = heap.java_collection(case) => {

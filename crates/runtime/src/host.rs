@@ -37,6 +37,9 @@ pub trait Host {
     /// [`release`](Self::release).
     fn keep(&mut self, value: Value);
 
+    /// Whether a class is `above` or below it, also if only Java knows that.
+    fn is_subclass(&self, class: Class, above: Class) -> Result<bool>;
+
     /// How many values are kept.
     fn kept(&self) -> usize;
 
@@ -136,6 +139,9 @@ impl Host for Plain {
     }
     fn properties(&mut self, _: Value) -> Result<Vec<(String, Value)>> {
         unimplemented!("properties")
+    }
+    fn is_subclass(&self, class: Class, above: Class) -> Result<bool> {
+        Ok(class.extends(above))
     }
     fn keep(&mut self, _: Value) {}
     fn kept(&self) -> usize {

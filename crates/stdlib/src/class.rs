@@ -144,7 +144,8 @@ pub(crate) fn call_static(
         }
         ("isInstance", [value]) => {
             let from = value.class(host.heap());
-            Some(Value::Boolean(from.is_some_and(|from| from.extends(class))))
+            let is_instance = from.map_or(Ok(false), |from| host.is_subclass(from, class));
+            Some(Value::Boolean(is_instance?))
         }
         ("isCase", [value]) => {
             let found = rustgroovy_runtime::is_case(host, Value::Class(class), *value)?;

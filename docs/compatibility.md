@@ -75,7 +75,8 @@ Refused with an error for now:
   `map.toString()` where Java and Groovy show different text (`println map` works)
 - collections more than 500 levels deep in each other
 - calls where Java knows more interfaces of an argument than there are here, for
-  example a list for a parameter of the type `Serializable`
+  example a list for a parameter of the type `Serializable`; in the same way, a script
+  method for such a type if another one has as many parameters, or if it takes any number
 - objects of other subclasses of `Number`, such as `AtomicInteger`, and of other
   classes that are a `CharSequence`
 - passing some exceptions that the script created to Java, for example an

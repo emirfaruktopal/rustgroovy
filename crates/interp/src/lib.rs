@@ -390,6 +390,22 @@ impl Host for Interpreter<'_> {
         self.list_properties(object)
     }
 
+    fn is_subclass(&self, class: Class, above: Class) -> Result<bool> {
+        if class.extends(above) {
+            return Ok(true);
+        }
+        let Some(java) = &self.state.java else {
+            return Ok(false);
+        };
+        match (class.element(), above.element()) {
+            (Some(item), Some(above)) if !item.is_primitive() && !above.is_primitive() => {
+                self.is_subclass(item, above)
+            }
+            _ if above.is_java() => java.is_only_there(above, class),
+            _ => Ok(false),
+        }
+    }
+
     fn keep(&mut self, value: Value) {
         if let Value::Object(_) = value {
             self.kept.push(value);

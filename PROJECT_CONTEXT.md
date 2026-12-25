@@ -241,9 +241,10 @@ Verified on 2026-12-22:
   the same unless these methods have side effects.
 - **Classes of views and iterators:** an entry of a `HashMap` always has the class
   `HashMap$Node`, but in Java it is a `HashMap$TreeNode` where many keys share a place;
-  the `keySet()` of an immutable map has the class of the one of a `LinkedHashMap`; and
-  with `--classpath`, `treeMap instanceof SortedMap`, `treeMap.keySet() instanceof
-  SortedSet` and `list instanceof AbstractList` are false. Found on 2026-12-25, not fixed.
+  and the `keySet()` of an immutable map has the class of the one of a `LinkedHashMap`.
+  Found on 2026-12-25, not fixed.
+- **`"${x}" instanceof GroovyObject` is false**, but true in Groovy. Found on 2026-12-25,
+  not fixed.
 - **A closure of `subList(...).unique { }` that changes the list** is called more
   often than in Groovy before the same `ConcurrentModificationException`.
 - **Refused, but an exception in Groovy:** `[x] as Set contains x` is reported as not
@@ -456,6 +457,20 @@ licenses and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-25** — With `--classpath`, types that only Java has are recognised above classes that
+  exist here: `treeMap instanceof SortedMap` and `list instanceof RandomAccess` are true. The
+  same holds for `in`, `switch`, `isInstance`, `grep`, casts, typed variables, parameters,
+  arrays and categories. Before, checks answered `false` and calls could reach the wrong
+  method without saying so. `Host::is_subclass` asks the JVM once for each pair of classes;
+  `Class::extends` alone only knows the classes here. How close a class is to such a type is
+  not known, so a choice between several methods with as many parameters is refused, as is
+  collecting arguments in an array of such a type. The new case `jvm/type_checks` was recorded
+  with Groovy. On Linux: fmt and clippy clean, 129 tests passed, 216 of 216 cases passed with
+  the debug and the release build, also with `--always-collect` and with Java 17, and `verify`
+  found nothing stale. A loop of nothing but type checks takes about 7% longer. Several runs
+  of the cases at the same time disturb each other, because `scripts/organize_files` uses a
+  fixed directory.
 
 - **2026-12-25** — A website in `web/`: Home, Blog with three posts, Docs with seven pages, and
   a link to GitHub. `web/` is a Git repository of its own, pushed to

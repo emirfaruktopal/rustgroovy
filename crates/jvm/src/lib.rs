@@ -182,12 +182,39 @@ impl Jvm {
                 let found = state.is_above(param, arg);
                 state.checked(found)?
             }
-            // The JVM does not have a class of the script.
+            // The JVM does not have the classes of the script and of Groovy, but
+            // maybe those above them.
+            [Ok(_), Err(_)] if state.failure.is_none() => {
+                drop(state);
+                let is_above = self.is_above_parents(param, arg)?;
+                state = self.state.borrow_mut();
+                is_above
+            }
             _ if state.failure.is_none() => false,
             [Err(fault), _] | [_, Err(fault)] => return Err(fault),
         };
         state.above.insert((param, arg), is_above);
         Ok(is_above)
+    }
+
+    fn is_above_parents(&self, param: Class, arg: Class) -> Result<bool> {
+        let hidden = match arg {
+            Class::IntRange
+            | Class::NumberRange
+            | Class::ObjectRange
+            | Class::EmptyRange
+            | Class::Tuple2 => self.class("java.util.AbstractList"),
+            Class::LazyMap => self.class("java.util.AbstractMap"),
+            Class::GroupList => Some(Class::ArrayList),
+            _ => None,
+        };
+        let parents = hidden.into_iter().chain(arg.superclass());
+        for parent in parents.chain(arg.interfaces().iter().copied()) {
+            if parent.extends(param) || self.is_only_there(param, parent)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Whether it is worth looking for objects that are not used anymore.
@@ -302,9 +329,11 @@ impl Jvm {
         }
         let found = self.find(state, class.name());
         let found = state.checked(found)?;
-        let class = match class {
-            Class::TreeSet => found.unwrap_or(class),
-            _ => class,
+        // Some classes here do not go by their name, such as the one of a key set.
+        // A class of the script only shares its name with the one in the JVM.
+        let class = match class.index() {
+            None => found.unwrap_or(class),
+            Some(_) => class,
         };
         let number = state.numbers.get(&class);
         number.copied().ok_or_else(|| {

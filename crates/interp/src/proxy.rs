@@ -61,7 +61,7 @@ impl Interpreter<'_> {
         if params.len() > 1 && casts.any(|(_, class)| class.is_abstract()) {
             return self.refuse("a cast that chooses between several methods");
         }
-        let choice = choose(params, &self.arguments(start));
+        let choice = self.choose_for(params, &self.arguments(start))?;
         if let Choice::Method(index) = choice
             && self.has_casts(start)
         {
@@ -71,6 +71,52 @@ impl Interpreter<'_> {
             }
         }
         Ok(choice)
+    }
+
+    /// Like [`choose`], but asks Java about its classes among the parameters.
+    fn choose_for(&self, methods: &[&[Class]], args: &[Argument]) -> Result<Choice> {
+        let mut known: Vec<Vec<Class>> = Vec::new();
+        for (index, params) in methods.iter().enumerate() {
+            if let Some(item) = params.last().and_then(|last| last.element()) {
+                for class in args
+                    .iter()
+                    .skip(params.len() - 1)
+                    .filter_map(|arg| arg.class)
+                {
+                    if !class.extends(item) && self.is_subclass(class, item)? {
+                        let (class, item) = (class.name(), item.name());
+                        return self.refuse(&format!("collecting {class} in an array of {item}"));
+                    }
+                }
+            }
+            for (at, (param, arg)) in params.iter().zip(args).enumerate() {
+                let Some(class) = arg.class else { continue };
+                if class.extends(*param) || !self.is_subclass(class, *param)? {
+                    continue;
+                }
+                // How close the class is to the parameter is not known here.
+                if methods
+                    .iter()
+                    .filter(|other| other.len() == params.len())
+                    .count()
+                    > 1
+                {
+                    let (class, param) = (class.name(), param.name());
+                    return self.refuse(&format!(
+                        "choosing between methods for {class} if one takes {param}"
+                    ));
+                }
+                if known.is_empty() {
+                    known = methods.iter().map(|params| params.to_vec()).collect();
+                }
+                known[index][at] = Class::Object;
+            }
+        }
+        if known.is_empty() {
+            return Ok(choose(methods, args));
+        }
+        let known: Vec<&[Class]> = known.iter().map(|params| &params[..]).collect();
+        Ok(choose(&known, args))
     }
 
     /// Makes a call with arguments from `start` on, some of which are written as
@@ -216,7 +262,7 @@ impl Interpreter<'_> {
             .iter()
             .map(|arg| self.argument(*arg))
             .collect();
-        let chosen = match choose(&params, &args) {
+        let chosen = match self.choose_for(&params, &args)? {
             Choice::Method(index) => Some(&demands[index]),
             Choice::None => None,
             Choice::Ambiguous => {

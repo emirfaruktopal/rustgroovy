@@ -22,7 +22,7 @@ pub fn cast(host: &mut dyn Host, value: Value, class: Class) -> Result<Value> {
             _ => Ok(Value::Null),
         };
     };
-    if from.extends(class.boxed()) {
+    if host.is_subclass(from, class.boxed())? {
         return Ok(value);
     }
     check_java(host, from, class)?;
@@ -430,7 +430,10 @@ pub fn convert_as(host: &mut dyn Host, value: Value, class: Class) -> Result<Val
     let boxed = class.boxed();
     let is_collection = from.extends(Class::Collection);
     let copies = is_collection && boxed == Class::List && !from.extends(Class::List);
-    if from.extends(boxed) && !copies && !(is_collection && boxed.extends(Class::HashSet)) {
+    if host.is_subclass(from, boxed)?
+        && !copies
+        && !(is_collection && boxed.extends(Class::HashSet))
+    {
         return Ok(value);
     }
     if boxed == Class::Boolean {
