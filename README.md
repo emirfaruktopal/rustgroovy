@@ -10,7 +10,7 @@
 [![Documentation](https://img.shields.io/docsrs/rustgroovy)](https://docs.rs/rustgroovy)
 [![crates.io](https://img.shields.io/crates/v/rustgroovy)](https://crates.io/crates/rustgroovy)
 [![Dependencies](https://deps.rs/crate/rustgroovy/latest/status.svg)](https://deps.rs/crate/rustgroovy)
-[![Open in Gitpod](https://img.shields.io/badge/Open%20in-Gitpod-1d76db?logo=gitpod)](https://gitpod.io/#https://github.com/emirfaruktopal/rustgroovy)
+[![Open in GitHub Codespaces](https://img.shields.io/badge/Open%20in-GitHub%20Codespaces-1d76db?logo=github)](https://codespaces.new/emirfaruktopal/rustgroovy)
 
 A Groovy interpreter written in Rust that runs scripts without a JVM.
 
