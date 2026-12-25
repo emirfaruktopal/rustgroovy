@@ -457,6 +457,11 @@ licenses and the name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-25** — Badges at the top of the README. The one for CI shows only the Linux job,
+  because the whole workflow counts as failed while GitHub has no macOS runner. "Open in
+  Gitpod" leads to Ona, the successor of Gitpod; that a workspace starts there was not tried.
+  All images load. Only documentation changed.
+
 - **2026-12-25** — Published `0.1.11` on GitHub and, from the same tag `v0.1.11`, on crates.io.
   The files of the draft were tried first: both programs passed 215 of 215 cases, the one for
   Windows only in the workflow. The program installed from crates.io passed 215 of 215 cases, a
