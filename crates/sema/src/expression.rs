@@ -337,18 +337,37 @@ impl Resolver<'_> {
         Ok(Some(Expr { kind, span }))
     }
 
-    /// The field behind `this.name`, and whether it is final.
+    /// The field behind `this.name`, or behind `Name.name` in the class `Name`,
+    /// and whether it is final.
     fn this_field(&self, expr: &ast::Expr) -> Option<(Variable, bool)> {
-        let (ast::ExprKind::Property { object, name, .. }
-        | ast::ExprKind::Attribute { object, name, .. }) = &expr.kind
+        let (ast::ExprKind::Property {
+            object,
+            name,
+            access,
+        }
+        | ast::ExprKind::Attribute {
+            object,
+            name,
+            access,
+        }) = &expr.kind
         else {
             return None;
         };
-        if object.kind != ast::ExprKind::This || matches!(self.current, Parent::Closure(_)) {
+        if matches!(self.current, Parent::Closure(_)) {
             return None;
         }
-        let field = self.own_field(self.context.class?, name)?;
-        let fits = !self.context.is_static || matches!(field.0, Variable::Static(..));
+        let index = self.context.class?;
+        let is_this = object.kind == ast::ExprKind::This;
+        if !is_this {
+            let class = self.classes[index].class;
+            let is_own = *access != Access::Spread && self.qualified_class(object) == Some(class);
+            if !is_own || self.is_trait(class) {
+                return None;
+            }
+        }
+        let field = self.own_field(index, name)?;
+        let needs_static = self.context.is_static || !is_this;
+        let fits = !needs_static || matches!(field.0, Variable::Static(..));
         fits.then_some(field)
     }
 

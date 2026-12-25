@@ -198,8 +198,8 @@ threads, Gradle and Jenkins.
 
 Last verified on 2026-12-25 on Linux: fmt and clippy clean; `cargo test
 --workspace` 129 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 209 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 209 verified, 0 stale. Everything up to `51cd32f` also
+`--always-collect`, and with the release build) 210 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 210 verified, 0 stale. Everything up to `51cd32f` also
 passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -244,8 +244,9 @@ Verified on 2026-12-22:
   often than in Groovy before the same `ConcurrentModificationException`.
 - **Refused, but an exception in Groovy:** `[x] as Set contains x` is reported as not
   supported here; Apache Groovy throws `MissingPropertyException` at run time.
-- **Getters added through `metaClass`:** a static one (`Name.metaClass.static.getX`) is not
-  used for reading `Name.x`, and setting a property that has only an added getter throws a
+- **Properties added through `metaClass`:** an added static setter is not used for
+  `Name.x = value`; `object.Abc` does not find an added `getAbc`; `Name.@x` works after adding a
+  static `getX`; and setting a property that has only an added getter throws a
   `MissingPropertyException`, not a `ReadOnlyPropertyException`. Found on 2026-12-25, not
   fixed.
 - **Overriding methods:** a method that returns something incompatible with the one it
@@ -439,6 +440,17 @@ licenses and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-25** — `Name.x` now calls a getter that `metaClass.static` added
+  (`read_added_static` in `meta.rs`), before categories and the members of the class. One added
+  to a superclass or interface is refused: Groovy finds it only if the class was not used
+  before. Two related defects had to be corrected with it. In the code of a class, `Name.x` is
+  now its static field, as `this.x` already was (`this_field` in `expression.rs`); before, a
+  `static getX()` or `setX()` of the class was called. Changing a metaclass now initializes the
+  class. New case: `objects/meta_class_static_getters`. On Linux: fmt and clippy clean, 129
+  tests passed, 210 of 210 cases passed with the debug and the release build, also with
+  `--always-collect`, and `cargo conformance verify` found no stale record. The scripts of
+  `cargo speed` were within 3 % of `0.1.7`. Not run in CI yet.
 
 - **2026-12-25** — Published `0.1.7` on GitHub and, from the same tag `v0.1.7`, on crates.io.
   The files of the draft were tried first: both programs passed 209 of 209 cases, the one for

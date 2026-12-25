@@ -1,5 +1,16 @@
 # Changes
 
+## Unreleased
+
+Corrected to match Groovy:
+
+- After `Name.metaClass.static.getX = { ... }` or `isX`, `Name.x` calls the closure. For a
+  subclass of `Name`, this is reported as not supported, because Groovy's result depends on
+  whether the subclass was used before.
+- In the code of a class `Name`, `Name.x` reads and sets its static field `x` directly, also
+  if the class has a `static getX()` or `setX()`. Closures still use the methods.
+- Adding something to the `metaClass` of a class runs its static initializers.
+
 ## 0.1.7 (2026-12-25)
 
 Corrected to match Groovy:

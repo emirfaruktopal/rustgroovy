@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use rustgroovy_runtime::{
     Class, ClosureKind, Handle, Heap, Object, Result, Value, capitalized, decapitalized,
+    other_spelling,
 };
 use rustgroovy_sema::hir;
 
@@ -88,6 +89,7 @@ struct Added {
     /// The closures that read properties, by the names of the properties. Of a
     /// value, `getName` and `isName`, Groovy reads what was added last.
     getters: HashMap<String, Value>,
+    static_getters: HashMap<String, Value>,
 }
 
 impl Meta {
@@ -100,8 +102,11 @@ impl Meta {
         let added = self.classes.values().chain(self.objects.values());
         let added = added.flat_map(|added| {
             let closures = added.methods.values().chain(added.statics.values());
-            let values = added.properties.values().chain(added.getters.values());
-            closures.flatten().chain(values)
+            let getters = added.getters.values().chain(added.static_getters.values());
+            closures
+                .flatten()
+                .chain(added.properties.values())
+                .chain(getters)
         });
         added.chain(self.values.values()).copied()
     }
@@ -166,6 +171,9 @@ impl Interpreter<'_> {
         if function.is_none() && (is_static || !is_class) {
             return self.refuse("adding a property with a value to this metaclass");
         }
+        if let Some((index, true)) = self.own_class(target) {
+            self.initialize(index)?;
+        }
         let state = &mut *self.state;
         if let Value::Class(class @ Class::Defined(_)) = target
             && !state.meta.classes.contains_key(&class)
@@ -189,11 +197,14 @@ impl Interpreter<'_> {
             added.properties.insert(name.to_owned(), value);
             return Ok(());
         };
-        if !is_static
-            && function.overloads.iter().any(Vec::is_empty)
+        if function.overloads.iter().any(Vec::is_empty)
             && let Some(property) = read_by(name)
         {
-            added.getters.insert(property, value);
+            let getters = match is_static {
+                true => &mut added.static_getters,
+                false => &mut added.getters,
+            };
+            getters.insert(property, value);
         }
         let methods = match is_static {
             true => &mut added.statics,
@@ -276,6 +287,49 @@ impl Interpreter<'_> {
             _ => None,
         };
         Ok(Some(set.copied().unwrap_or(start)))
+    }
+
+    /// Reads a property of a class with a getter that `metaClass.static` added.
+    /// Returns `None` if none was added.
+    pub(crate) fn read_added_static(&mut self, class: Class, name: &str) -> Result<Option<Value>> {
+        if self.state.meta.classes.is_empty() {
+            return Ok(None);
+        }
+        match self.added_static_getter(class, name)? {
+            Some(getter) => {
+                let start = self.stack.len();
+                self.run_added(Value::Class(class), getter, start).map(Some)
+            }
+            None => Ok(None),
+        }
+    }
+
+    /// The added getter of a class. Refuses those of classes above, unless a
+    /// closer one declares the property itself.
+    fn added_static_getter(&self, class: Class, name: &str) -> Result<Option<Value>> {
+        let classes = &self.state.meta.classes;
+        let other = other_spelling(name);
+        for above in superclasses(class) {
+            let getter = classes.get(&above).and_then(|added| {
+                let getters = &added.static_getters;
+                getters.get(name).or_else(|| getters.get(other.as_deref()?))
+            });
+            if let Some(&getter) = getter {
+                if above != class {
+                    // Groovy's result depends on whether it used the class before.
+                    return self.refuse(
+                        "a static getter that metaClass added to a superclass or interface",
+                    );
+                }
+                return Ok(Some(getter));
+            }
+            if let (Some(index), Some(above)) = (class.index(), above.index())
+                && self.declares_static(index, above, name)
+            {
+                return Ok(None);
+            }
+        }
+        Ok(None)
     }
 
     /// Whether `metaClass` added a setter for an object.

@@ -176,6 +176,11 @@ impl Interpreter<'_> {
         if name == "metaClass" {
             return self.meta_class(receiver);
         }
+        if let Value::Class(class) = receiver
+            && let Some(value) = self.read_added_static(class, name)?
+        {
+            return Ok(value);
+        }
         if let Some(value) = self.read_category(receiver, name)? {
             return Ok(value);
         }

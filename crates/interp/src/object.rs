@@ -995,6 +995,14 @@ impl<'a> Interpreter<'a> {
             || self.visible_field(index, name, only_static).is_some()
     }
 
+    /// Whether a class finds a static property in the class `above`.
+    pub(crate) fn declares_static(&self, index: usize, above: usize, name: &str) -> bool {
+        let getter = self.getter(index, name, true);
+        let field = self.visible_field(index, name, true);
+        getter.is_some_and(|(class, _)| class == above)
+            || field.is_some_and(|(class, ..)| class == above)
+    }
+
     /// Reads a property of an object or class of the script. Returns `None`
     /// for other values.
     pub(crate) fn read_member(&mut self, receiver: Value, name: &str) -> Result<Option<Value>> {

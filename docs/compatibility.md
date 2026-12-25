@@ -196,8 +196,12 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
   causes.
 - If `propertyMissing` throws the `MissingPropertyException` of the property that was read,
   and that has a setter, Apache Groovy says that it is write-only instead.
-- After `Name.metaClass.static.getX = { ... }`, `Name.x` does not find the property. Apache
-  Groovy calls the closure.
+- After `Name.metaClass.static.setX = { ... }`, `Name.x = value` does not call the closure.
+  Apache Groovy calls it.
+- After `Name.metaClass.getAbc = { ... }`, `object.Abc` does not find the property, only
+  `object.abc` does. Apache Groovy finds both.
+- After `metaClass.static` added `getX` for a static property `x`, `Name.@x` still reads the
+  field. Apache Groovy throws a `MissingFieldException`.
 - Setting a property for which `metaClass` added only a getter throws a
   `MissingPropertyException`. Apache Groovy throws a `ReadOnlyPropertyException`.
 - A class with a property `boolean x` is accepted if its superclass or interface has a

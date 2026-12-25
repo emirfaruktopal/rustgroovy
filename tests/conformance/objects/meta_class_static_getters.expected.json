@@ -1,0 +1,7 @@
+{
+  "script_hash": "7c419685accd66f2",
+  "stdout": "before: no property\nget: get\nvariable: [get, get, get, [get, hiding]]\nobject: no property\nsubclass: hiding\nis: is\nboth: [is, of the object]\none parameter: no property\noptional: optional 1\ndelegate: Empty\nname: renamed\ncapital letters: [capital, other]\nown members: [added, added, 2]\nchanged: added\ninterface: interface\nenum: [enum, RED]\nconstant: RED\nlibrary: [library, 2147483647]\n[[1, 1, 1, 1, [method]], 3, 3, method]\n[[3, 3, 3, 3, [added]], 5, 5, added]\nnot yet\nfirst\nsecond\nchanged\nvalue\n",
+  "ending": {
+    "status": "completed"
+  }
+}
