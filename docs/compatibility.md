@@ -196,10 +196,10 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
   causes.
 - If `propertyMissing` throws the `MissingPropertyException` of the property that was read,
   and that has a setter, Apache Groovy says that it is write-only instead.
-- A property `boolean x` in a class with its own `Boolean isX()` or `def isX()` has no
-  `getX()` here, `isX()` is always the method of the class, and `toJson` leaves out `x`.
-  Apache Groovy adds `getX()` and `isX()` for the property. For a property `Boolean x` and
-  a `boolean isX()`, `object.x` reads the property here and calls `isX()` in Apache Groovy.
+- After `object.metaClass.isX = { ... }`, `object.x` does not call the closure. Apache Groovy
+  calls it, as for `getX`.
+- A class with a property `boolean x` is accepted if its superclass or interface has a
+  `Boolean isX()`. Apache Groovy reports a compile error.
 - A constructor may use an earlier parameter in the default value of a later one, as in
   `T(int a = 2, int b = a * 3)`, also as the first values of properties with `@Canonical` or
   `@TupleConstructor`. Apache Groovy reports a compile error.

@@ -399,6 +399,12 @@ impl<'a> Interpreter<'a> {
     /// The methods with this name that the code that runs can call on an
     /// object or class, those of subclasses first.
     pub(crate) fn methods(&self, index: usize, name: &str, only_static: bool) -> Rc<Methods> {
+        self.look_up(index, name, only_static, false)
+    }
+
+    /// Finds methods and keeps what it found, with `keep_none` also that there
+    /// are none.
+    fn look_up(&self, index: usize, name: &str, only_static: bool, keep_none: bool) -> Rc<Methods> {
         let asked = (only_static, self.class);
         let known = &mut self.methods.borrow_mut()[index];
         if let Some(lookups) = known.get(name)
@@ -410,7 +416,7 @@ impl<'a> Interpreter<'a> {
         let in_library = !own.is_empty() && has_library_method(self.code(index).class, name);
         let methods = Rc::new(Methods { own, in_library });
         // Scripts can make up any number of names that no method has.
-        if !methods.own.is_empty() {
+        if keep_none || !methods.own.is_empty() {
             let lookups = known.entry(name.to_owned()).or_default();
             lookups.push((asked, methods.clone()));
         }
@@ -428,7 +434,11 @@ impl<'a> Interpreter<'a> {
             let Some(other) = class.index() else {
                 continue;
             };
-            for (number, method) in self.code(other).methods.iter().enumerate() {
+            // A class can also declare the method of a property with another return
+            // type. Groovy prefers the one of the property.
+            let methods = self.code(other).methods.iter().enumerate();
+            let (getters, others): (Vec<_>, Vec<_>) = methods.partition(|(_, m)| is_getter(m));
+            for (number, method) in getters.into_iter().chain(others) {
                 // Private methods are those of the sender if it is in the chain.
                 let private_ok = match sender_in_chain {
                     true => sender == Some(other),
@@ -757,7 +767,16 @@ impl<'a> Interpreter<'a> {
             .and_then(|index| self.code(index).class.superclass());
         if let Some(above) = above.and_then(Class::index) {
             let only_static = matches!(receiver, Value::Class(_));
-            let candidates = &self.methods(above, name, only_static).own;
+            let methods = self.methods(above, name, only_static);
+            let mut candidates = &methods.own;
+            // Unlike other calls, this one prefers what the class declares to the
+            // getter of a property.
+            let declared = self.declared_instead(candidates);
+            if let Some(declared) = &declared
+                && self.stack.len() == start
+            {
+                candidates = declared;
+            }
             if let Some(value) =
                 self.call_candidates(receiver, candidates, true, name, start, false)?
             {
@@ -765,6 +784,22 @@ impl<'a> Interpreter<'a> {
             }
         }
         self.call_library(receiver, name, start)
+    }
+
+    /// The method without parameters that a class declares next to the getter of a
+    /// property with the same name.
+    fn declared_instead(&self, candidates: &[MethodRef]) -> Option<Vec<MethodRef>> {
+        let methods = |class| &self.code(class).methods;
+        let &(class, getter) = candidates
+            .iter()
+            .find(|&&(class, number)| is_getter(&methods(class)[number]))?;
+        let name = &methods(class)[getter].function.name;
+        let number = methods(class).iter().position(|method| {
+            method.action == Action::Run
+                && method.function.name == *name
+                && method.function.overloads.iter().any(Vec::is_empty)
+        })?;
+        Some(vec![(class, number)])
     }
 
     /// The class of `this` if all its methods with this name are static. Groovy
@@ -879,13 +914,14 @@ impl<'a> Interpreter<'a> {
             function.overloads.iter().any(Vec::is_empty)
         };
         let get = self.methods(index, &format!("get{name}"), only_static);
-        get.own.iter().copied().find(no_params).or_else(|| {
-            let is = self.methods(index, &format!("is{name}"), only_static);
-            is.own.iter().copied().filter(no_params).find(|&(c, m)| {
-                let returns = self.code(c).methods[m].function.returns;
-                returns == hir::Returns::Value(Class::PrimitiveBoolean)
-            })
-        })
+        let get = get.own.iter().copied().find(no_params);
+        // Most properties have no `isName()`, and there are only so many getters.
+        let is = self.look_up(index, &format!("is{name}"), only_static, get.is_some());
+        let is = is.own.iter().copied().filter(no_params).find(|&(c, m)| {
+            let returns = self.code(c).methods[m].function.returns;
+            returns == hir::Returns::Value(Class::PrimitiveBoolean)
+        });
+        is.or(get)
     }
 
     /// What reading a property of an object does, in the order of
@@ -1423,6 +1459,11 @@ pub(crate) fn superclasses(class: Class) -> Vec<Class> {
 fn same_params(a: &hir::Function, b: &hir::Function) -> bool {
     let classes = |f: &hir::Function| f.params.iter().map(|p| p.class).collect::<Vec<_>>();
     classes(a) == classes(b)
+}
+
+/// Whether a property made this method to read it.
+fn is_getter(method: &hir::Method) -> bool {
+    matches!(method.action, Action::Get(_))
 }
 
 fn is_record(class: Class) -> bool {

@@ -1,0 +1,7 @@
+{
+  "script_hash": "0038b624682664d7",
+  "stdout": "Wrapper: true true true true {\"x\":true}\nUntyped: true true true true {\"x\":true}\nEmpty: true true true true {\"x\":true}\nSame: false missing false false {\"x\":false}\nGetter: getter getter missing getter {\"x\":\"getter\"}\nFixed: true true true true {\"x\":true}\nFlag: false true false false {\"x\":false}\nText: false text false false {\"x\":false}\nBoth: false getter false false {\"x\":false}\nNoFlag: true true false true {\"x\":true}\nBelow: false true false false {\"x\":false}\nLater: false true false false {\"x\":false}\n[true, true, true, false, getter, true, false, false, false, true, false, false]\n[false, true, true, true, true]\n[false, false, true, false]\n[true, true, false, true, false]\n5\n[true, true, true]\n[false, false, true]\n[false, missing]\n[false, missing]\n[false, false]\n[false, true]\n[Point(true), false]\n",
+  "ending": {
+    "status": "completed"
+  }
+}

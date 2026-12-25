@@ -1379,14 +1379,6 @@ fn add_accessors(
     field: &Field,
 ) {
     let name = capitalized(&field.name);
-    let accepts = |methods: &[hir::Method], name: &str, count: usize| {
-        methods.iter().any(|method| {
-            method.function.name == name
-                && method.is_static == is_static
-                && method.function.params.len() == count
-                && (count == 1 || method.function.returns != hir::Returns::Void)
-        })
-    };
     let method = |name: String, returns, params: Vec<hir::Param>, action| hir::Method {
         function: hir::Function {
             class: Some(index),
@@ -1407,8 +1399,24 @@ fn add_accessors(
         format!("set{name}"),
     );
     let is_boolean = field.class == Class::PrimitiveBoolean;
-    let has_getter = accepts(methods, &get, 0) || (is_boolean && accepts(methods, &is, 0));
-    let has_setter = accepts(methods, &set, 1);
+    let gets = |name: &str, fits: fn(hir::Returns) -> bool| {
+        methods.iter().any(|method| {
+            let function = &method.function;
+            function.name == name
+                && function.overloads.iter().any(Vec::is_empty)
+                && fits(function.returns)
+        })
+    };
+    let has_getter = gets(&get, |returns| returns != hir::Returns::Void)
+        || is_boolean
+            && gets(&is, |returns| {
+                returns == hir::Returns::Value(Class::PrimitiveBoolean)
+            });
+    let has_setter = methods.iter().any(|method| {
+        method.function.name == set
+            && method.is_static == is_static
+            && method.function.params.len() == 1
+    });
     if !has_getter {
         let returns = hir::Returns::Value(field.class);
         methods.push(method(get, returns, Vec::new(), Action::Get(slot)));

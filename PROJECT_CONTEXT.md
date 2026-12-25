@@ -194,10 +194,10 @@ approves each step before it starts:
 Out of scope: `@Grab`, extending Java classes, closures called from other
 threads, Gradle and Jenkins.
 
-Last verified on 2026-12-24 on Linux: fmt and clippy clean; `cargo test
+Last verified on 2026-12-25 on Linux: fmt and clippy clean; `cargo test
 --workspace` 129 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 207 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 207 verified, 0 stale. Everything up to `b0716a5` also
+`--always-collect`, and with the release build) 208 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 208 verified, 0 stale. Everything up to `b0716a5` also
 passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -242,11 +242,8 @@ Verified on 2026-12-22:
   often than in Groovy before the same `ConcurrentModificationException`.
 - **Refused, but an exception in Groovy:** `[x] as Set contains x` is reported as not
   supported here; Apache Groovy throws `MissingPropertyException` at run time.
-- **A property `boolean x` next to `Boolean isX()` or `def isX()`** gets no accessors here,
-  but Groovy adds `getX()` and `isX()`. So `isX()` gives the result of the script's method
-  instead of the field, `getX()` is missing, and `toJson` leaves out `x`.
-  For a property `Boolean x` next to `boolean isX()`, `object.x` reads the field, but
-  Groovy calls `isX()`. Found on 2026-12-24, not fixed.
+- **`isX` added through `metaClass`** is not used for reading `object.x`, only an added `getX`
+  is (`meta.rs`, `read_added`). Found on 2026-12-25, not fixed.
 - **Overriding methods:** a method that returns something incompatible with the one it
   replaces is accepted in some cases that Groovy's compiler rejects, and a static getter that
   hides an inherited one is rejected although Groovy accepts it. Found on 2026-12-24, not
@@ -436,6 +433,18 @@ licenses and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-25** — Corrected properties next to an `isX()` of the class. `boolean x` gets
+  `getX()` and `isX()` unless the class has a `getX()` or an `isX()` that returns `boolean`
+  (`add_accessors`), so a class can now have two methods `isX()`. As in Groovy, calls prefer
+  the one of the property (`find_methods`), and `super.isX()` the declared one
+  (`declared_instead`). Reading `object.x` prefers `boolean isX()` to `getX()` (`getter`),
+  which was wrong in more cases than known, for example with an inherited `isX()`. That a
+  getter has no `isX()` is now remembered; without that, reads of `object."$name"` were
+  38 % slower. They are now about 5 % slower than in `0.1.5`, and the scripts of `cargo speed`
+  are within 6 %. New case: `core/boolean_properties`. On Linux: fmt and clippy clean, 129
+  tests passed, 208 of 208 cases passed with the debug and the release build, also with
+  `--always-collect`, and `cargo conformance verify` found no stale record. Not run in CI yet.
 
 - **2026-12-25** — Published `0.1.5` on crates.io from the tag `v0.1.5`, after the release on
   GitHub on 2026-12-24. The files of the draft were tried first: both programs passed 207 of 207

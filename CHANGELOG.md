@@ -1,5 +1,14 @@
 # Changes
 
+## Unreleased
+
+Corrected to match Groovy:
+
+- A property `boolean x` gets `getX()` and `isX()` also if the class declares `isX()` with
+  another return type, for example `Boolean`. `toJson` left out such a property.
+- `object.x` calls a method `boolean isX()` even if there is a `getX()`, for example that of
+  a property `Boolean x`.
+
 ## 0.1.5 (2026-12-24)
 
 New:
