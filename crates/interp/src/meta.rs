@@ -4,7 +4,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use rustgroovy_runtime::{Class, ClosureKind, Handle, Heap, Object, Result, Value, capitalized};
+use rustgroovy_runtime::{
+    Class, ClosureKind, Handle, Heap, Object, Result, Value, capitalized, decapitalized,
+};
 use rustgroovy_sema::hir;
 
 use crate::Interpreter;
@@ -83,6 +85,9 @@ struct Added {
     statics: HashMap<String, Vec<Value>>,
     /// Properties and the values that objects start with.
     properties: HashMap<String, Value>,
+    /// The closures that read properties, by the names of the properties. Of a
+    /// value, `getName` and `isName`, Groovy reads what was added last.
+    getters: HashMap<String, Value>,
 }
 
 impl Meta {
@@ -95,7 +100,8 @@ impl Meta {
         let added = self.classes.values().chain(self.objects.values());
         let added = added.flat_map(|added| {
             let closures = added.methods.values().chain(added.statics.values());
-            closures.flatten().chain(added.properties.values())
+            let values = added.properties.values().chain(added.getters.values());
+            closures.flatten().chain(values)
         });
         added.chain(self.values.values()).copied()
     }
@@ -179,9 +185,16 @@ impl Interpreter<'_> {
             _ => unreachable!("metaclasses belong to classes and objects"),
         };
         let Some(function) = function else {
+            added.getters.remove(name);
             added.properties.insert(name.to_owned(), value);
             return Ok(());
         };
+        if !is_static
+            && function.overloads.iter().any(Vec::is_empty)
+            && let Some(property) = read_by(name)
+        {
+            added.getters.insert(property, value);
+        }
         let methods = match is_static {
             true => &mut added.statics,
             false => &mut added.methods,
@@ -223,13 +236,17 @@ impl Interpreter<'_> {
         let Some((number, _)) = self.choose_variant(functions, start, &[])? else {
             return Ok(None);
         };
-        let Some(mut closure) = closures[number].as_closure(&self.state.heap).cloned() else {
+        self.run_added(receiver, closures[number], start).map(Some)
+    }
+
+    fn run_added(&mut self, receiver: Value, closure: Value, start: usize) -> Result<Value> {
+        let Some(mut closure) = closure.as_closure(&self.state.heap).cloned() else {
             unreachable!("only closures are added as methods")
         };
         closure.delegate = receiver;
         let closure = self.state.heap.allocate(Object::Closure(Box::new(closure)));
         self.kept.push(closure);
-        self.call_closure(closure, start, "doCall").map(Some)
+        self.call_closure(closure, start, "doCall")
     }
 
     /// Reads a property that was added for the receiver, or calls an added
@@ -243,15 +260,16 @@ impl Interpreter<'_> {
         if self.state.meta.is_empty() || matches!(receiver, Value::Class(_)) {
             return Ok(None);
         }
-        let getter = format!("get{}", capitalized(name));
-        if let Some(value) = self.call_added(receiver, &getter, self.stack.len(), has_own)? {
-            return Ok(Some(value));
-        }
-        let Some(start) = self.find_added(receiver, false, has_own, |added| {
-            added.properties.get(name).copied()
-        })?
-        else {
-            return Ok(None);
+        let found = self.find_added(receiver, false, has_own, |added| {
+            let getter = added.getters.get(name).map(|&closure| (closure, true));
+            getter.or_else(|| added.properties.get(name).map(|&value| (value, false)))
+        })?;
+        let start = match found {
+            None => return Ok(None),
+            Some((getter, true)) => {
+                return self.run_added(receiver, getter, self.stack.len()).map(Some);
+            }
+            Some((value, false)) => value,
         };
         let set = match receiver {
             Value::Object(handle) => self.state.meta.values.get(&(handle, name.to_owned())),
@@ -373,6 +391,15 @@ impl Interpreter<'_> {
             ),
         }
     }
+}
+
+/// The property that a method with this name reads if it takes no arguments.
+fn read_by(method: &str) -> Option<String> {
+    let name = method
+        .strip_prefix("get")
+        .or_else(|| method.strip_prefix("is"))?;
+    let property = decapitalized(name);
+    (!name.is_empty() && capitalized(&property) == name).then_some(property)
 }
 
 /// The function of a closure that was added through `metaClass`.

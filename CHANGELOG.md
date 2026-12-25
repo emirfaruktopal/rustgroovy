@@ -1,5 +1,13 @@
 # Changes
 
+## Unreleased
+
+Corrected to match Groovy:
+
+- After `metaClass.isX = { ... }`, `object.x` calls the closure, as for `getX`.
+- If `metaClass` adds more than one of `getX`, `isX` and a value for `x`, `object.x` uses the
+  one that was added last. Closures with required or variable parameters no longer count.
+
 ## 0.1.6 (2026-12-25)
 
 Corrected to match Groovy:

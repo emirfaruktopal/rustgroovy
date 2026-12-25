@@ -1,0 +1,7 @@
+{
+  "script_hash": "aea53243278492be",
+  "stdout": "[added, added, true, added, added, added, [added]]\n[added, false]\ntrue\nit is allowed\n[named, named]\nbefore: no property\nis: is\nsubclass: is\nget after is: get\nis after get: is again\nvalue after is: value\nget after value: get again\nobject: single\none parameter: no property\none parameter of get: no property\nmany: no property\noptional: optional 1\ntwo methods: none\ncapital letters: capital\n[true, false]\n[1, a]\n",
+  "ending": {
+    "status": "completed"
+  }
+}
