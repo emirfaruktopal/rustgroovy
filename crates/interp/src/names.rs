@@ -305,6 +305,11 @@ impl Interpreter<'_> {
         if name == "metaClass" {
             return self.refuse("replacing a metaclass");
         }
+        if let Value::Class(class) = receiver
+            && self.write_added_static(class, name, value)?
+        {
+            return Ok(());
+        }
         if self.write_category(receiver, name, value)? {
             return Ok(());
         }

@@ -870,7 +870,7 @@ impl<'a> Interpreter<'a> {
 
     /// The field with this name that the code that runs can see: the number
     /// of the class whose statics hold it, its slot, and whether it is static.
-    fn visible_field(
+    pub(crate) fn visible_field(
         &self,
         index: usize,
         name: &str,

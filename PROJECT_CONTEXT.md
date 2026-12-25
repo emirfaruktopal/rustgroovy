@@ -199,8 +199,8 @@ threads, Gradle and Jenkins.
 
 Last verified on 2026-12-25 on Linux: fmt and clippy clean; `cargo test
 --workspace` 129 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 210 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 210 verified, 0 stale. Everything up to `265b2c3` also
+`--always-collect`, and with the release build) 211 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 211 verified, 0 stale. Everything up to `265b2c3` also
 passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -245,8 +245,8 @@ Verified on 2026-12-22:
   often than in Groovy before the same `ConcurrentModificationException`.
 - **Refused, but an exception in Groovy:** `[x] as Set contains x` is reported as not
   supported here; Apache Groovy throws `MissingPropertyException` at run time.
-- **Properties added through `metaClass`:** an added static setter is not used for
-  `Name.x = value`; `object.Abc` does not find an added `getAbc`; `Name.@x` works after adding a
+- **Properties added through `metaClass`:** `object.Abc` does not find an added `getAbc`;
+  `Name.@x` works after adding a
   static `getX`; and setting a property that has only an added getter throws a
   `MissingPropertyException`, not a `ReadOnlyPropertyException`. Found on 2026-12-25, not
   fixed.
@@ -442,6 +442,16 @@ licenses and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-25** — `Name.x = value` now calls a setter that `metaClass.static` added
+  (`write_added_static` in `meta.rs`), before categories and the members of the class. Before,
+  a static field `x` was set without a message. As in Groovy, the setter that was added last is
+  used, and the value is converted to its parameter. One added to a superclass or interface is
+  refused like the getters, unless the class has the field or setter itself. New case:
+  `objects/meta_class_static_setters`. On Linux: fmt and clippy clean, 129 tests passed, 211 of
+  211 cases passed with the debug and the release build, also with `--always-collect`, and
+  `cargo conformance verify` found no stale record. The scripts of `cargo speed` were within
+  4 % of `0.1.8`. Not run in CI yet.
 
 - **2026-12-25** — Published `0.1.8` on GitHub and, from the same tag `v0.1.8`, on crates.io.
   The files of the draft were tried first: both programs passed 210 of 210 cases, the one for

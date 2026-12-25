@@ -1,5 +1,14 @@
 # Changes
 
+## Unreleased
+
+Corrected to match Groovy:
+
+- After `Name.metaClass.static.setX = { ... }`, `Name.x = value` calls the closure and converts
+  the value to its parameter. Before, the value was set in the static field `x` without calling
+  it, or the property was not found. For a subclass of `Name`, this is reported as not
+  supported, because Groovy's result depends on whether the subclass was used before.
+
 ## 0.1.8 (2026-12-25)
 
 Corrected to match Groovy:

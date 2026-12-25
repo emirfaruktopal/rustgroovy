@@ -1,0 +1,7 @@
+{
+  "script_hash": "5f888df56cc9aa73",
+  "stdout": "before: MissingPropertyException\nset 1 on Empty\nset: 1\nset null on Empty\nnull: null\nset 2 on Empty\nset 3 on Empty\nvariable: 3\nset 4 on Empty\ncall: null\nobject: MissingPropertyException\nread: MissingPropertyException\nown setter: 7\nsubclass: 6\nset new\nfield: field\nset new\ntyped field: 1\nobject with field: object\nset 5\nset 2\nchange: 1\nset 1\nmethod: 1\nint 3\nint 2\nint 97\nint: a\nint null: GroovyCastException\ntext 3\ntext 2\ntext null\ntext: null\nlist [1, 2]\nlist: GroovyCastException\nnone: MissingPropertyException\ntwo: MissingPropertyException\n1 2\noptional: 1\nmany [1]\nmany: 1\nit 1\nimplicit: 1\n[6, 6]\nobject 1\nof the object: MissingPropertyException\ncapital 1\nother 2\ncapital letters: MissingPropertyException\ninterface 1\nenum 2\nlibrary 3\nset 2\nset 3\n1\n",
+  "ending": {
+    "status": "completed"
+  }
+}
