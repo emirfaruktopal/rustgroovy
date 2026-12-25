@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.10"
+version = "0.1.11"
 edition = "2024"
 rust-version = "1.100"
 license = "Apache-2.0"
@@ -11,16 +11,16 @@ repository = "https://github.com/emirfaruktopal/rustgroovy"
 
 [workspace.dependencies]
 # The parts only fit together in the same version, so each release changes these too.
-rustgroovy-ast = { version = "=0.1.10", path = "crates/ast" }
-rustgroovy-diagnostics = { version = "=0.1.10", path = "crates/diagnostics" }
-rustgroovy-interp = { version = "=0.1.10", path = "crates/interp" }
-rustgroovy-jvm = { version = "=0.1.10", path = "crates/jvm" }
-rustgroovy-lexer = { version = "=0.1.10", path = "crates/lexer" }
-rustgroovy-parser = { version = "=0.1.10", path = "crates/parser" }
-rustgroovy-regex = { version = "=0.1.10", path = "crates/regex" }
-rustgroovy-runtime = { version = "=0.1.10", path = "crates/runtime" }
-rustgroovy-sema = { version = "=0.1.10", path = "crates/sema" }
-rustgroovy-stdlib = { version = "=0.1.10", path = "crates/stdlib" }
+rustgroovy-ast = { version = "=0.1.11", path = "crates/ast" }
+rustgroovy-diagnostics = { version = "=0.1.11", path = "crates/diagnostics" }
+rustgroovy-interp = { version = "=0.1.11", path = "crates/interp" }
+rustgroovy-jvm = { version = "=0.1.11", path = "crates/jvm" }
+rustgroovy-lexer = { version = "=0.1.11", path = "crates/lexer" }
+rustgroovy-parser = { version = "=0.1.11", path = "crates/parser" }
+rustgroovy-regex = { version = "=0.1.11", path = "crates/regex" }
+rustgroovy-runtime = { version = "=0.1.11", path = "crates/runtime" }
+rustgroovy-sema = { version = "=0.1.11", path = "crates/sema" }
+rustgroovy-stdlib = { version = "=0.1.11", path = "crates/stdlib" }
 
 annotate-snippets = "0.12.18"
 chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
