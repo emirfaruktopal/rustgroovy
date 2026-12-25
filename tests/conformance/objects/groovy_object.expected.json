@@ -1,0 +1,7 @@
+{
+  "script_hash": "d96d4939cbabfc71",
+  "stdout": "base true true true\nlower true true true\nboth true true true\ndeep true true true\ntagged true true true\nred true true true\nblue true true true\nbroken true true true\nanonymous true true true\npoint false false false\nstring true true true\nclosure true true true\nscript true true true\njson true true true\ntext false false false\nnumber false false false\nlist false false false\nmap false false false\nrange false false false\nlibrary false false false\nnone false false false\ntrue\nfalse\nfalse\nbase GroovyObject\nlower GroovyObject\nboth GroovyObject\ndeep GroovyObject\ntagged GroovyObject\nred GroovyObject\nblue GroovyObject\nbroken GroovyObject\nanonymous GroovyObject\npoint Object\nstring GroovyObject\nclosure GroovyObject\nscript GroovyObject\njson GroovyObject\ntext Object\nnumber Object\nlist Object\nmap Object\nrange Object\nlibrary Object\nnone Object\n[GroovyObject, GroovyObject, Comparable, Comparable]\nOther\nGroovyObject\nGroovyObject\nScript\nRunnable\nGroovyObjectString\n1\ntrue\ntrue\nCannot cast object 'x' with class 'java.lang.String' to class 'groovy.lang.GroovyObject'\n",
+  "ending": {
+    "status": "completed"
+  }
+}

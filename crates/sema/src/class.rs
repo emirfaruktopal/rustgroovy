@@ -291,10 +291,7 @@ impl Resolver<'_> {
             ClassKind::Enum => Class::named("java.lang.Enum"),
             _ => Some(superclass.map_or(Class::Object, |(class, _)| class)),
         };
-        let mut interfaces: Vec<_> = interfaces.iter().map(|(class, _)| *class).collect();
-        if info.kind == ClassKind::Enum {
-            interfaces.push(Class::Comparable);
-        }
+        let interfaces = interfaces.iter().map(|(class, _)| *class).collect();
         let definition = Definition {
             name: info.full_name.clone(),
             simple_name: info.name.clone(),

@@ -233,7 +233,8 @@ const DISTANCES: [(Class, [u64; 20]); 10] = [
 ];
 
 fn distance(param: Class, arg: Argument) -> u64 {
-    if arg.class == Some(param) {
+    // The class of a script is one below `Script`.
+    if arg.class == Some(param) && param != Class::Script {
         return 0;
     }
     let params = arg.params;
@@ -284,9 +285,8 @@ fn longest_way(class: Class, interface: Class) -> Option<u64> {
     }
     let interfaces = class.interfaces().iter();
     let direct = interfaces.filter_map(|above| Some(longest_way(*above, interface)? + 1));
-    // Going to a superclass does not count.
     let above = class.superclass();
-    let inherited = above.and_then(|above| longest_way(above, interface));
+    let inherited = above.and_then(|above| Some(longest_way(above, interface)? + 1));
     direct.chain(inherited).max()
 }
 
@@ -301,6 +301,11 @@ fn interface_distance(class: Class, interface: Class) -> u64 {
     };
     if interface.is_serializable()
         && let Some(steps) = class.serializable()
+    {
+        return steps;
+    }
+    if interface.is_groovy_object()
+        && let Some(steps) = class.groovy_object()
     {
         return steps;
     }
@@ -346,9 +351,10 @@ fn interface_distance(class: Class, interface: Class) -> u64 {
     }
 }
 
-/// The same for the type of a parameter, which can be `Closure` itself.
+/// The same for the type of a parameter, which can be `Closure` or `Script`
+/// itself.
 fn superclasses_of_type(class: Class) -> u64 {
-    superclasses(class) - u64::from(class == Class::Closure)
+    superclasses(class) - u64::from(matches!(class, Class::Closure | Class::Script))
 }
 
 /// How many classes are above the class of a value.
@@ -365,8 +371,8 @@ fn superclasses(class: Class) -> u64 {
         Class::LinkedHashSet => 4,
         Class::GString | Class::HashMap | Class::TreeMap | Class::Values | Class::MapEntry => 2,
         Class::StringBuffer | Class::StringBuilder => 2,
-        // Every closure has a class of its own.
-        Class::Closure => 3,
+        // Every closure and script has a class of its own.
+        Class::Closure | Class::Script => 3,
         class if class.is_number() && class != Class::Number => 2,
         class if class.element().is_some() => 1,
         Class::Defined(_) => 1 + class.superclass().map_or(0, superclasses),

@@ -637,6 +637,7 @@ impl Class {
                     || self.interfaces().iter().any(|i| i.extends(other))
                     || (other.is_serializable() && self.serializable().is_some())
                     || (other.is_cloneable() && self.implements_cloneable())
+                    || (other.is_groovy_object() && self.groovy_object().is_some())
             }
         }
     }
@@ -668,6 +669,32 @@ impl Class {
                     | Self::LinkedHashSet
                     | Self::TreeSet
             )
+    }
+
+    /// Whether this is `groovy.lang.GroovyObject` itself.
+    pub(crate) fn is_groovy_object(self) -> bool {
+        matches!(self, Self::Defined(definition) if definition.name == "groovy.lang.GroovyObject")
+    }
+
+    /// For a class whose objects are a `GroovyObject`, how many classes and
+    /// interfaces up that is.
+    pub(crate) fn groovy_object(self) -> Option<u64> {
+        match self {
+            Self::GString | Self::JsonBuilder | Self::JsonDelegate => Some(2),
+            // Every script and closure has a class of its own.
+            Self::GStringImpl | Self::Script | Self::Closure => Some(3),
+            Self::Defined(definition)
+                if definition.index.is_some()
+                    && definition.kind != ClassKind::Interface
+                    && !definition.is_record =>
+            {
+                Some(match definition.superclass {
+                    Some(above @ Self::Defined(_)) => above.groovy_object().unwrap_or(0) + 1,
+                    above => above.and_then(Self::groovy_object).unwrap_or(1),
+                })
+            }
+            _ => None,
+        }
     }
 
     /// Whether this is `java.io.Serializable` itself.

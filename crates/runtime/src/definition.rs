@@ -102,7 +102,8 @@ fn read(line: &'static str, known: &[Class]) -> Option<Definition> {
         _ => ClassKind::Class,
     };
     let above = above.split(',').filter(|name| *name != "-");
-    let find = |name: &str| known.iter().copied().find(|class| class.name() == name);
+    let known = known.iter().chain(&[Class::Comparable]);
+    let find = |name: &str| known.clone().copied().find(|class| class.name() == name);
     let above = above.map(find).collect::<Option<Vec<_>>>()?;
     let (interfaces, classes) = above.iter().partition(|class| class.is_interface());
     let classes: Vec<Class> = classes;

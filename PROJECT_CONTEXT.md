@@ -243,8 +243,6 @@ Verified on 2026-12-22:
   `HashMap$Node`, but in Java it is a `HashMap$TreeNode` where many keys share a place;
   and the `keySet()` of an immutable map has the class of the one of a `LinkedHashMap`.
   Found on 2026-12-25, not fixed.
-- **`"${x}" instanceof GroovyObject` is false**, but true in Groovy. Found on 2026-12-25,
-  not fixed.
 - **A closure of `subList(...).unique { }` that changes the list** is called more
   often than in Groovy before the same `ConcurrentModificationException`.
 - **Refused, but an exception in Groovy:** `[x] as Set contains x` is reported as not
@@ -457,6 +455,17 @@ licenses and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-25** — Objects of script classes, enums, the script itself, `GString` and
+  `JsonBuilder` are a `GroovyObject`, as in Groovy; before, only closures were. Records, and
+  the classes of Java, are not. `Class::groovy_object` also says how many steps away it is, so
+  that the same method is chosen. Three distances were wrong and are corrected with numbers
+  from Groovy's `MetaClassHelper`: each superclass on the way to an interface is a step,
+  `Comparable` belongs to `Enum` and not to each enum, and the class of a script is one below
+  `Script`. Of 221 calls with overloads, all chose the same method as Groovy, except for 14
+  that are ambiguous there and refused here. The new case `objects/groovy_object` was recorded
+  with Groovy. On Linux: fmt and clippy clean, 129 tests passed, 217 of 217 cases passed with
+  the debug and the release build, also with `--always-collect`.
 
 - **2026-12-25** — With `--classpath`, types that only Java has are recognised above classes that
   exist here: `treeMap instanceof SortedMap` and `list instanceof RandomAccess` are true. The
