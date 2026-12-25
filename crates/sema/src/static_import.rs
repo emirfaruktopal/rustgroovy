@@ -222,6 +222,6 @@ impl Resolver<'_> {
 }
 
 /// Whether a method with this many parameters could take the arguments.
-fn fits(params: usize, is_rest: bool, args: usize) -> bool {
+pub(crate) fn fits(params: usize, is_rest: bool, args: usize) -> bool {
     params == args || is_rest && args + 1 >= params
 }

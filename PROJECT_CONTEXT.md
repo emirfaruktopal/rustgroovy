@@ -200,8 +200,8 @@ threads, Gradle and Jenkins.
 
 Last verified on 2026-12-25 on Linux: fmt and clippy clean; `cargo test
 --workspace` 129 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 211 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 211 verified, 0 stale. Everything up to `a898c68` also
+`--always-collect`, and with the release build) 212 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 212 verified, 0 stale. Everything up to `a898c68` also
 passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -252,9 +252,12 @@ Verified on 2026-12-22:
   `MissingPropertyException`, not a `ReadOnlyPropertyException`. Found on 2026-12-25, not
   fixed.
 - **Overriding methods:** a method that returns something incompatible with the one it
-  replaces is accepted in some cases that Groovy's compiler rejects, and a static getter that
-  hides an inherited one is rejected although Groovy accepts it. Found on 2026-12-24, not
+  replaces is accepted in some cases that Groovy's compiler rejects. Found on 2026-12-24, not
   fixed.
+- **Static methods that are hidden:** `docs/compatibility.md` lists what still differs
+  (`super.f()`, `this.&f`, traits, `metaClass`, the REPL) and what is refused. Also,
+  `static toString()` without parameters is refused, but works in Groovy, and an enum with its
+  own `static valueOf(String)` uses that one, while Groovy ignores it. Found on 2026-12-25.
 - **Similarity to the source of OpenJDK (GPL):** a comparison on 2026-12-23 found that
   three functions of `crates/stdlib/src/time_format.rs` followed it closely. They were
   rewritten on 2026-12-24 without that source. A comparison with tag `jdk-27-ga` on the
@@ -444,6 +447,17 @@ licenses and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-25** — A static method may now hide any inherited method, except in the two cases
+  that `docs/compatibility.md` lists as refused (`check_methods` in `sema/src/class.rs`).
+  Before, one with another return type, over a final method or over a method of objects was an
+  error. Comparing this with Groovy showed that `f()` without a receiver was wrong when a
+  subclass hides `f`: Groovy chooses the method when it compiles the call. The resolver does the
+  same now (`hidden_static`), but only if a subclass has a method with that name, so other calls
+  keep their fast path. New case: `objects/static_hiding`. On Linux: fmt and clippy clean, 129
+  tests passed, 212 of 212 cases passed with the debug and the release build, also with
+  `--always-collect`, and `cargo conformance verify` found no stale record. The speed was not
+  measured, because the interpreter did not change. Not yet run in CI.
 
 - **2026-12-25** — Published `0.1.9` on GitHub and, from the same tag `v0.1.9`, on crates.io.
   The files of the draft were tried first: both programs passed 211 of 211 cases, the one for

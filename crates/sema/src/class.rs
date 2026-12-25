@@ -7,6 +7,7 @@ use rustgroovy_runtime::{self as runtime, Class, Definition, capitalized, has_pr
 use crate::expression::unrecorded;
 use crate::hir::{self, Action, Expr, ExprKind, Field, Stmt, Variable};
 use crate::scope::Scope;
+use crate::static_import::fits;
 use crate::{Parent, Resolver, Result, overloads};
 
 /// What is known about a class besides its code.
@@ -679,6 +680,14 @@ impl Resolver<'_> {
                         continue;
                     }
                     replaces = true;
+                    // A static method hides the inherited one, whatever that is.
+                    if method.is_static && other_kind != ClassKind::Trait {
+                        if method.visibility == Visibility::Private {
+                            let feature = "a private static method that hides an inherited one";
+                            return unsupported(feature, span);
+                        }
+                        continue;
+                    }
                     check_returns(
                         method.function.returns,
                         inherited.function.returns,
@@ -690,7 +699,11 @@ impl Resolver<'_> {
                         Visibility::Protected => inherited.visibility == Visibility::Public,
                         Visibility::Private => true,
                     };
-                    if inherited.is_final || weaker || inherited.is_static != method.is_static {
+                    if inherited.is_static && !method.is_static {
+                        let feature = "a method that replaces an inherited static one";
+                        return unsupported(feature, span);
+                    }
+                    if inherited.is_final || weaker || method.is_static {
                         let message = format!("{name}() cannot replace the inherited method");
                         return invalid(message, span);
                     }
@@ -1331,6 +1344,45 @@ impl Resolver<'_> {
             }
         }
         false
+    }
+
+    /// The class whose static method a call without a receiver means, if a
+    /// subclass hides that method. Groovy chooses it when it compiles the call,
+    /// so the class of the object does not matter.
+    pub(crate) fn hidden_static(&self, name: &str, args: &[Expr]) -> Option<Class> {
+        let is_spread = args
+            .iter()
+            .any(|arg| matches!(arg.kind, ExprKind::Spread(_)));
+        let accepts = |method: &&hir::Method| {
+            let params = &method.function.params;
+            let is_rest = params.last().is_some_and(|p| p.class.element().is_some());
+            let mut used = method.function.overloads.iter();
+            method.function.name == name
+                && (is_spread || used.any(|used| fits(used.len(), is_rest, args.len())))
+        };
+        let mut at = self.context.class;
+        while let Some(index) = at {
+            let class = self.classes[index].class;
+            let mut own = vec![class];
+            superclasses(class, &mut own);
+            let own = own.iter().filter_map(|class| class.index());
+            let mut found =
+                own.flat_map(|index| self.classes[index].methods.iter().filter(accepts));
+            if let Some(first) = found.next() {
+                let is_hidden = self.classes.iter().any(|other| {
+                    other.class != class
+                        && other.class.extends(class)
+                        && other
+                            .methods
+                            .iter()
+                            .any(|method| method.function.name == name)
+                });
+                let is_static = first.is_static && found.all(|method| method.is_static);
+                return (is_static && is_hidden && !self.infos[index].is_trait).then_some(class);
+            }
+            at = self.infos[index].outer;
+        }
+        None
     }
 
     /// Whether code without an object can use this name: a static member of

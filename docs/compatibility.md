@@ -202,6 +202,16 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
   field. Apache Groovy throws a `MissingFieldException`.
 - Setting a property for which `metaClass` added only a getter throws a
   `MissingPropertyException`. Apache Groovy throws a `ReadOnlyPropertyException`.
+- In a method of an object, `super.f()` and `super.x` find a static method or getter of the
+  superclass, and `this.&f` one that a subclass hides. Apache Groovy throws a
+  `MissingMethodException` or `MissingPropertyException` for `super`, and `this.&f` means the
+  method of the class that contains it.
+- `f()` in a method of an object, where `f` is static, uses a closure that `metaClass` added to
+  the object, but not one that `metaClass.static` added. In Apache Groovy it is the other way
+  round. A category can replace `f` here, but not there.
+- A static method of a class hides the one of its trait also for calls in the trait.
+- In the REPL, `f()` in a class of an earlier input can call the static method `f` of a
+  subclass that was entered later.
 - A class with a property `boolean x` is accepted if its superclass or interface has a
   `Boolean isX()`. Apache Groovy reports a compile error.
 - A constructor may use an earlier parameter in the default value of a later one, as in
@@ -226,6 +236,8 @@ until they behave the same:
 - a cast to `Object`, `Number` or an interface where it decides which method is
   called, as in `1 + (Object) 2`
 
+- a method of objects that replaces an inherited static one, and a private static method that
+  hides an inherited one
 - changing what a static import brings in with `n++` or `n += 1`. Apache Groovy
   loses the new value or fails to load the class. `n = 1` works.
 - for `@Field`: use in blocks, closures, methods and the REPL; assignments to a final

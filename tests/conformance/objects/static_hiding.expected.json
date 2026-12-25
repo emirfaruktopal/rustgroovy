@@ -1,0 +1,7 @@
+{
+  "script_hash": "787ebdd87d74ccde",
+  "stdout": "[shape, 4, 4]\n[shape, 4, 4]\n[none, 16, [1, 2]]\nshape: one\nsquare: two\n3\n[1, two, two]\n[none, 1, shape[], shape[1, 2]]\n[none, 1]\n[none]\n[shape, shape]\n[none, none]\nnone\n[none, 1, shape[], shape[1, 2]]\n[16, two]\n[16]\n[4, 4]\n[none, none]\nnone\n[none, 1, shape[], shape[1, 2]]\n[[1, 2], two]\n[[1, 2]]\n[4, 4]\n[none, none]\nnone\n[[none, shape], [none, shape], [none, shape]]\n[16, [1, 2]]\n[16, 16, 4]\n[instance, instance, 2, final]\n[7, 7, area 2, static]\n[7, area 3, static, 7]\n",
+  "ending": {
+    "status": "completed"
+  }
+}

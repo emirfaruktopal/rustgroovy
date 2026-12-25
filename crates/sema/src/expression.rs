@@ -535,8 +535,19 @@ impl Resolver<'_> {
             });
         }
         if self.context.class.is_some() {
-            let functions = Vec::new();
             let name = name.to_owned();
+            if !matches!(self.current, Parent::Closure(_))
+                && let Some(class) = self.hidden_static(&name, &args)
+            {
+                let kind = ExprKind::Class(class);
+                return Ok(ExprKind::CallMethod {
+                    object: Box::new(Expr { kind, span }),
+                    name,
+                    args,
+                    access: Access::Plain,
+                });
+            }
+            let functions = Vec::new();
             return Ok(ExprKind::Call {
                 name,
                 functions,

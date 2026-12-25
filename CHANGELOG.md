@@ -1,5 +1,16 @@
 # Changes
 
+## Unreleased
+
+Corrected to match Groovy:
+
+- A static method may hide an inherited method that returns something else, is final or
+  belongs to objects, for example `static int getX()` over `static String getX()`. Before, this
+  was refused. `@Override` is accepted on it.
+- If a subclass has a static method `f()` too, `f()` in a method of the superclass calls the
+  one of the superclass, also for objects of the subclass. Before, it called the other one.
+  `this.f()` and calls in closures still depend on the object.
+
 ## 0.1.9 (2026-12-25)
 
 Corrected to match Groovy:
