@@ -1,5 +1,22 @@
 # Changes
 
+## 0.1.12 (2026-12-25)
+
+Corrected to match Groovy:
+
+- Objects of script classes, enums, the script itself, `GString` and `JsonBuilder` are a
+  `GroovyObject`. Before, `instanceof GroovyObject` was false for them, and variables and
+  parameters of this type did not accept them. Records are not a `GroovyObject`.
+- Calls of a method with several versions reach the same one as in Groovy in more cases. An
+  interface that a superclass names is further away than one that the class itself names, an
+  enum is closer to its own interfaces than to `Comparable`, and `f(GroovyObject)` is closer to
+  the script than `f(Script)`. Scripts with such methods may now call another one than before.
+- With `--classpath`, values can be checked against types that only Java has, such as
+  `treeMap instanceof SortedMap` or `list instanceof RandomAccess`. The same holds for `in`,
+  `switch`, `isInstance`, `grep`, casts, and the types of variables, parameters and array items.
+  Before, the checks were false. If a script has several methods with as many parameters and
+  one of them takes such a type, the call is reported as not supported.
+
 ## 0.1.11 (2026-12-25)
 
 Corrected to match Groovy:
