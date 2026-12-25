@@ -457,6 +457,17 @@ licenses and the name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-25** — A website in `web/`: Home, Blog with three posts, Docs with seven pages, and
+  a link to GitHub. `web/` is a Git repository of its own, pushed to
+  `emirfaruktopal/rustgroovyweb` (private), and must not be added to this one. The site is not
+  hosted anywhere yet. It is a static site made with Astro and TypeScript, has its own
+  dependencies, and does not touch the Rust workspace. A home page that was already there was
+  kept and split into shared parts. It imports nothing from outside `web/`. The Groovy examples
+  of the blog and the docs show the output of `0.1.11`; it equals the output of Groovy except
+  for the two that show a refusal. The Rust examples were compiled and run. `npm run build`
+  reports no errors, no link is broken, and no page is wider than a screen of 320 pixels. Tried
+  only in the browser of the Claude app.
+
 - **2026-12-25** — Badges at the top of the README. The one for CI shows only the Linux job,
   because the whole workflow counts as failed while GitHub has no macOS runner. "Open in
   GitHub Codespaces" replaced a badge for Gitpod, because its successor Ona accepts no new
