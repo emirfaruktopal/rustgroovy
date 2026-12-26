@@ -1,5 +1,20 @@
 # Changes
 
+## 0.1.16 (2026-12-26)
+
+New:
+
+- Classes have the properties `canonicalName`, `typeName`, `packageName`, `enum`, `interface`
+  and `primitive`, and the getters of these, such as `isEnum()`. Classes of the script also
+  have `superclass` and `interfaces`.
+
+Corrected to match Groovy:
+
+- A property of `java.lang.Class` that is not supported, such as `Name.package`, is refused for
+  classes of the script. Before, it threw a `MissingPropertyException`.
+- The class of an enum constant with a body has its number as `simpleName`, for example `1`.
+  Before, it was empty.
+
 ## 0.1.15 (2026-12-26)
 
 Corrected to match Groovy:
