@@ -1,5 +1,15 @@
 # Changes
 
+## 0.1.15 (2026-12-26)
+
+Corrected to match Groovy:
+
+- The static initializers of a class run only when one of its static fields or methods is used
+  or an object is made. Before, `Name.simpleName`, a property or method that does not exist,
+  and `use(Name)` ran them too.
+- Using a static member of a superclass through a subclass, for example `Below.f()`, runs only
+  the static initializers of the superclass. Before, it also ran those of the subclass.
+
 ## 0.1.14 (2026-12-26)
 
 Corrected to match Groovy:
