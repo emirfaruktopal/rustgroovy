@@ -1,8 +1,9 @@
 //! Properties and variables, with the rules by which closures find them.
 
 use rustgroovy_runtime::{
-    Class, Closure, ClosureKind, Fault, Object, Result, Value, class_name, has_property,
-    missing_property, missing_variable, other_spelling, script_has_property,
+    Class, Closure, ClosureKind, Fault, Object, Result, Value, capitalized, class_name,
+    has_library_method, has_property, missing_property, missing_variable, other_spelling,
+    read_only_property, script_has_property,
 };
 use rustgroovy_sema::hir::Variable;
 use rustgroovy_stdlib::{closure_property, get_property, set_closure_property, set_property};
@@ -190,7 +191,7 @@ impl Interpreter<'_> {
         if let Some(class) = self.java_class(receiver) {
             return self.read_java(receiver, class, name);
         }
-        let has_own = |this: &Self| has_library_property(this, receiver, name);
+        let has_own = |this: &Self, name: &str| has_library_property(this, receiver, name);
         if let Some(value) = self.read_added(receiver, name, &has_own)? {
             return Ok(value);
         }
@@ -323,6 +324,16 @@ impl Interpreter<'_> {
         if self.write_added(receiver, name, value, &has_own)? {
             return Ok(());
         }
+        if self.has_added_getter(receiver, name)?
+            && let Some(class) = receiver.class(&self.state.heap)
+            && !has_library_method(class, &format!("set{}", capitalized(name)))
+        {
+            let class = match receiver {
+                Value::Class(class) => class,
+                _ => class,
+            };
+            return Err(read_only_property(class, name));
+        }
         set_property(self, receiver, name, value)
     }
 
@@ -332,9 +343,9 @@ impl Interpreter<'_> {
         }
         let [first, second] = self.targets(closure);
         match self.write_property(first, name, value) {
-            Err(fault) if is_missing_property(&fault) && second != Value::Null => self
+            Err(fault) if is_not_writable(&fault) && second != Value::Null => self
                 .write_property(second, name, value)
-                .map_err(|other| match is_missing_property(&other) {
+                .map_err(|other| match is_not_writable(&other) {
                     true => fault,
                     false => other,
                 }),
@@ -347,6 +358,18 @@ impl Interpreter<'_> {
 fn has_library_property(this: &Interpreter<'_>, receiver: Value, name: &str) -> bool {
     let class = receiver.class(&this.state.heap);
     class.is_some_and(|class| has_property(class, name))
+}
+
+/// Whether a property could not be set, so that Groovy tries the next object.
+pub(crate) fn is_not_writable(fault: &Fault) -> bool {
+    let is_read_only = matches!(
+        fault,
+        Fault::Exception {
+            class: "groovy.lang.ReadOnlyPropertyException",
+            ..
+        }
+    );
+    is_read_only || is_missing_property(fault)
 }
 
 pub(crate) fn is_missing_property(fault: &Fault) -> bool {

@@ -8,15 +8,15 @@ use rustgroovy_ast::Visibility;
 use rustgroovy_runtime::{
     Array, Choice, Class, ClassKind, Fault, Instance, Object, Result, Value, capitalized, cast,
     cast_argument, decapitalized, entry_value, has_library_method, has_method, items_of,
-    library_overloads, missing_in_class, missing_in_object, other_spelling, to_text, type_list,
-    write_only_property,
+    library_overloads, missing_in_class, missing_in_object, other_spelling, read_only_property,
+    to_text, type_list, write_only_property,
 };
 use rustgroovy_sema::hir::{self, Action, OUTER_FIELD};
 use rustgroovy_stdlib::{call_method, get_property};
 
 use crate::bytecode::{Member, takes_registers};
 use crate::call::{signatures, sorted_by};
-use crate::names::is_missing_property;
+use crate::names::{is_missing_property, is_not_writable};
 use crate::{Interpreter, default_value};
 
 /// A method as the number of its class and its own number there.
@@ -1016,7 +1016,7 @@ impl<'a> Interpreter<'a> {
         {
             return Ok(Some(value));
         }
-        let has_own = |this: &Self| this.has_member_property(index, name, is_class);
+        let has_own = |this: &Self, name: &str| this.has_member_property(index, name, is_class);
         if let Some(value) = self.read_added(receiver, name, &has_own)? {
             return Ok(Some(value));
         }
@@ -1178,6 +1178,10 @@ impl<'a> Interpreter<'a> {
             single.map(|used| function.params[used[0]].class)
         });
         let (first, second) = (params.next(), params.next());
+        // An added getter hides several setters, but not a single one.
+        if second.is_some() && self.has_added_getter(receiver, name)? {
+            return Err(read_only_property(self.code(index).class, name));
+        }
         // Groovy only converts the value if there is no other setter.
         let value = match (first, second) {
             (Some(class), None) => cast(self, value, class)?,
@@ -1208,12 +1212,11 @@ impl<'a> Interpreter<'a> {
                 return Ok(true);
             }
         }
-        if field.is_some() || self.getter(index, name, is_class).is_some() {
-            let class = self.code(index).class.name();
-            return Err(Fault::exception(
-                "groovy.lang.ReadOnlyPropertyException",
-                format!("Cannot set read-only property: {name} for class: {class}"),
-            ));
+        if field.is_some()
+            || self.getter(index, name, is_class).is_some()
+            || self.has_added_getter(receiver, name)?
+        {
+            return Err(read_only_property(self.code(index).class, name));
         }
         self.write_missing(receiver, index, is_class, name, value)
     }
@@ -1239,7 +1242,7 @@ impl<'a> Interpreter<'a> {
         }
         if let Some(outer) = self.outer(receiver, index) {
             match self.write_property(outer, name, value) {
-                Err(fault) if is_missing_property(&fault) => {}
+                Err(fault) if is_not_writable(&fault) => {}
                 result => return result.map(|()| true),
             }
         }

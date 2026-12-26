@@ -197,12 +197,10 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
   causes.
 - If `propertyMissing` throws the `MissingPropertyException` of the property that was read,
   and that has a setter, Apache Groovy says that it is write-only instead.
-- After `Name.metaClass.getAbc = { ... }`, `object.Abc` does not find the property, only
-  `object.abc` does. Apache Groovy finds both.
+- The "Possible solutions" of a missing property do not name properties that `metaClass`
+  added. Those of Apache Groovy do.
 - After `metaClass.static` added `getX` for a static property `x`, `Name.@x` still reads the
   field. Apache Groovy throws a `MissingFieldException`.
-- Setting a property for which `metaClass` added only a getter throws a
-  `MissingPropertyException`. Apache Groovy throws a `ReadOnlyPropertyException`.
 - In a method of an object, `super.f()` and `super.x` find a static method or getter of the
   superclass, and `this.&f` one that a subclass hides. Apache Groovy throws a
   `MissingMethodException` or `MissingPropertyException` for `super`, and `this.&f` means the

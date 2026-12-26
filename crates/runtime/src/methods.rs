@@ -729,6 +729,13 @@ pub fn write_only_property(class: Class, name: &str) -> Box<Fault> {
     Fault::exception("groovy.lang.MissingPropertyException", message)
 }
 
+/// The exception for setting a property that can only be read.
+pub fn read_only_property(class: Class, name: &str) -> Box<Fault> {
+    let class = class.name();
+    let message = format!("Cannot set read-only property: {name} for class: {class}");
+    Fault::exception("groovy.lang.ReadOnlyPropertyException", message)
+}
+
 /// The exception for a variable that does not exist. `own` lists the fields of
 /// the script.
 pub fn missing_variable(script: &str, own: &[&str], name: &str) -> Box<Fault> {

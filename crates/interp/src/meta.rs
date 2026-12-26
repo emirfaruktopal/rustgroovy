@@ -270,26 +270,34 @@ impl Interpreter<'_> {
     }
 
     /// Reads a property that was added for the receiver, or calls an added
-    /// getter. Returns `None` if neither was added.
+    /// getter, also for `Name` if `name` was added. Returns `None` if neither
+    /// was added.
     pub(crate) fn read_added(
         &mut self,
         receiver: Value,
         name: &str,
-        has_own: &dyn Fn(&Self) -> bool,
+        has_own: &dyn Fn(&Self, &str) -> bool,
     ) -> Result<Option<Value>> {
         if self.state.meta.is_empty() || matches!(receiver, Value::Class(_)) {
             return Ok(None);
         }
-        let found = self.find_added(receiver, false, has_own, |added| {
-            let getter = added.getters.get(name).map(|&closure| (closure, true));
-            getter.or_else(|| added.properties.get(name).map(|&value| (value, false)))
+        let other = other_spelling(name);
+        let names = [Some(name), other.as_deref()].into_iter().flatten();
+        let has_own = |this: &Self| names.clone().any(|name| has_own(this, name));
+        let found = self.find_added(receiver, false, &has_own, |added| {
+            names.clone().find_map(|name| {
+                let getter = added.getters.get(name).map(|&closure| (closure, true));
+                let found =
+                    getter.or_else(|| added.properties.get(name).map(|&value| (value, false)));
+                found.map(|(value, is_getter)| (name, value, is_getter))
+            })
         })?;
-        let start = match found {
+        let (name, start) = match found {
             None => return Ok(None),
-            Some((getter, true)) => {
+            Some((_, getter, true)) => {
                 return self.run_added(receiver, getter, self.stack.len()).map(Some);
             }
-            Some((value, false)) => value,
+            Some((name, value, false)) => (name, value),
         };
         let set = match receiver {
             Value::Object(handle) => self.state.meta.values.get(&(handle, name.to_owned())),
@@ -384,6 +392,25 @@ impl Interpreter<'_> {
         Ok(None)
     }
 
+    /// Whether `metaClass` added a getter for an object, or `metaClass.static`
+    /// one for a class.
+    pub(crate) fn has_added_getter(&self, receiver: Value, name: &str) -> Result<bool> {
+        if self.state.meta.is_empty() {
+            return Ok(false);
+        }
+        let found = match receiver {
+            Value::Class(class) => self.find_added_static(
+                class,
+                |added| added.static_getters.get(name),
+                |this, index, above| this.declares_static(index, above, name),
+            )?,
+            _ => self.find_added(receiver, false, &|_| false, |added| {
+                added.getters.get(name).copied()
+            })?,
+        };
+        Ok(found.is_some())
+    }
+
     /// Whether `metaClass` added a setter for an object.
     pub(crate) fn has_added_setter(&self, receiver: Value, setter: &str) -> Result<bool> {
         if self.state.meta.is_empty() || matches!(receiver, Value::Class(_)) {
@@ -407,19 +434,22 @@ impl Interpreter<'_> {
         if self.state.meta.is_empty() || matches!(receiver, Value::Class(_)) {
             return Ok(false);
         }
-        let setter = format!("set{}", capitalized(name));
-        let top = self.stack.len();
-        self.stack.push(value);
-        let set = self.call_added(receiver, &setter, top, has_own);
-        self.stack.truncate(top);
-        if set?.is_some() {
-            return Ok(true);
-        }
-        let has_setter = self.find_added(receiver, false, has_own, |added| {
-            added.methods.get(&setter).map(drop)
-        })?;
-        if has_setter.is_some() {
-            return self.refuse("converting a value for a setter that metaClass added");
+        // `setName` belongs to `name` and is not called for `Name`.
+        if other_spelling(name).is_none() {
+            let setter = format!("set{}", capitalized(name));
+            let top = self.stack.len();
+            self.stack.push(value);
+            let set = self.call_added(receiver, &setter, top, has_own);
+            self.stack.truncate(top);
+            if set?.is_some() {
+                return Ok(true);
+            }
+            let has_setter = self.find_added(receiver, false, has_own, |added| {
+                added.methods.get(&setter).map(drop)
+            })?;
+            if has_setter.is_some() {
+                return self.refuse("converting a value for a setter that metaClass added");
+            }
         }
         let found = self.find_added(receiver, false, has_own, |added| {
             added.properties.get(name).map(drop)

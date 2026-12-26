@@ -44,8 +44,9 @@ pub use methods::{
     Signature, added_overloads, adds_method, capitalized, decapitalized, has_library_method,
     has_method, has_property, is_assignable, library_overloads, method_params, missing_call,
     missing_function, missing_in_class, missing_in_object, missing_method, missing_property,
-    missing_variable, other_spelling, script_accepts_call, script_has_method, script_has_property,
-    static_member, static_method, takes_interface, type_list, write_only_property,
+    missing_variable, other_spelling, read_only_property, script_accepts_call, script_has_method,
+    script_has_property, static_member, static_method, takes_interface, type_list,
+    write_only_property,
 };
 pub use operators::{
     Operator, binary, bit_not, compare, compare_any, concatenate, integer, integer_divide,

@@ -200,10 +200,10 @@ approves each step before it starts:
 Out of scope: `@Grab`, extending Java classes, closures called from other
 threads, Gradle and Jenkins.
 
-Last verified on 2026-12-25 on Linux: fmt and clippy clean; `cargo test
+Last verified on 2026-12-26 on Linux: fmt and clippy clean; `cargo test
 --workspace` 129 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 217 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 217 verified, 0 stale. Everything up to `f3379f7` also
+`--always-collect`, and with the release build) 218 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 218 verified, 0 stale. Everything up to `f3379f7` also
 passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -248,11 +248,11 @@ Verified on 2026-12-22:
   often than in Groovy before the same `ConcurrentModificationException`.
 - **Refused, but an exception in Groovy:** `[x] as Set contains x` is reported as not
   supported here; Apache Groovy throws `MissingPropertyException` at run time.
-- **Properties added through `metaClass`:** `object.Abc` does not find an added `getAbc`;
-  `Name.@x` works after adding a
-  static `getX`; and setting a property that has only an added getter throws a
-  `MissingPropertyException`, not a `ReadOnlyPropertyException`. Found on 2026-12-25, not
-  fixed.
+- **Properties added through `metaClass`:** `Name.@x` works after adding a static `getX`
+  (found on 2026-12-25), the "Possible solutions" of a missing property do not name added
+  ones, and the constants of an enum do not see what `En.metaClass` adds before the enum was
+  used otherwise, because changing the metaclass creates them first (both found on
+  2026-12-26). Not fixed.
 - **Overriding methods:** a method that returns something incompatible with the one it
   replaces is accepted in some cases that Groovy's compiler rejects. Found on 2026-12-24, not
   fixed.
@@ -348,6 +348,11 @@ licenses and the name (0006), move to register bytecode in parts
   later variables cannot have.
 - **A name with a capital letter is another spelling only for reading**
   (`other_spelling`): `file.Name` finds `getName()`, but `file.Name = x` finds nothing.
+- **A property that `metaClass` added is also read as `Abc`**, even if the class has a field
+  `Abc` itself (`read_added`). A getter that was added makes a property that cannot be set
+  (`has_added_getter`), unless the class has a field or a single setter for it. If a property
+  cannot be set, closures and inner classes try the next object, as for a missing one
+  (`is_not_writable`).
 - **The right side of `a().x = b()` is evaluated before `a()`**, as in Groovy.
 - **A sub list is a view** (`Object::SubList`): it keeps its `ArrayList` and the
   number of changes it knows about, and every use after another change throws
@@ -457,6 +462,17 @@ licenses and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-26** — Properties that `metaClass` adds: after `Name.metaClass.getAbc = { ... }`,
+  `object.Abc` finds the property, and setting it throws a `ReadOnlyPropertyException`, also for
+  `metaClass.static` and for values of the library such as strings and maps. Three things that
+  belong to it changed too: `object.Abc = x` no longer calls an added `setAbc`; an assignment in
+  a closure such as `object.with { x = 1 }` tries the next object if `x` of the first cannot be
+  set; and the same holds for inner classes. Reading `Abc` of an object whose class has or
+  inherits `getAbc`, while `metaClass` added one to a superclass, is now refused, as for `abc`.
+  Case: `objects/meta_class_added_properties`. On Linux: fmt and clippy clean, 129 tests passed,
+  218 of 218 cases passed with the debug and the release build, also with `--always-collect`,
+  and `cargo conformance verify` found no stale record. Not yet run in CI.
 
 - **2026-12-26** — Added `.github/FUNDING.yml` for GitHub Sponsors. The account
   `emirfaruktopal` had no Sponsors profile that day; the owner has to create it before the
