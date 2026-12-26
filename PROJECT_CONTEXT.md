@@ -204,8 +204,8 @@ threads, Gradle and Jenkins.
 
 Last verified on 2026-12-26 on Linux: fmt and clippy clean; `cargo test
 --workspace` 129 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 219 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 219 verified, 0 stale. Everything up to `6a85ebe` also
+`--always-collect`, and with the release build) 220 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 220 verified, 0 stale. Everything up to `6a85ebe` also
 passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -253,9 +253,12 @@ Verified on 2026-12-22:
 - **Properties added through `metaClass`:** `Name.@x` works after adding a static `getX`
   (found on 2026-12-25), and the "Possible solutions" of a missing property do not name added
   ones (found on 2026-12-26). Not fixed.
-- **Static initializers:** reading `Name.simpleName` or `Name.name` of a class of the script
-  runs them, but not in Groovy. If they throw while `metaClass` is changed, the exception is
-  thrown here, while Groovy goes on. Found on 2026-12-26, not fixed.
+- **Static initializers:** if they throw while `metaClass` is changed, the exception is thrown
+  here, while Groovy goes on. Those of a trait run before the ones of the class that implements
+  it, but after them in Groovy. Found on 2026-12-26, not fixed.
+- **Properties of a class of the script:** `Name.interfaces`, `package`, `enum`,
+  `canonicalName`, `typeName` and `properties` throw a `MissingPropertyException`, but exist in
+  Groovy. They should at least be refused. Found on 2026-12-26, not fixed.
 - **Overriding methods:** a method that returns something incompatible with the one it
   replaces is accepted in some cases that Groovy's compiler rejects. Found on 2026-12-24, not
   fixed.
@@ -351,6 +354,10 @@ licenses and the name (0006), move to register bytecode in parts
   later variables cannot have.
 - **A name with a capital letter is another spelling only for reading**
   (`other_spelling`): `file.Name` finds `getName()`, but `file.Name = x` finds nothing.
+- **Static initializers run where a static member is used**, as in Java: `static_value`,
+  `set_static`, `run_method` for static methods, and `construct`. Each initializes the class
+  that declares the member. Looking something up in a class does not run them; only adding to
+  its `metaClass` does.
 - **A property that `metaClass` added is also read as `Abc`**, even if the class has a field
   `Abc` itself (`read_added`). A getter that was added makes a property that cannot be set
   (`has_added_getter`), unless the class has a field or a single setter for it. If a property
@@ -467,6 +474,14 @@ licenses and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-26** — Static initializers of a class of the script now run only when a static field
+  or method is used or an object is made. Before, `Name.simpleName`, a missing property or
+  method, `use(Name)`, and a static member of a superclass ran those of `Name` too. Case:
+  `objects/static_initializers`. On Linux: fmt and clippy clean, 129 tests passed, 220 of 220
+  cases passed with the debug and the release build, also with `--always-collect`, and `cargo
+  conformance verify` found no stale record. A loop of static calls takes as long as before.
+  Not yet run in CI.
 
 - **2026-12-26** — Published `0.1.14` on GitHub and, from the same tag `v0.1.14`, on crates.io.
   The files of the draft were tried first: both programs passed 219 of 219 cases, the one for

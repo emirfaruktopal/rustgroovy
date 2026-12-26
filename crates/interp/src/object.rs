@@ -52,7 +52,8 @@ impl<'a> Interpreter<'a> {
         }
     }
 
-    /// Runs the static initializers of a class unless they ran.
+    /// Runs the static initializers of a class unless they ran. As in Java, only
+    /// its static fields and methods and new objects need them, not its name.
     pub(crate) fn initialize(&mut self, index: usize) -> Result<()> {
         if self.state.statics.len() <= index {
             self.state.statics.resize(index + 1, None);
@@ -76,7 +77,11 @@ impl<'a> Interpreter<'a> {
     }
 
     pub(crate) fn set_static(&mut self, class: usize, slot: usize, value: Value) -> Result<()> {
-        self.initialize(class)?;
+        // The initializers can trigger a collection.
+        self.stack.push(value);
+        let initialized = self.initialize(class);
+        self.stack.pop();
+        initialized?;
         if let Some(values) = &mut self.state.statics[class] {
             values[slot] = value;
         }
@@ -474,9 +479,6 @@ impl<'a> Interpreter<'a> {
         let Some((index, is_class)) = self.own_class(receiver) else {
             return Ok(None);
         };
-        if is_class {
-            self.initialize(index)?;
-        }
         if let Some(value) = self.call_category(receiver, name, start)? {
             return Ok(Some(value));
         }
@@ -708,6 +710,9 @@ impl<'a> Interpreter<'a> {
         start: usize,
     ) -> Result<Value> {
         let method = &self.code(class).methods[number];
+        if method.is_static {
+            self.initialize(class)?;
+        }
         let this = match method.is_static {
             true => Value::Class(self.code(class).class),
             false => receiver,
@@ -1009,9 +1014,8 @@ impl<'a> Interpreter<'a> {
         let Some((index, is_class)) = self.own_class(receiver) else {
             return Ok(None);
         };
-        if is_class {
-            self.initialize(index)?;
-        } else if self.declares(self.code(index).class, "getProperty")
+        if !is_class
+            && self.declares(self.code(index).class, "getProperty")
             && let Some(value) = self.call_hook(receiver, index, "getProperty", name, None)?
         {
             return Ok(Some(value));
@@ -1153,9 +1157,8 @@ impl<'a> Interpreter<'a> {
         let Some((index, is_class)) = self.own_class(receiver) else {
             return Ok(false);
         };
-        if is_class {
-            self.initialize(index)?;
-        } else if self.declares(self.code(index).class, "setProperty")
+        if !is_class
+            && self.declares(self.code(index).class, "setProperty")
             && self
                 .call_hook(receiver, index, "setProperty", name, Some(value))?
                 .is_some()

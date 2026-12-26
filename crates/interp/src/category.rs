@@ -35,7 +35,6 @@ impl Interpreter<'_> {
                 let name = &method.function.name;
                 return self.refuse(&format!("a category with the method {name}"));
             }
-            self.initialize(index)?;
             categories.push(index);
         }
         if !closure.is(&self.state.heap, Class::Closure) {

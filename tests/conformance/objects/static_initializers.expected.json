@@ -1,0 +1,7 @@
+{
+  "script_hash": "c70ec155fb0fd902",
+  "stdout": "name: [Named, Named, Named, Named, Named, Named]\ntext: [class Named, class Named, class Named, [Named]]\ncompared: [false, false, false, false, null]\nmissing: missing\nmissing =: missing\nmissing(): missing\nown: missing\nown =: missing\ninst(): missing\n  Named\nx: 1\n  Field\nfield: 1\n  Written\nwritten: [[3], 5]\nwrong arguments: missing\n  argument\n  Called\ncalled: 1\n  Getter\ngetter: p\n  Setter\n  set 2\nsetter: 2\n  Kept\nclosure: closure\nbefore the call\n  Referred\nreferred: f\n  Made\nmade: true\nnested: 2\ncategory: 1\n  Helper\ncategory method: abab\n  Above\nsuperclass f: f\nsuperclass p: p\nsuperclass x: 1\n  Below\nsubclass: 2\n  Above2\nsuperclass x =: 4\n  Below2\nnew subclass: true\n  Constants\nconstant: 5\n  Sharing\ntrait: shared\nenum: Level\n  Level\nvalues: [LOW, HIGH]\n  Parsed\nparsed: LOW\nAdded\n  Added\nadded after the name: f\n",
+  "ending": {
+    "status": "completed"
+  }
+}
