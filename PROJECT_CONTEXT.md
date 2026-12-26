@@ -104,7 +104,7 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `ded7d8c` is pushed. The first
+Groovy. Everything up to `108c043` is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
 Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
 as a value, records and annotations such as `@CompileStatic` came after it; they are
@@ -124,9 +124,8 @@ inherited ones, `v0.1.11` (`d873016`), with corrected iterators and parts of map
 `v0.1.12` (`f3379f7`), with `GroovyObject` and type checks against classes of Java. Versions
 `v0.1.13` (`25b2f9a`), with corrected properties of `metaClass`, and `v0.1.14` (`6a85ebe`),
 with constants of enums that see what `metaClass` adds, followed on 2026-12-26. So did
-`v0.1.15` (`1a4abc3`), with static initializers that run when they do in Groovy. Version
-`0.1.16`, with the properties of classes such as `canonicalName`, is prepared but not tagged
-or published.
+`v0.1.15` (`1a4abc3`), with static initializers that run when they do in Groovy. So did
+`v0.1.16` (`108c043`), with the properties of classes such as `canonicalName`.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -208,7 +207,7 @@ threads, Gradle and Jenkins.
 Last verified on 2026-12-26 on Linux: fmt and clippy clean; `cargo test
 --workspace` 129 passed, 0 failed; `cargo conformance check` (also with
 `--always-collect`, and with the release build) 221 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 221 verified, 0 stale. Everything up to `ded7d8c` also
+`cargo conformance verify` 221 verified, 0 stale. Everything up to `108c043` also
 passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -477,14 +476,28 @@ licenses and the name (0006), move to register bytecode in parts
 - Release `0.1.13` — done
 - Release `0.1.14` — done
 - Release `0.1.15` — done
-- Release `0.1.16` — prepared. Commit, tag `v0.1.16`, try the files of the draft, and publish
-  on GitHub and on crates.io are left. Then set `version` in `web/src/data/site.ts`.
+- Release `0.1.16` — done
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-26** — Published `0.1.16` on GitHub and, from the same tag `v0.1.16`, on crates.io.
+  The files of the draft were tried first: both programs passed 221 of 221 cases, the one for
+  Windows only in the workflow. The program installed from crates.io passed 221 of 221 cases,
+  and a small program that uses the library works. The website offers `0.1.16` too. Only
+  documentation changed.
+
+- **2026-12-26** — Promo videos in `video/`, which is not tracked: `rustgroovy-tanitim-tr.mp4`
+  and `rustgroovy-tanitim-en.mp4`, 68 seconds each, with music and without a voice.
+  `video/kaynak/make.sh` builds both from HTML and computed sound; `video/kaynak/README.md` says
+  where each number comes from. They were measured again: `println` takes 0.002 s against 0.78 s,
+  and a loop of 100 million rounds 1.58 s against 0.86 s, so they differ from the table in
+  `README.md`. The code shown was run with rustgroovy and Groovy, with the same results. The
+  sound was checked only by measuring it. No code of the project changed; `cargo conformance
+  check` passed 221 of 221 cases.
 
 - **2026-12-26** — Website, in its own repository in `web/`: it can now be found better by search
   engines and AI search. Added canonical links, preview data for shared links, structured data
