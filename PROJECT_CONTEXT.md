@@ -474,9 +474,9 @@ Newest first. Dates and hashes are from `git log`.
   218 of 218 cases passed with the debug and the release build, also with `--always-collect`,
   and `cargo conformance verify` found no stale record. Not yet run in CI.
 
-- **2026-12-26** — Added `.github/FUNDING.yml` for GitHub Sponsors. The account
-  `emirfaruktopal` had no Sponsors profile that day; the owner has to create it before the
-  link can take sponsors. No code changed and no checks were run.
+- **2026-12-26** — Added `.github/FUNDING.yml` for GitHub Sponsors and Patreon. The
+  account `emirfaruktopal` had no Sponsors profile that day; the owner has to create it before
+  that link can take sponsors. No code changed and no checks were run.
 
 - **2026-12-25** — Published `0.1.12` on GitHub and, from the same tag `v0.1.12`, on crates.io.
   The files of the draft were tried first: both programs passed 217 of 217 cases, the one for
