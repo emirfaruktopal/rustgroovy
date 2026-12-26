@@ -203,8 +203,8 @@ threads, Gradle and Jenkins.
 
 Last verified on 2026-12-26 on Linux: fmt and clippy clean; `cargo test
 --workspace` 129 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 218 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 218 verified, 0 stale. Everything up to `25b2f9a` also
+`--always-collect`, and with the release build) 219 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 219 verified, 0 stale. Everything up to `25b2f9a` also
 passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -250,10 +250,11 @@ Verified on 2026-12-22:
 - **Refused, but an exception in Groovy:** `[x] as Set contains x` is reported as not
   supported here; Apache Groovy throws `MissingPropertyException` at run time.
 - **Properties added through `metaClass`:** `Name.@x` works after adding a static `getX`
-  (found on 2026-12-25), the "Possible solutions" of a missing property do not name added
-  ones, and the constants of an enum do not see what `En.metaClass` adds before the enum was
-  used otherwise, because changing the metaclass creates them first (both found on
-  2026-12-26). Not fixed.
+  (found on 2026-12-25), and the "Possible solutions" of a missing property do not name added
+  ones (found on 2026-12-26). Not fixed.
+- **Static initializers:** reading `Name.simpleName` or `Name.name` of a class of the script
+  runs them, but not in Groovy. If they throw while `metaClass` is changed, the exception is
+  thrown here, while Groovy goes on. Found on 2026-12-26, not fixed.
 - **Overriding methods:** a method that returns something incompatible with the one it
   replaces is accepted in some cases that Groovy's compiler rejects. Found on 2026-12-24, not
   fixed.
@@ -464,6 +465,14 @@ licenses and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-26** — Constants of an enum, and other objects that static initializers make, now see
+  what `metaClass` adds if adding it is what runs these initializers. `add_to_meta_class` takes
+  the list of older objects (`Meta::older`) before it initializes the class, and only once.
+  Objects that existed before still do not see it, as in Groovy. Case:
+  `objects/meta_class_static_objects`. On Linux: fmt and clippy clean, 129 tests passed, 219 of
+  219 cases passed with the debug and the release build, also with `--always-collect`, and
+  `cargo conformance verify` found no stale record. Not yet run in CI.
 
 - **2026-12-26** — Published `0.1.13` on GitHub and, from the same tag `v0.1.13`, on crates.io.
   The files of the draft were tried first: both programs passed 218 of 218 cases, the one for

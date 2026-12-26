@@ -174,12 +174,10 @@ impl Interpreter<'_> {
         if function.is_none() && (is_static || !is_class) {
             return self.refuse("adding a property with a value to this metaclass");
         }
-        if let Some((index, true)) = self.own_class(target) {
-            self.initialize(index)?;
-        }
         let state = &mut *self.state;
+        // Objects that the static initializers make here see what is added.
         if let Value::Class(class @ Class::Defined(_)) = target
-            && !state.meta.classes.contains_key(&class)
+            && !state.meta.older.contains_key(&class)
         {
             let objects = state
                 .heap
@@ -190,6 +188,10 @@ impl Interpreter<'_> {
                 });
             state.meta.older.insert(class, objects.collect());
         }
+        if let Some((index, true)) = self.own_class(target) {
+            self.initialize(index)?;
+        }
+        let state = &mut *self.state;
         let added = match target {
             Value::Class(class) => state.meta.classes.entry(class).or_default(),
             Value::Object(handle) => state.meta.objects.entry(handle).or_default(),

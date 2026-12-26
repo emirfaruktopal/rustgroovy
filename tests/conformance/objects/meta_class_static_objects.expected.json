@@ -1,0 +1,7 @@
+{
+  "script_hash": "87a93fc322760b01",
+  "stdout": "start\nconstants\nadded\nenum: [abc, abc, [2, 2], abc]\nused enum: missing\nmetaclass read before use: missing\nvalue: 5\nown value: 6\nwith a body: [f, f]\nown method: f\nadded by itself: [f, g]\nstatic object: f\nused static object: missing\nnew object: f\nseveral: [f, f]\nof another class: missing\nused by another class: missing\nolder: missing\nmade with the older one: missing\nin a constructor: missing\nafter the constructor: f\nsubclass: below\nsuperclass: [missing, missing]\n",
+  "ending": {
+    "status": "completed"
+  }
+}
