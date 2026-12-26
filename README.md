@@ -4,6 +4,8 @@
 
 A Groovy interpreter written in Rust that runs scripts without a JVM.
 
+**Website:** [rustgroovy.vercel.app](https://rustgroovy.vercel.app/)
+
 [![CI on Linux](https://img.shields.io/github/check-runs/emirfaruktopal/rustgroovy/main?nameFilter=test%20%28ubuntu-latest%29&label=CI%20%28Linux%29&logo=github)](https://github.com/emirfaruktopal/rustgroovy/actions/workflows/ci.yml?query=branch%3Amain)
 [![Coverage](https://codecov.io/gh/emirfaruktopal/rustgroovy/graph/badge.svg)](https://app.codecov.io/gh/emirfaruktopal/rustgroovy)
 [![CodSpeed](https://img.shields.io/endpoint?url=https://codspeed.io/badge.json)](https://codspeed.io/emirfaruktopal/rustgroovy)
@@ -121,6 +123,7 @@ Short scripts gain the most. In long computations the JVM compiles the code and 
 
 ## Documentation
 
+- [Guide with examples](https://rustgroovy.vercel.app/docs/getting-started/) and [questions and answers](https://rustgroovy.vercel.app/docs/faq/)
 - [Compatibility and how it is tested](https://github.com/emirfaruktopal/rustgroovy/blob/main/docs/compatibility.md)
 - [Architecture](https://github.com/emirfaruktopal/rustgroovy/blob/main/docs/architecture.md) and [design decisions](https://github.com/emirfaruktopal/rustgroovy/blob/main/docs/adr)
 - [Changes in each version](https://github.com/emirfaruktopal/rustgroovy/blob/main/CHANGELOG.md)

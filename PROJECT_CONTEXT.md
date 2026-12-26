@@ -493,7 +493,8 @@ Newest first. Dates and hashes are from `git log`.
   The site is hosted at `https://rustgroovy.vercel.app`; `site` in `web/astro.config.ts` has to
   change with the domain. `public/googleeb98f86e835ae916.html` proves the ownership to Google
   Search Console, and `public/BingSiteAuth.xml` to Bing Webmaster Tools; both must stay. The
-  sitemap was sent to both. `npm run build` reports no errors and no internal link is broken.
+  sitemap was sent to both. The README links to the site. `npm run build` reports no errors and
+  no internal link is broken.
 
 - **2026-12-26** — Prepared version `0.1.16`: the version number, also of the ten parts, and the
   release notes. Scripts for the notes were compared with `0.1.15` and with Groovy. No code
