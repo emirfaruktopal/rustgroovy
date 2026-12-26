@@ -458,6 +458,10 @@ licenses and the name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-26** — Added `.github/FUNDING.yml` for GitHub Sponsors. The account
+  `emirfaruktopal` had no Sponsors profile that day; the owner has to create it before the
+  link can take sponsors. No code changed and no checks were run.
+
 - **2026-12-25** — Published `0.1.12` on GitHub and, from the same tag `v0.1.12`, on crates.io.
   The files of the draft were tried first: both programs passed 217 of 217 cases, the one for
   Windows only in the workflow. The program installed from crates.io passed 217 of 217 cases,
