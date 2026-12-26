@@ -1037,10 +1037,14 @@ impl<'a> Interpreter<'a> {
         let code = self.code(index);
         if let Some(other) = other_spelling(name)
             && (self.has_member_property(index, &other, is_class)
-                || match is_class {
-                    true => matches!(&*other, "name" | "simpleName"),
-                    false => rustgroovy_runtime::has_property(code.class.library_class(), &other),
-                })
+                || rustgroovy_runtime::has_property(
+                    if is_class {
+                        Class::Class
+                    } else {
+                        code.class.library_class()
+                    },
+                    &other,
+                ))
         {
             return self.read_member(receiver, &other);
         }
@@ -1053,10 +1057,9 @@ impl<'a> Interpreter<'a> {
                 };
                 return self.static_value(index, slot).map(Some);
             }
-            "name" | "simpleName" | "class" if is_class => {
+            _ if is_class && rustgroovy_runtime::has_property(Class::Class, name) => {
                 return get_property(self, receiver, name).map(Some);
             }
-            "superclass" if is_class => return self.refuse("the superclass of a class"),
             "class" => return Ok(Some(Value::Class(code.class))),
             _ if !is_class
                 && rustgroovy_runtime::has_property(code.class.library_class(), name) =>

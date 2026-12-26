@@ -205,8 +205,8 @@ threads, Gradle and Jenkins.
 
 Last verified on 2026-12-26 on Linux: fmt and clippy clean; `cargo test
 --workspace` 129 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 220 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 220 verified, 0 stale. Everything up to `1a4abc3` also
+`--always-collect`, and with the release build) 221 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 221 verified, 0 stale. Everything up to `1a4abc3` also
 passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -257,9 +257,14 @@ Verified on 2026-12-22:
 - **Static initializers:** if they throw while `metaClass` is changed, the exception is thrown
   here, while Groovy goes on. Those of a trait run before the ones of the class that implements
   it, but after them in Groovy. Found on 2026-12-26, not fixed.
-- **Properties of a class of the script:** `Name.interfaces`, `package`, `enum`,
-  `canonicalName`, `typeName` and `properties` throw a `MissingPropertyException`, but exist in
-  Groovy. They should at least be refused. Found on 2026-12-26, not fixed.
+- **Properties of a class:** `package`, `record`, `modifiers`, `enumConstants`, `properties`,
+  `methods` and other parts of reflection are refused. So are `superclass` and `interfaces` of
+  library classes and arrays, whose classes above are only known in part here, and
+  `superclass` of records.
+- **`metaClass.static` and objects:** `new Name().f()` does not find a static method that was
+  added with `Name.metaClass.static.f`, and `new Below().foo` not an added static `getFoo` of
+  the superclass. Both throw a missing method or property here, but work in Groovy. Found on
+  2026-12-26, not fixed.
 - **Overriding methods:** a method that returns something incompatible with the one it
   replaces is accepted in some cases that Groovy's compiler rejects. Found on 2026-12-24, not
   fixed.
@@ -476,6 +481,25 @@ licenses and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-26** — Website, in its own repository in `web/`: it can now be found better by search
+  engines and AI search. Added canonical links, preview data for shared links, structured data
+  (schema.org), `robots.txt`, `sitemap.xml`, `rss.xml`, `llms.txt`, `llms-full.txt` and a docs
+  page with questions and answers. All are generated from the pages without new dependencies.
+  The site is hosted at `https://rustgroovy.vercel.app`; `site` in `web/astro.config.ts` has to
+  change with the domain. `public/googleeb98f86e835ae916.html` proves the ownership to Google
+  Search Console and must stay. `npm run build` reports no errors and no internal link is broken.
+
+- **2026-12-26** — Classes of the script have the properties `canonicalName`, `typeName`,
+  `packageName`, `enum`, `interface`, `primitive`, `array`, `componentType`, `superclass` and
+  `interfaces`, and their getters. Before, most of them threw a `MissingPropertyException`,
+  although Groovy has them. The other properties of `java.lang.Class` are refused now. Library
+  classes have the same ones except the last two; the answers for 133 of them were compared
+  with Groovy. The class of an enum constant with a body has its number as `simpleName`, not
+  an empty text. Case: `objects/class_properties`. On Linux: fmt and clippy clean, 129 tests
+  passed, 221 of 221 cases passed with the debug and the release build, also with
+  `--always-collect` and with Java 17, and `cargo conformance verify` found no stale record.
+  Not yet run in CI.
 
 - **2026-12-26** — Published `0.1.15` on GitHub and, from the same tag `v0.1.15`, on crates.io.
   The files of the draft were tried first: both programs passed 220 of 220 cases, the one for

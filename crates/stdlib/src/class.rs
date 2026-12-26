@@ -1,6 +1,6 @@
 use rustgroovy_runtime::{
-    Choice, Class, Fault, Host, Object, ROUNDING_MODES, Result, Value, choose, compare, items_of,
-    java_equals, java_power, parse_number, to_java_text, to_text,
+    Array, Choice, Class, Fault, Host, Object, ROUNDING_MODES, Result, Value, choose, compare,
+    decapitalized, items_of, java_equals, java_power, parse_number, to_java_text, to_text,
 };
 
 use crate::cast_all;
@@ -8,11 +8,10 @@ use crate::number::{absolute, round_double, round_float};
 
 /// `Class.name`
 pub(crate) fn static_property(host: &mut dyn Host, class: Class, name: &str) -> Result<Value> {
+    if let Some(value) = property_of_class(host, class, name) {
+        return Ok(value);
+    }
     Ok(match (class, name) {
-        (_, "name") => host.string(class.name()),
-        (_, "simpleName") => host.string(class.simple_name()),
-        (_, "array") => Value::Boolean(class.element().is_some()),
-        (_, "componentType") => class.element().map_or(Value::Null, Value::Class),
         (Class::Byte, "MAX_VALUE") => Value::Byte(i8::MAX),
         (Class::Byte, "MIN_VALUE") => Value::Byte(i8::MIN),
         (Class::Short, "MAX_VALUE") => Value::Short(i16::MAX),
@@ -69,6 +68,72 @@ pub(crate) fn static_property(host: &mut dyn Host, class: Class, name: &str) -> 
             return Err(Fault::unsupported(format!("the property {class}.{name}")));
         }
     })
+}
+
+/// A property that every class has.
+fn property_of_class(host: &mut dyn Host, class: Class, name: &str) -> Option<Value> {
+    let above = class.superclass();
+    // Other classes only know some of the classes above them here.
+    let own = match class {
+        Class::Defined(definition) if definition.index.is_some() => Some(definition),
+        _ => None,
+    };
+    Some(match name {
+        "name" => host.string(class.name()),
+        "simpleName" => host.string(class.simple_name()),
+        "typeName" => host.string(type_name(class)),
+        "canonicalName" => match canonical_name(class) {
+            Some(name) => host.string(name),
+            None => Value::Null,
+        },
+        "packageName" => host.string(package_name(class)),
+        "array" => Value::Boolean(class.element().is_some()),
+        "componentType" => class.element().map_or(Value::Null, Value::Class),
+        "primitive" => Value::Boolean(class.is_primitive()),
+        "interface" => Value::Boolean(class.is_interface()),
+        "enum" => Value::Boolean(above.is_some_and(|above| above.name() == "java.lang.Enum")),
+        // The class above records is not known here.
+        "superclass" if !own?.is_record => above.map_or(Value::Null, Value::Class),
+        "interfaces" => {
+            let mut interfaces = own?.interfaces.clone();
+            if class.is_first_groovy_object() {
+                interfaces.extend(Class::named("groovy.lang.GroovyObject"));
+            }
+            host.heap_mut().allocate(Object::Array(Array {
+                class: Class::Class.array_of()?,
+                items: interfaces.into_iter().map(Value::Class).collect(),
+            }))
+        }
+        _ => return None,
+    })
+}
+
+fn type_name(class: Class) -> String {
+    match class.element() {
+        Some(element) => format!("{}[]", type_name(element)),
+        None => class.name().to_owned(),
+    }
+}
+
+/// The name in code, which anonymous classes do not have.
+fn canonical_name(class: Class) -> Option<String> {
+    if let Some(element) = class.element() {
+        return Some(format!("{}[]", canonical_name(element)?));
+    }
+    let (name, simple_name) = (class.name(), class.simple_name());
+    let around = name.strip_suffix(simple_name)?;
+    (!simple_name.is_empty()).then(|| around.replace('$', ".") + simple_name)
+}
+
+fn package_name(class: Class) -> &'static str {
+    match class.element() {
+        Some(element) => package_name(element),
+        None if class.is_primitive() => "java.lang",
+        None => class
+            .name()
+            .rsplit_once('.')
+            .map_or("", |(package, _)| package),
+    }
 }
 
 fn has_constants(class: Class) -> bool {
@@ -129,14 +194,19 @@ pub(crate) fn call_static(
     args: &[Value],
 ) -> Result<Value> {
     let result = match (name, args) {
-        ("getName", []) => Some(host.string(class.name())),
-        ("getSimpleName", []) => Some(host.string(class.simple_name())),
+        (
+            "getName" | "getSimpleName" | "getTypeName" | "getCanonicalName" | "getPackageName"
+            | "getComponentType" | "getSuperclass" | "getInterfaces" | "isArray" | "isPrimitive"
+            | "isInterface" | "isEnum",
+            [],
+        ) => {
+            let property = name.trim_start_matches("get").trim_start_matches("is");
+            property_of_class(host, class, &decapitalized(property))
+        }
         ("toString", []) => {
             let text = to_text(host, Value::Class(class))?;
             Some(host.string(text))
         }
-        ("isArray", []) => Some(static_property(host, class, "array")?),
-        ("getComponentType", []) => Some(static_property(host, class, "componentType")?),
         ("getClass", []) => Some(Value::Class(Class::Class)),
         ("equals", [other]) => {
             let equal = java_equals(host, Value::Class(class), *other)?;

@@ -697,6 +697,16 @@ impl Class {
         }
     }
 
+    /// Whether Groovy adds `GroovyObject` to the interfaces of a class of the
+    /// script, because neither the class nor one above it names it.
+    pub fn is_first_groovy_object(self) -> bool {
+        self.groovy_object() == Some(1)
+            && !self
+                .interfaces()
+                .iter()
+                .any(|above| above.is_groovy_object())
+    }
+
     /// Whether this is `java.io.Serializable` itself.
     pub(crate) fn is_serializable(self) -> bool {
         matches!(self, Self::Defined(definition) if definition.name == "java.io.Serializable")

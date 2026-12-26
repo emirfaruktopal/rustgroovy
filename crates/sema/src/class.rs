@@ -291,10 +291,17 @@ impl Resolver<'_> {
             ClassKind::Enum => Class::named("java.lang.Enum"),
             _ => Some(superclass.map_or(Class::Object, |(class, _)| class)),
         };
+        let is_constant = self.classes[index].is_anonymous
+            && superclass.is_some_and(|(class, _)| class.is_enum());
         let interfaces = interfaces.iter().map(|(class, _)| *class).collect();
         let definition = Definition {
             name: info.full_name.clone(),
-            simple_name: info.name.clone(),
+            // The class of a constant with a body has no name in code, but Java
+            // does not take it for an anonymous class.
+            simple_name: match info.full_name.rsplit_once('$') {
+                Some((_, number)) if is_constant => number.to_owned(),
+                _ => info.name.clone(),
+            },
             kind,
             superclass: above,
             interfaces,
