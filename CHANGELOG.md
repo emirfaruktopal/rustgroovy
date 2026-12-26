@@ -1,5 +1,14 @@
 # Changes
 
+## 0.1.14 (2026-12-26)
+
+Corrected to match Groovy:
+
+- The constants of an enum see what `Name.metaClass` adds, for example `Name.ONE.f()` after
+  `Name.metaClass.f = { ... }`, unless the enum was used before. The same holds for other
+  objects that static initializers make, such as `static instance = new Name()`. Before, the
+  method or property was not found.
+
 ## 0.1.13 (2026-12-26)
 
 Corrected to match Groovy:

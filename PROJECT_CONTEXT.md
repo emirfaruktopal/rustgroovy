@@ -104,7 +104,7 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `25b2f9a` is pushed. The first
+Groovy. Everything up to `ea2d43e` is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
 Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
 as a value, records and annotations such as `@CompileStatic` came after it; they are
@@ -123,6 +123,8 @@ So were versions `v0.1.8` (`265b2c3`), with static getters of `metaClass`, `v0.1
 inherited ones, `v0.1.11` (`d873016`), with corrected iterators and parts of maps, and
 `v0.1.12` (`f3379f7`), with `GroovyObject` and type checks against classes of Java. Version
 `v0.1.13` (`25b2f9a`), with corrected properties of `metaClass`, followed on 2026-12-26.
+Version `0.1.14`, with constants of enums that see what `metaClass` adds, is prepared but not
+tagged or published.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -204,7 +206,7 @@ threads, Gradle and Jenkins.
 Last verified on 2026-12-26 on Linux: fmt and clippy clean; `cargo test
 --workspace` 129 passed, 0 failed; `cargo conformance check` (also with
 `--always-collect`, and with the release build) 219 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 219 verified, 0 stale. Everything up to `25b2f9a` also
+`cargo conformance verify` 219 verified, 0 stale. Everything up to `ea2d43e` also
 passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -459,6 +461,8 @@ licenses and the name (0006), move to register bytecode in parts
 - Release `0.1.11` — done
 - Release `0.1.12` — done
 - Release `0.1.13` — done
+- Release `0.1.14` — prepared. Commit, tag `v0.1.14`, try the files of the draft, and publish
+  on GitHub and on crates.io are left. Then set `version` in `web/src/data/site.ts`.
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
@@ -466,13 +470,21 @@ licenses and the name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-26** — Prepared version `0.1.14`: the version number, also of the ten parts, and the
+  release notes. A script for the notes was compared with `0.1.13` and with Groovy. No code
+  changed. On Linux: fmt and clippy clean, 129 tests passed, 219 of 219 cases passed with the
+  debug and the release build, also with `--always-collect` and with Java 17, `cargo conformance
+  verify` found no stale record, and `cargo publish --workspace --dry-run` built all eleven
+  crates.
+
 - **2026-12-26** — Constants of an enum, and other objects that static initializers make, now see
   what `metaClass` adds if adding it is what runs these initializers. `add_to_meta_class` takes
   the list of older objects (`Meta::older`) before it initializes the class, and only once.
   Objects that existed before still do not see it, as in Groovy. Case:
   `objects/meta_class_static_objects`. On Linux: fmt and clippy clean, 129 tests passed, 219 of
   219 cases passed with the debug and the release build, also with `--always-collect`, and
-  `cargo conformance verify` found no stale record. Not yet run in CI.
+  `cargo conformance verify` found no stale record. Passed on Linux and Windows in CI
+  (`ea2d43e`).
 
 - **2026-12-26** — Published `0.1.13` on GitHub and, from the same tag `v0.1.13`, on crates.io.
   The files of the draft were tried first: both programs passed 218 of 218 cases, the one for
