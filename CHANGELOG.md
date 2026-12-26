@@ -1,5 +1,20 @@
 # Changes
 
+## 0.1.13 (2026-12-26)
+
+Corrected to match Groovy:
+
+- After `Name.metaClass.getAbc = { ... }`, `object.Abc` finds the property, as `object.abc`
+  does. The same holds for `isAbc` and for a value `abc`.
+- Setting a property for which `metaClass` or `metaClass.static` added only a getter throws a
+  `ReadOnlyPropertyException`, also for values such as strings and maps. Before, it threw a
+  `MissingPropertyException`, called `propertyMissing`, or put a key into the map.
+- `object.Abc = value` no longer calls a `setAbc` that `metaClass` added.
+- If a property cannot be set, an assignment in a closure, such as `object.with { x = 1 }`,
+  tries the next object, for example the script. Before, it threw the exception at once.
+- If `metaClass` added `getAbc` to a superclass and the class has or inherits a `getAbc` of its
+  own, reading `object.Abc` is reported as not supported, as for `object.abc`.
+
 ## 0.1.12 (2026-12-25)
 
 Corrected to match Groovy:
