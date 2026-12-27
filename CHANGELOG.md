@@ -1,5 +1,13 @@
 # Changes
 
+## 0.1.19 (2026-12-27)
+
+Corrected to match Groovy:
+
+- A `GString` finds the methods that `metaClass` or a category adds to `String`: after
+  `String.metaClass.shout = { -> delegate.toUpperCase() }`, `"a$x".shout()` works. Before, it
+  threw a `MissingMethodException`.
+
 ## 0.1.18 (2026-12-27)
 
 Faster:
