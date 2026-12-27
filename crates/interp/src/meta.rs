@@ -270,6 +270,12 @@ impl Interpreter<'_> {
         }
     }
 
+    /// Whether a method was added to this very class.
+    pub(crate) fn is_added_to(&self, class: Class, name: &str) -> bool {
+        let added = self.state.meta.classes.get(&class);
+        added.is_some_and(|added| added.callable.contains_key(name))
+    }
+
     /// Calls the closure that fits the arguments best, if one does.
     fn call_first(
         &mut self,

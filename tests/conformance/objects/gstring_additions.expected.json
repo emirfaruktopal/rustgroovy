@@ -1,0 +1,7 @@
+{
+  "script_hash": "a096596e0b56f4f1",
+  "stdout": "A5!\na5a5\nString\nstatic\njoined with 1\nString\nString\nA5!\n[String, String]\nAB5!!\n[k1, k2k2, k3k3k3]\n[N1!, 1]\n-- not found\nMissingMethodException: No signature of method: shout for class: java.lang.String is applicable for argument types: (String) values: [q]\nMissingMethodException: No signature of method: nothing for class: java.lang.String is applicable for argument types: () values: []\n-- properties are not passed on\nfoo of a5\nfoo of a5\nMissingPropertyException: No such property: foo for class: org.codehaus.groovy.runtime.GStringImpl\n-- own methods go first\n[2, 99]\n[A5, UP]\n-- additions to the classes above go first\n[GString, String]\n[Object, String]\n-- categories\n[cat String, a5a5]\n[cat String, 2]\n[a5, cat trim]\n[cat shout, a5a5]\n[GString, String]\ncat String\nMissingMethodException: No signature of method: cat for class: java.lang.String is applicable for argument types: (String) values: [q]\nMissingMethodException: No signature of method: cat for class: java.lang.String is applicable for argument types: () values: []\n",
+  "ending": {
+    "status": "completed"
+  }
+}

@@ -175,7 +175,7 @@ impl Interpreter<'_> {
 
     /// The static methods of a category with this name whose first
     /// parameter takes a value of `class`, or any value if `None`.
-    fn category_methods(
+    pub(crate) fn category_methods(
         &self,
         index: usize,
         name: &str,

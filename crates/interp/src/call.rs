@@ -767,7 +767,37 @@ impl<'a> Interpreter<'a> {
         }
         let has_own =
             |this: &Self| has_method(&this.state.heap, receiver, name, &this.stack[start..]);
-        self.call_added(receiver, name, start, &has_own)
+        if let Some(value) = self.call_added(receiver, name, start, &has_own)? {
+            return Ok(Some(value));
+        }
+        // A GString passes calls that it does not know on to its String. Its
+        // closures only run if that has such a method.
+        if receiver.class(&self.state.heap) != Some(Class::GStringImpl)
+            || !self.has_added_to_string(name)?
+            || has_own(self)
+        {
+            return Ok(None);
+        }
+        let text = to_text(self, receiver)?;
+        let text = self.state.heap.allocate(Object::String(text));
+        self.kept.push(text);
+        self.call_library_added(text, name, start)
+    }
+
+    /// Whether `metaClass` or a category in use adds a method to `String`.
+    fn has_added_to_string(&self, name: &str) -> Result<bool> {
+        if self.is_added_to(Class::String, name) {
+            return Ok(true);
+        }
+        for &index in &self.categories {
+            if !self
+                .category_methods(index, name, Some(Class::String))?
+                .is_empty()
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// The closure in a map that acts as a method.

@@ -208,8 +208,8 @@ threads, Gradle and Jenkins.
 
 Last verified on 2026-12-27 on Linux: fmt and clippy clean; `cargo test
 --workspace` 129 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 222 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 222 verified, 0 stale. Everything up to `137a5da` also
+`--always-collect`, and with the release build) 223 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 223 verified, 0 stale. Everything up to `137a5da` also
 passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -266,8 +266,12 @@ Verified on 2026-12-22:
   `superclass` of records.
 - **`metaClass` and existing objects:** an object that was made before its class was changed,
   and that then gets a member through its own `metaClass`, does not find what was added to the
-  class. Methods added to `String` are not found on a `GString`. Both throw a missing method
-  here, but work in Groovy. Found on 2026-12-27, not fixed.
+  class. It throws a missing method here, but works in Groovy. Found on 2026-12-27, not fixed.
+- **`GString` and additions to `String`:** a getter of a category for `String`, such as
+  `getProp(String)`, is not found as the property `prop` of a `GString`. In Groovy it is, but
+  with `with` or `*.` it throws `argument type mismatch`. `isOk(String)` of a category is not
+  read as the property `ok`, also of a `String`. A method reference such as `"a$x".&trim` works
+  here, but throws a missing method in Groovy. Found on 2026-12-27, not fixed.
 - **Overriding methods:** a method that returns something incompatible with the one it
   replaces is accepted in some cases that Groovy's compiler rejects. Found on 2026-12-24, not
   fixed.
@@ -487,6 +491,15 @@ licenses and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-27** — A `GString` finds the methods that `metaClass` or a category in use adds to
+  `String`; before, the call threw a missing method. As in Groovy, its own methods and what was
+  added to `GString`, `CharSequence` or `Object` go first, and added properties are not found.
+  `call_library_added` makes the text only if `String` has an added method of that name, so that
+  closures in the `GString` do not run needlessly. New case `objects/gstring_additions`. On
+  Linux: fmt and clippy clean, 129 tests passed, 223 of 223 cases passed with the debug and the
+  release build, also with `--always-collect` and with Java 17, and `cargo conformance verify`
+  found no stale record. Three loops were not slower than in `0.1.18`. Not yet run in CI.
 
 - **2026-12-27** — Published `0.1.18` on GitHub and, from the same tag `v0.1.18`, on crates.io.
   The files of the draft were tried first: both programs passed 222 of 222 cases, the one for
