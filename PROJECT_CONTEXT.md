@@ -486,6 +486,15 @@ licenses and the name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-27** — Method calls and properties after a script changed a `metaClass` are as fast
+  as in `0.1.16` again. In `0.1.17`, `call_added`, `read_added` and `write_added` looked for own
+  members on every use; now they only do so if something with that name was added above the
+  class. Median of 11 runs: 0.157 s in `0.1.16`, 0.189 s in `0.1.17`, 0.154 s now; with
+  additions to a superclass 0.403 s, 0.482 s and 0.403 s. Results do not change, so there is no
+  new case. On Linux: fmt and clippy clean, 129 tests passed, 222 of 222 cases passed with the
+  debug and the release build, also with `--always-collect` and with Java 17, and `cargo
+  conformance verify` found no stale record. Not yet run in CI.
+
 - **2026-12-27** — Published `0.1.17` on GitHub and, from the same tag `v0.1.17`, on crates.io.
   The files of the draft were tried first: both programs passed 222 of 222 cases, the one for
   Windows only in the workflow. The program installed from crates.io passed 222 of 222 cases,

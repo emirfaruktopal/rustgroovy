@@ -253,34 +253,30 @@ impl Interpreter<'_> {
             return Ok(None);
         }
         let is_static = matches!(receiver, Value::Class(_));
-        let own = has_own(self);
-        self.call_added_from(receiver, name, start, has_own, |added, is_above| {
-            match (is_static, own && is_above) {
-                (true, _) => &added.statics,
-                // The own method comes before a static one of a superclass.
-                (false, true) => &added.methods,
-                (false, false) => &added.callable,
+        let closures = self.find_added(receiver, is_static, has_own, |added, is_above| {
+            if is_static {
+                return added.statics.get(name).cloned();
             }
-        })
+            let found = added.callable.get(name)?;
+            // The own method comes before a static one of a superclass.
+            match is_above && has_own(self) {
+                true => added.methods.get(name).cloned(),
+                false => Some(found.clone()),
+            }
+        })?;
+        match closures {
+            Some(closures) => self.call_first(receiver, &closures, start),
+            None => Ok(None),
+        }
     }
 
-    /// Calls a method from those that `methods` takes from what was added to
-    /// a class. It is told whether that is above the one of the receiver.
-    fn call_added_from(
+    /// Calls the closure that fits the arguments best, if one does.
+    fn call_first(
         &mut self,
         receiver: Value,
-        name: &str,
+        closures: &[Value],
         start: usize,
-        has_own: &dyn Fn(&Self) -> bool,
-        methods: impl Fn(&Added, bool) -> &HashMap<String, Vec<Value>>,
     ) -> Result<Option<Value>> {
-        let is_static = matches!(receiver, Value::Class(_));
-        let closures = self.find_added(receiver, is_static, has_own, |added, is_above| {
-            methods(added, is_above).get(name).cloned()
-        })?;
-        let Some(closures) = closures else {
-            return Ok(None);
-        };
         let (program, heap) = (self.program, &self.state.heap);
         let functions = closures.iter().map(|&closure| code(heap, program, closure));
         let Some((number, _)) = self.choose_variant(functions, start, &[])? else {
@@ -314,14 +310,14 @@ impl Interpreter<'_> {
         let other = other_spelling(name);
         let names = [Some(name), other.as_deref()].into_iter().flatten();
         let has_own = |this: &Self| names.clone().any(|name| has_own(this, name));
-        let own = has_own(self);
         let found = self.find_added(receiver, false, &has_own, |added, is_above| {
             names.clone().find_map(|name| {
-                let getters = match is_above && !own {
-                    true => &added.inherited_getters,
-                    false => &added.getters,
+                let inherited = added.inherited_getters.get(name);
+                let getter = match inherited.is_some() && is_above && !has_own(self) {
+                    true => inherited,
+                    false => added.getters.get(name),
                 };
-                let getter = getters.get(name).map(|&closure| (closure, true));
+                let getter = getter.map(|&closure| (closure, true));
                 let found =
                     getter.or_else(|| added.properties.get(name).map(|&value| (value, false)));
                 found.map(|(value, is_getter)| (name, value, is_getter))
@@ -479,24 +475,26 @@ impl Interpreter<'_> {
         if self.state.meta.is_empty() || matches!(receiver, Value::Class(_)) {
             return Ok(false);
         }
-        let own = has_own(self);
         // `setName` belongs to `name` and is not called for `Name`.
         if other_spelling(name).is_none() {
             let setter = format!("set{}", capitalized(name));
-            let top = self.stack.len();
-            self.stack.push(value);
-            let set = self.call_added_from(receiver, &setter, top, has_own, |added, is_above| {
-                setters(added, is_above && !own)
-            });
-            self.stack.truncate(top);
-            if set?.is_some() {
-                return Ok(true);
-            }
-            let has_setter = self.find_added(receiver, false, has_own, |added, is_above| {
-                setters(added, is_above && !own).get(&setter).map(drop)
+            let closures = self.find_added(receiver, false, has_own, |added, is_above| {
+                let found = added.callable.get(&setter)?;
+                // Static setters only set properties of subclasses.
+                match is_above && !has_own(self) {
+                    true => Some(found.clone()),
+                    false => added.methods.get(&setter).cloned(),
+                }
             })?;
-            if has_setter.is_some() {
-                return self.refuse("converting a value for a setter that metaClass added");
+            if let Some(closures) = closures {
+                let top = self.stack.len();
+                self.stack.push(value);
+                let set = self.call_first(receiver, &closures, top);
+                self.stack.truncate(top);
+                return match set? {
+                    Some(_) => Ok(true),
+                    None => self.refuse("converting a value for a setter that metaClass added"),
+                };
             }
         }
         let found = self.find_added(receiver, false, has_own, |added, _| {
@@ -575,14 +573,6 @@ impl Interpreter<'_> {
                 "a member that metaClass added to a superclass and that the class has itself",
             ),
         }
-    }
-}
-
-/// The methods that set properties of an object.
-fn setters(added: &Added, with_static: bool) -> &HashMap<String, Vec<Value>> {
-    match with_static {
-        true => &added.callable,
-        false => &added.methods,
     }
 }
 
