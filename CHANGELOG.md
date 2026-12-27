@@ -1,5 +1,17 @@
 # Changes
 
+## 0.1.17 (2026-12-27)
+
+Corrected to match Groovy:
+
+- Objects find the methods that `metaClass.static` adds to their class, or to a class or
+  interface above it. After `Name.metaClass.static.f = { -> 1 }`, `new Name().f()` works like
+  `Name.f()`. Before, it threw a `MissingMethodException`.
+- Objects of a subclass can use accessors that `metaClass.static` adds to the superclass as
+  properties, for example `new Below().foo` after `Above.metaClass.static.getFoo` was set.
+- Setting a property that only has a setter from `metaClass.static` says that the property is
+  write-only, as Groovy does.
+
 ## 0.1.16 (2026-12-26)
 
 New:
