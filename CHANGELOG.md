@@ -1,5 +1,13 @@
 # Changes
 
+## 0.1.18 (2026-12-27)
+
+Faster:
+
+- Scripts that change a `metaClass` run as fast as in 0.1.16 again. In 0.1.17, each method call
+  and each use of a property took longer after such a change: about 20% in a loop of method
+  calls.
+
 ## 0.1.17 (2026-12-27)
 
 Corrected to match Groovy:
