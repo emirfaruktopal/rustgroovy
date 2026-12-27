@@ -517,6 +517,14 @@ impl<'a> Interpreter<'a> {
                 return Ok(found);
             }
         }
+        // A static method that `metaClass` added to a superclass, and that the
+        // own methods hid until now.
+        if !is_class
+            && !candidates.is_empty()
+            && let Some(value) = self.call_added(receiver, name, start, &|_| false)?
+        {
+            return Ok(Some(value));
+        }
         if is_class && let Some(value) = self.call_on_enum(index, name, start)? {
             return Ok(Some(value));
         }
@@ -1114,7 +1122,7 @@ impl<'a> Interpreter<'a> {
             function.overloads.iter()
         });
         match overloads.filter(|params| params.len() == 1).count() {
-            0 if !self.has_added_setter(receiver, &setter)? => return Ok(None),
+            0 if !self.has_added_setter(receiver, name)? => return Ok(None),
             0 | 1 => {}
             _ if is_class => return Ok(None),
             // Groovy throws different exceptions, depending on how it is read.
@@ -1251,6 +1259,10 @@ impl<'a> Interpreter<'a> {
                 Err(fault) if is_not_writable(&fault) => {}
                 result => return result.map(|()| true),
             }
+        }
+        // Reached with a setter that `metaClass.static` added.
+        if self.has_added_setter(receiver, name)? {
+            return Err(write_only_property(self.code(index).class, name));
         }
         Err(self.missing_property(index, name))
     }

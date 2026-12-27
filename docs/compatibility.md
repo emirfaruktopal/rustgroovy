@@ -206,8 +206,8 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
   `MissingMethodException` or `MissingPropertyException` for `super`, and `this.&f` means the
   method of the class that contains it.
 - `f()` in a method of an object, where `f` is static, uses a closure that `metaClass` added to
-  the object, but not one that `metaClass.static` added. In Apache Groovy it is the other way
-  round. A category can replace `f` here, but not there.
+  the class. Apache Groovy only uses one that `metaClass.static` added. A category can replace
+  `f` here, but not there.
 - A static method of a class hides the one of its trait also for calls in the trait.
 - In the REPL, `f()` in a class of an earlier input can call the static method `f` of a
   subclass that was entered later.

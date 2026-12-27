@@ -84,12 +84,17 @@ struct Added {
     /// Closures by name. One with the same parameters replaces another.
     methods: HashMap<String, Vec<Value>>,
     statics: HashMap<String, Vec<Value>>,
+    /// Those of both kinds, which objects can call.
+    callable: HashMap<String, Vec<Value>>,
     /// Properties and the values that objects start with.
     properties: HashMap<String, Value>,
     /// The closures that read properties, by the names of the properties. Of a
     /// value, `getName` and `isName`, Groovy reads what was added last.
     getters: HashMap<String, Value>,
     static_getters: HashMap<String, Value>,
+    /// Those of both kinds. Only objects of subclasses use static accessors
+    /// as properties.
+    inherited_getters: HashMap<String, Value>,
     /// The closures that set static properties. The one added last is used.
     static_setters: HashMap<String, Value>,
 }
@@ -104,7 +109,9 @@ impl Meta {
         let added = self.classes.values().chain(self.objects.values());
         let added = added.flat_map(|added| {
             let closures = added.methods.values().chain(added.statics.values());
+            let closures = closures.chain(added.callable.values());
             let accessors = added.getters.values().chain(added.static_getters.values());
+            let accessors = accessors.chain(added.inherited_getters.values());
             let accessors = accessors.chain(added.static_setters.values());
             closures
                 .flatten()
@@ -199,6 +206,7 @@ impl Interpreter<'_> {
         };
         let Some(function) = function else {
             added.getters.remove(name);
+            added.inherited_getters.remove(name);
             added.properties.insert(name.to_owned(), value);
             return Ok(());
         };
@@ -209,7 +217,8 @@ impl Interpreter<'_> {
                 true => &mut added.static_getters,
                 false => &mut added.getters,
             };
-            getters.insert(property, value);
+            getters.insert(property.clone(), value);
+            added.inherited_getters.insert(property, value);
         }
         if is_static
             && function.overloads.iter().any(|used| used.len() == 1)
@@ -221,10 +230,12 @@ impl Interpreter<'_> {
             true => &mut added.statics,
             false => &mut added.methods,
         };
-        let closures = methods.entry(name.to_owned()).or_default();
         let heap = &state.heap;
-        closures.retain(|&old| !same_params(code(heap, program, old), function));
-        closures.push(value);
+        for methods in [methods, &mut added.callable] {
+            let closures = methods.entry(name.to_owned()).or_default();
+            closures.retain(|&old| !same_params(code(heap, program, old), function));
+            closures.push(value);
+        }
         Ok(())
     }
 
@@ -242,13 +253,30 @@ impl Interpreter<'_> {
             return Ok(None);
         }
         let is_static = matches!(receiver, Value::Class(_));
-        let closures = self.find_added(receiver, is_static, has_own, |added| {
-            let methods = if is_static {
-                &added.statics
-            } else {
-                &added.methods
-            };
-            methods.get(name).cloned()
+        let own = has_own(self);
+        self.call_added_from(receiver, name, start, has_own, |added, is_above| {
+            match (is_static, own && is_above) {
+                (true, _) => &added.statics,
+                // The own method comes before a static one of a superclass.
+                (false, true) => &added.methods,
+                (false, false) => &added.callable,
+            }
+        })
+    }
+
+    /// Calls a method from those that `methods` takes from what was added to
+    /// a class. It is told whether that is above the one of the receiver.
+    fn call_added_from(
+        &mut self,
+        receiver: Value,
+        name: &str,
+        start: usize,
+        has_own: &dyn Fn(&Self) -> bool,
+        methods: impl Fn(&Added, bool) -> &HashMap<String, Vec<Value>>,
+    ) -> Result<Option<Value>> {
+        let is_static = matches!(receiver, Value::Class(_));
+        let closures = self.find_added(receiver, is_static, has_own, |added, is_above| {
+            methods(added, is_above).get(name).cloned()
         })?;
         let Some(closures) = closures else {
             return Ok(None);
@@ -286,9 +314,14 @@ impl Interpreter<'_> {
         let other = other_spelling(name);
         let names = [Some(name), other.as_deref()].into_iter().flatten();
         let has_own = |this: &Self| names.clone().any(|name| has_own(this, name));
-        let found = self.find_added(receiver, false, &has_own, |added| {
+        let own = has_own(self);
+        let found = self.find_added(receiver, false, &has_own, |added, is_above| {
             names.clone().find_map(|name| {
-                let getter = added.getters.get(name).map(|&closure| (closure, true));
+                let getters = match is_above && !own {
+                    true => &added.inherited_getters,
+                    false => &added.getters,
+                };
+                let getter = getters.get(name).map(|&closure| (closure, true));
                 let found =
                     getter.or_else(|| added.properties.get(name).map(|&value| (value, false)));
                 found.map(|(value, is_getter)| (name, value, is_getter))
@@ -406,20 +439,30 @@ impl Interpreter<'_> {
                 |added| added.static_getters.get(name),
                 |this, index, above| this.declares_static(index, above, name),
             )?,
-            _ => self.find_added(receiver, false, &|_| false, |added| {
-                added.getters.get(name).copied()
-            })?,
+            _ => self.find_added(
+                receiver,
+                false,
+                &|_| false,
+                |added, is_above| match is_above {
+                    true => added.inherited_getters.get(name).copied(),
+                    false => added.getters.get(name).copied(),
+                },
+            )?,
         };
         Ok(found.is_some())
     }
 
-    /// Whether `metaClass` added a setter for an object.
-    pub(crate) fn has_added_setter(&self, receiver: Value, setter: &str) -> Result<bool> {
-        if self.state.meta.is_empty() || matches!(receiver, Value::Class(_)) {
+    /// Whether `metaClass` added a setter of a property for an object.
+    pub(crate) fn has_added_setter(&self, receiver: Value, name: &str) -> Result<bool> {
+        if self.state.meta.is_empty()
+            || other_spelling(name).is_some()
+            || matches!(receiver, Value::Class(_))
+        {
             return Ok(false);
         }
-        let found = self.find_added(receiver, false, &|_| false, |added| {
-            added.methods.get(setter).map(drop)
+        let setter = format!("set{}", capitalized(name));
+        let found = self.find_added(receiver, false, &|_| false, |added, _| {
+            added.callable.get(&setter).map(drop)
         })?;
         Ok(found.is_some())
     }
@@ -436,24 +479,27 @@ impl Interpreter<'_> {
         if self.state.meta.is_empty() || matches!(receiver, Value::Class(_)) {
             return Ok(false);
         }
+        let own = has_own(self);
         // `setName` belongs to `name` and is not called for `Name`.
         if other_spelling(name).is_none() {
             let setter = format!("set{}", capitalized(name));
             let top = self.stack.len();
             self.stack.push(value);
-            let set = self.call_added(receiver, &setter, top, has_own);
+            let set = self.call_added_from(receiver, &setter, top, has_own, |added, is_above| {
+                setters(added, is_above && !own)
+            });
             self.stack.truncate(top);
             if set?.is_some() {
                 return Ok(true);
             }
-            let has_setter = self.find_added(receiver, false, has_own, |added| {
-                added.methods.get(&setter).map(drop)
+            let has_setter = self.find_added(receiver, false, has_own, |added, is_above| {
+                setters(added, is_above && !own).get(&setter).map(drop)
             })?;
             if has_setter.is_some() {
                 return self.refuse("converting a value for a setter that metaClass added");
             }
         }
-        let found = self.find_added(receiver, false, has_own, |added| {
+        let found = self.find_added(receiver, false, has_own, |added, _| {
             added.properties.get(name).map(drop)
         })?;
         if found.is_none() {
@@ -480,13 +526,14 @@ impl Interpreter<'_> {
     }
 
     /// Finds what `get` takes from what was added for the receiver: to the
-    /// object itself, to its class, or to a class or interface above it.
+    /// object itself, to its class, or to a class or interface above it, which
+    /// `get` is told.
     fn find_added<T>(
         &self,
         receiver: Value,
         is_static: bool,
         has_own: &dyn Fn(&Self) -> bool,
-        get: impl Fn(&Added) -> Option<T>,
+        get: impl Fn(&Added, bool) -> Option<T>,
     ) -> Result<Option<T>> {
         let meta = &self.state.meta;
         let class = match receiver {
@@ -505,14 +552,14 @@ impl Interpreter<'_> {
                 return None;
             }
             let added = meta.classes.get(&above)?;
-            Some((above, get(added)?))
+            Some((above, get(added, above != class)?))
         });
         if let Value::Object(handle) = receiver
             && let Some(added) = meta.objects.get(&handle)
         {
             // Groovy copies the class's additions when the object gets a
             // metaclass of its own, so later ones do not reach it.
-            return match (get(added), found.next()) {
+            return match (get(added, false), found.next()) {
                 (Some(own), _) => Ok(Some(own)),
                 (None, None) => Ok(None),
                 (None, Some(_)) => self.refuse(
@@ -528,6 +575,14 @@ impl Interpreter<'_> {
                 "a member that metaClass added to a superclass and that the class has itself",
             ),
         }
+    }
+}
+
+/// The methods that set properties of an object.
+fn setters(added: &Added, with_static: bool) -> &HashMap<String, Vec<Value>> {
+    match with_static {
+        true => &added.callable,
+        false => &added.methods,
     }
 }
 

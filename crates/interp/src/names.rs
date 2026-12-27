@@ -3,7 +3,7 @@
 use rustgroovy_runtime::{
     Class, Closure, ClosureKind, Fault, Object, Result, Value, capitalized, class_name,
     has_library_method, has_property, missing_property, missing_variable, other_spelling,
-    read_only_property, script_has_property,
+    read_only_property, script_has_property, write_only_property,
 };
 use rustgroovy_sema::hir::Variable;
 use rustgroovy_stdlib::{closure_property, get_property, set_closure_property, set_property};
@@ -333,6 +333,11 @@ impl Interpreter<'_> {
                 _ => class,
             };
             return Err(read_only_property(class, name));
+        }
+        if self.has_added_setter(receiver, name)?
+            && let Some(class) = receiver.class(&self.state.heap)
+        {
+            return Err(write_only_property(class, name));
         }
         set_property(self, receiver, name, value)
     }

@@ -1,0 +1,7 @@
+{
+  "script_hash": "fd218183ff1d4719",
+  "stdout": "[class, class, object, below]\n[4, aa, 0, 2]\n[[object, object, [object]], [object, object, [object]]]\n[object, [object], object]\nMissingMethodException: No signature of method: twice for class: Above is applicable for argument types: (LinkedHashMap) values: [[:]]\nMissingMethodException: No signature of method: added for class: Above is applicable for argument types: () values: []\n[foo, foo, foo]\nMissingPropertyException: No such property: foo for class: Above\nMissingPropertyException: Cannot get write-only property: bar for class: Above\nMissingPropertyException: Cannot get write-only property: bar for class: Above\nMissingPropertyException: No such property: Bar for class: Above\nbar is 3\nbar is 4\n[static, static, of objects, static, of objects 1, static a]\n[added, added, [added, added]]\n[own, above, own, own, own, own]\nchanged\n[added, missing g]\n[LOW, HIGH]\nof the interface\n[made of String, 2.5, 2.5]\nMissingPropertyException: No such property: missing for class: java.lang.String\n",
+  "ending": {
+    "status": "completed"
+  }
+}
