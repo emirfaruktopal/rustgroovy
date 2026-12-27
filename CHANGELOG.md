@@ -1,5 +1,17 @@
 # Changes
 
+## 0.1.20 (2026-12-27)
+
+Corrected to match Groovy:
+
+- A method `isName` of a category reads the property `name` if it returns a `boolean`: with
+  `static boolean isOk(String s) { true }`, `'a'.ok` works inside `use`. Before, it threw a
+  `MissingPropertyException`.
+- A getter of a category that takes a `String` also reads a property of a `GString`, as in
+  `"a$x".kind`.
+- If categories have both `isName` and `getName`, the same one as in Groovy reads the property.
+  Before, it was always `getName`, so the result of such scripts can change.
+
 ## 0.1.19 (2026-12-27)
 
 Corrected to match Groovy:
