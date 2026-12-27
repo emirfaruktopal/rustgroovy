@@ -209,8 +209,8 @@ threads, Gradle and Jenkins.
 
 Last verified on 2026-12-27 on Linux: fmt and clippy clean; `cargo test
 --workspace` 129 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 223 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 223 verified, 0 stale. Everything up to `b519497` also
+`--always-collect`, and with the release build) 224 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 224 verified, 0 stale. Everything up to `b519497` also
 passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -268,11 +268,12 @@ Verified on 2026-12-22:
 - **`metaClass` and existing objects:** an object that was made before its class was changed,
   and that then gets a member through its own `metaClass`, does not find what was added to the
   class. It throws a missing method here, but works in Groovy. Found on 2026-12-27, not fixed.
-- **`GString` and additions to `String`:** a getter of a category for `String`, such as
-  `getProp(String)`, is not found as the property `prop` of a `GString`. In Groovy it is, but
-  with `with` or `*.` it throws `argument type mismatch`. `isOk(String)` of a category is not
-  read as the property `ok`, also of a `String`. A method reference such as `"a$x".&trim` works
-  here, but throws a missing method in Groovy. Found on 2026-12-27, not fixed.
+- **Categories and properties:** setting a property of a `GString` for which a category has a
+  setter that takes a `String` throws a missing property here, but `argument type mismatch` in
+  Groovy. A getter of a category that takes any object is not found for the script itself,
+  neither as `name` nor as `this.name`. Found on 2026-12-27, not fixed.
+- **Method references to a `GString`:** `"a$x".&trim` works here, but throws a missing method in
+  Groovy. Found on 2026-12-27, not fixed.
 - **Overriding methods:** a method that returns something incompatible with the one it
   replaces is accepted in some cases that Groovy's compiler rejects. Found on 2026-12-24, not
   fixed.
@@ -493,6 +494,19 @@ licenses and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-27** — Methods `isName` of categories read properties if they return a `boolean`, and
+  a getter for `String` also reads a property of a `GString`. Before, both threw a missing
+  property. As in Groovy, one method name reads each property (`category_getters` in
+  `category.rs`): the last `use` decides it, `isName` goes before `getName`, and it stays after
+  an inner `use` ends. So some scripts that found `getName` before now get `isName` or a missing
+  property, like in Groovy. A `GString` is only converted for `object.name`; with `with`, `*.`
+  or a computed name Groovy throws `argument type mismatch`, and so does this. Reading such a
+  property of null throws a `NullPointerException` now and is not refused. New case
+  `objects/category_properties`. On Linux: fmt and clippy clean, 129 tests passed, 224 of 224
+  cases passed with the debug and the release build, also with `--always-collect` and with Java
+  17, and `cargo conformance verify` found no stale record. Four loops were not slower than in
+  `0.1.19`. Not yet run in CI.
 
 - **2026-12-27** — Published `0.1.19` on GitHub and, from the same tag `v0.1.19`, on crates.io.
   The files of the draft were tried first: both programs passed 223 of 223 cases, the one for

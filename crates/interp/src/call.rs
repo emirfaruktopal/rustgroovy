@@ -778,26 +778,15 @@ impl<'a> Interpreter<'a> {
         {
             return Ok(None);
         }
-        let text = to_text(self, receiver)?;
-        let text = self.state.heap.allocate(Object::String(text));
+        let text = self.text_of(receiver, false)?;
         self.kept.push(text);
         self.call_library_added(text, name, start)
     }
 
     /// Whether `metaClass` or a category in use adds a method to `String`.
     fn has_added_to_string(&self, name: &str) -> Result<bool> {
-        if self.is_added_to(Class::String, name) {
-            return Ok(true);
-        }
-        for &index in &self.categories {
-            if !self
-                .category_methods(index, name, Some(Class::String))?
-                .is_empty()
-            {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+        Ok(self.is_added_to(Class::String, name)
+            || self.has_category_method(name, Class::String)?)
     }
 
     /// The closure in a map that acts as a method.

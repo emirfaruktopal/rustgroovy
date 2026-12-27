@@ -2,6 +2,7 @@
 //! given classes act as methods of the values their first parameter takes.
 
 use rustgroovy_runtime::{Class, Fault, Host, Result, Value, capitalized, has_method};
+use rustgroovy_sema::hir::Returns;
 
 use crate::Interpreter;
 use crate::meta::FIXED;
@@ -40,10 +41,16 @@ impl Interpreter<'_> {
         if !closure.is(&self.state.heap, Class::Closure) {
             return self.refuse("use() without a closure as its last argument");
         }
+        for &index in &categories {
+            self.add_category_getters(index);
+        }
         let depth = self.categories.len();
         self.categories.extend(categories);
         let result = self.call_closure(closure, self.stack.len(), "doCall");
         self.categories.truncate(depth);
+        if depth == 0 {
+            self.category_getters.clear();
+        }
         result
     }
 
@@ -140,11 +147,85 @@ impl Interpreter<'_> {
 
     /// Reads a property through a getter of a category in use.
     pub(crate) fn read_category(&mut self, receiver: Value, name: &str) -> Result<Option<Value>> {
+        if self.categories.is_empty() || receiver == Value::Null {
+            return Ok(None);
+        }
+        let Some(getter) = self.category_getters.get(&capitalized(name)).cloned() else {
+            return Ok(None);
+        };
+        if self.reads_from_text(receiver, name, &getter)? {
+            return Err(Fault::illegal_argument("argument type mismatch"));
+        }
+        self.call_category_in_order(receiver, &getter, self.stack.len(), false)
+    }
+
+    /// Reads a property of a GString through a getter of a category that takes
+    /// a `String`. Groovy only converts the GString for `object.name`, and
+    /// fails wherever else a property is read.
+    pub(crate) fn read_text_category(
+        &mut self,
+        receiver: Value,
+        name: &str,
+    ) -> Result<Option<Value>> {
         if self.categories.is_empty() {
             return Ok(None);
         }
-        let getter = format!("get{}", capitalized(name));
-        self.call_category_in_order(receiver, &getter, self.stack.len(), false)
+        let Some(getter) = self.category_getters.get(&capitalized(name)).cloned() else {
+            return Ok(None);
+        };
+        if !self.reads_from_text(receiver, name, &getter)? {
+            return Ok(None);
+        }
+        let text = self.text_of(receiver, false)?;
+        self.kept.push(text);
+        self.call_category_in_order(text, &getter, self.stack.len(), false)
+    }
+
+    /// Whether only the text of a GString has a property that this getter of a
+    /// category reads.
+    fn reads_from_text(&self, receiver: Value, name: &str, getter: &str) -> Result<bool> {
+        let class = Class::GStringImpl;
+        // The accessors that Groovy's class for GStrings declares go first.
+        let is_own = matches!(
+            name,
+            "blank" | "bytes" | "class" | "strings" | "valueCount" | "values"
+        );
+        if is_own || receiver.class(&self.state.heap) != Some(class) {
+            return Ok(false);
+        }
+        Ok(!self.has_category_method(getter, class)?
+            && self.has_category_method(getter, Class::String)?)
+    }
+
+    /// Whether a category in use has a method with this name for a class.
+    pub(crate) fn has_category_method(&self, name: &str, class: Class) -> Result<bool> {
+        for &index in &self.categories {
+            if !self.category_methods(index, name, Some(class))?.is_empty() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Notes which methods of a category read properties. `isName` only does if
+    /// it returns a `boolean`, and goes before `getName`.
+    fn add_category_getters(&mut self, index: usize) {
+        for prefix in ["get", "is"] {
+            for method in &self.code(index).methods {
+                let function = &method.function;
+                if method.is_static
+                    && function.overloads.iter().any(|used| used.len() == 1)
+                    && (prefix == "get"
+                        || function.returns == Returns::Value(Class::PrimitiveBoolean))
+                    && let Some(property) = function.name.strip_prefix(prefix)
+                    && !property.is_empty()
+                {
+                    let property = capitalized(property);
+                    self.category_getters
+                        .insert(property, function.name.clone());
+                }
+            }
+        }
     }
 
     /// Sets a property through a setter of a category in use. Returns `false`
@@ -175,7 +256,7 @@ impl Interpreter<'_> {
 
     /// The static methods of a category with this name whose first
     /// parameter takes a value of `class`, or any value if `None`.
-    pub(crate) fn category_methods(
+    fn category_methods(
         &self,
         index: usize,
         name: &str,

@@ -138,6 +138,7 @@ impl State {
             kept: Vec::new(),
             records: Vec::new(),
             categories: Vec::new(),
+            category_getters: HashMap::new(),
             built_in: vec![OnceCell::new(); program.functions.len()],
             methods: vec![HashMap::new(); program.classes.len()].into(),
             stack_start: address_of_stack(),
@@ -221,6 +222,10 @@ struct Interpreter<'a> {
     records: Vec<(usize, Value)>,
     /// The classes of the categories in use, the last one first to try.
     categories: Vec<usize>,
+    /// The method of a category that reads a property, by the capitalized name
+    /// of the property. As in Groovy, the last `use` decides, also after its
+    /// end, until the outermost one ends.
+    category_getters: HashMap<String, String>,
     /// Whether Groovy also has a method with the name of each function.
     built_in: Vec<OnceCell<bool>>,
     /// The methods of each class that were looked up before, by name.

@@ -1,0 +1,7 @@
+{
+  "script_hash": "813b8d62fa7b69bd",
+  "stdout": "MissingPropertyException: No such property: ok for class: java.lang.String\n[true, true, true, true]\n[true, true]\n[true, true]\nMissingPropertyException: No such property: boxed for class: java.lang.String\nMissingPropertyException: No such property: untyped for class: java.lang.String\ntrue\nMissingPropertyException: No such property: arg for class: java.lang.String\ntrue\n[true, false]\ntrue\n[true, false]\nMissingPropertyException: No such property: ok for class: java.lang.Integer\nNullPointerException: Cannot get property 'ok' on null object\n-- several categories\nget\ntrue\ntrue\nfalse\nget\nMissingPropertyException: No such property: ok for class: java.lang.String\nMissingPropertyException: No such property: ok for class: java.lang.Integer\nget\nMissingPropertyException: No such property: ok for class: java.lang.String\nget\n-- GStrings\na5 String\na5 String\ntrue\n[GString, String]\nGStringImpl\n[2, category]\ncategory\n[n1 String, 1]\n[a5 String, b String]\nMissingPropertyException: No such property: nothing for class: org.codehaus.groovy.runtime.GStringImpl\nIllegalArgumentException: argument type mismatch\nIllegalArgumentException: argument type mismatch\nIllegalArgumentException: argument type mismatch\nMissingPropertyException: No such property: kind for class: org.codehaus.groovy.runtime.GStringImpl\n",
+  "ending": {
+    "status": "completed"
+  }
+}

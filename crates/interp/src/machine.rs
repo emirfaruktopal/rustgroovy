@@ -510,7 +510,10 @@ impl<'a> Interpreter<'a> {
                         }
                         Member::Other => {}
                     }
-                    let value = check!(self.read_property(receiver, property.name));
+                    let value = match check!(self.read_text_category(receiver, property.name)) {
+                        Some(value) => value,
+                        None => check!(self.read_property(receiver, property.name)),
+                    };
                     clean!();
                     register!(dst) = value;
                 }
