@@ -1,5 +1,33 @@
 # Changes
 
+## 0.1.24 (2026-12-28)
+
+Corrected to match Groovy. The result of scripts that use categories can change:
+
+- A method of a category is only called if no other method with the same name fits the arguments
+  better. With `static take(String self, Object x)` in a category, `'abc'.take(2)` calls the one
+  of Groovy. Before, the one of the category was called.
+- If several categories in use have methods with the same name, the one that fits the arguments
+  best is called. Before, only those of the last category were tried, and others threw a
+  `MissingMethodException`.
+- The items of a single list are the arguments of a method of a category if nothing takes the
+  list: `'x'.f([1, 2])` calls `static f(String self, int a, int b)`. Before, it threw a
+  `MissingMethodException`.
+
+New:
+
+- Some calls that ended the script with `not supported yet` work, such as those of a method that a
+  category has for `Object` and the class of the object has too.
+
+No longer supported, because the result was or could be wrong:
+
+- Calling a method of a category if Groovy calls its own one, or one of Java, that rustgroovy
+  does not have: `'abc'.compareToIgnoreCase('b')` with
+  `static compareToIgnoreCase(String self, Object x)` in a category.
+- Calling a method of a category if Groovy or Java has one with the same name whose parameter
+  types rustgroovy does not know, unless the one of the category names the classes of the
+  arguments.
+
 ## 0.1.23 (2026-12-28)
 
 Corrected to match Groovy. The result of scripts that add methods through `metaClass` can change:
