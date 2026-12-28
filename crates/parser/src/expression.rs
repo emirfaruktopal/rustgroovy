@@ -47,7 +47,6 @@ enum Infix {
     Unsupported(&'static str),
 }
 
-/// The arguments of a call.
 #[derive(Default)]
 struct Arguments {
     named: Vec<MapEntry>,

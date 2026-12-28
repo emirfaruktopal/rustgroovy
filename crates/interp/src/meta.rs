@@ -242,9 +242,10 @@ impl Interpreter<'_> {
         if function.overloads.iter().any(Vec::is_empty)
             && let Some(property) = read_by(name)
         {
-            let getters = match is_static {
-                true => &mut added.static_getters,
-                false => &mut added.getters,
+            let getters = if is_static {
+                &mut added.static_getters
+            } else {
+                &mut added.getters
             };
             getters.insert(property.clone(), value);
             added.inherited_getters.insert(property, value);
@@ -255,9 +256,10 @@ impl Interpreter<'_> {
         {
             added.static_setters.insert(property, value);
         }
-        let methods = match is_static {
-            true => &mut added.statics,
-            false => &mut added.methods,
+        let methods = if is_static {
+            &mut added.statics
+        } else {
+            &mut added.methods
         };
         let heap = &state.heap;
         for methods in [methods, &mut added.callable] {
@@ -288,9 +290,10 @@ impl Interpreter<'_> {
             }
             let found = added.callable.get(name)?;
             // The own method comes before a static one of a superclass.
-            match is_above && has_own(self) {
-                true => added.methods.get(name).cloned(),
-                false => Some(found.clone()),
+            if is_above && has_own(self) {
+                added.methods.get(name).cloned()
+            } else {
+                Some(found.clone())
             }
         })?;
         match closures {
@@ -348,9 +351,10 @@ impl Interpreter<'_> {
         let found = self.find_added(receiver, false, &has_own, |added, is_above| {
             names.clone().find_map(|name| {
                 let inherited = added.inherited_getters.get(name);
-                let getter = match inherited.is_some() && is_above && !has_own(self) {
-                    true => inherited,
-                    false => added.getters.get(name),
+                let getter = if inherited.is_some() && is_above && !has_own(self) {
+                    inherited
+                } else {
+                    added.getters.get(name)
                 };
                 let getter = getter.map(|&closure| (closure, true));
                 let found =
@@ -470,15 +474,13 @@ impl Interpreter<'_> {
                 |added| added.static_getters.get(name),
                 |this, index, above| this.declares_static(index, above, name),
             )?,
-            _ => self.find_added(
-                receiver,
-                false,
-                &|_| false,
-                |added, is_above| match is_above {
-                    true => added.inherited_getters.get(name).copied(),
-                    false => added.getters.get(name).copied(),
-                },
-            )?,
+            _ => self.find_added(receiver, false, &|_| false, |added, is_above| {
+                if is_above {
+                    added.inherited_getters.get(name).copied()
+                } else {
+                    added.getters.get(name).copied()
+                }
+            })?,
         };
         Ok(found.is_some())
     }
@@ -516,9 +518,10 @@ impl Interpreter<'_> {
             let closures = self.find_added(receiver, false, has_own, |added, is_above| {
                 let found = added.callable.get(&setter)?;
                 // Static setters only set properties of subclasses.
-                match is_above && !has_own(self) {
-                    true => Some(found.clone()),
-                    false => added.methods.get(&setter).cloned(),
+                if is_above && !has_own(self) {
+                    Some(found.clone())
+                } else {
+                    added.methods.get(&setter).cloned()
                 }
             })?;
             if let Some(closures) = closures {

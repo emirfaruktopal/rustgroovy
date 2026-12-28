@@ -86,9 +86,10 @@ impl<'a> Interpreter<'a> {
         run: &mut Run<'a>,
         before: (usize, usize),
     ) -> Result<(&'a Code<'a>, usize)> {
-        let handler = match is_unsupported(&fault) {
-            true => None,
-            false => run.handlers.pop(),
+        let handler = if is_unsupported(&fault) {
+            None
+        } else {
+            run.handlers.pop()
         };
         let Some(handler) = handler else {
             self.frames -= run.callers.len();
@@ -1015,9 +1016,10 @@ impl<'a> Interpreter<'a> {
     /// Converts a value to the class of a variable.
     #[inline(always)]
     pub(crate) fn converted(&mut self, value: Value, class: Class) -> Result<Value> {
-        match self.fits(value, class) {
-            true => Ok(value),
-            false => cast(self, value, class),
+        if self.fits(value, class) {
+            Ok(value)
+        } else {
+            cast(self, value, class)
         }
     }
 

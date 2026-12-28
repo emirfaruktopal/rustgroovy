@@ -73,9 +73,10 @@ pub fn choose(methods: &[&[Class]], args: &[Argument]) -> Choice {
             })
     };
     if let [only] = methods {
-        return match accepts(only) {
-            true => Choice::Method(0),
-            false => Choice::None,
+        return if accepts(only) {
+            Choice::Method(0)
+        } else {
+            Choice::None
         };
     }
     let mut closest = Vec::new();

@@ -81,13 +81,13 @@ impl Interpreter<'_> {
             // Every class has the methods of `Class` as well.
             let heap = &self.state.heap;
             if !is_static && let Some(kind) = heap.java_collection(receiver) {
-                return match has_method(heap, receiver, name, &args)
+                return if has_method(heap, receiver, name, &args)
                     || adds_to_kind(heap, kind, name, &args)
                 {
-                    true => self
-                        .call_on_collection(receiver, kind, name, &args)
-                        .map(Some),
-                    false => Ok(None),
+                    self.call_on_collection(receiver, kind, name, &args)
+                        .map(Some)
+                } else {
+                    Ok(None)
                 };
             }
             if is_static || has_method(heap, receiver, name, &args) {
@@ -322,12 +322,12 @@ impl Interpreter<'_> {
         }
     }
 
-    /// Reads a property of a Java class or object.
     pub(crate) fn read_java(&mut self, receiver: Value, class: Class, name: &str) -> Result<Value> {
         let is_static = matches!(receiver, Value::Class(_));
-        let kind = match is_static {
-            true => None,
-            false => self.state.heap.java_collection(receiver),
+        let kind = if is_static {
+            None
+        } else {
+            self.state.heap.java_collection(receiver)
         };
         if kind.is_some() && name == "properties" {
             return self.refuse_java_property(class, name);
@@ -358,7 +358,6 @@ impl Interpreter<'_> {
         self.use_member(&java, class, name, found, receiver, &[])
     }
 
-    /// Sets a property of a Java class or object.
     pub(crate) fn write_java(
         &mut self,
         receiver: Value,
@@ -446,9 +445,10 @@ impl Interpreter<'_> {
                 class.name()
             ));
         }
-        let receiver = match member.is_static {
-            true => Value::Null,
-            false => receiver,
+        let receiver = if member.is_static {
+            Value::Null
+        } else {
+            receiver
         };
         self.with_args(args, |this, start| {
             this.run_java(java, member, receiver, start)

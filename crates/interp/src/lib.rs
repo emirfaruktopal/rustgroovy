@@ -174,7 +174,6 @@ impl State {
     }
 }
 
-/// Creates the value of a literal.
 fn constant(heap: &mut Heap, literal: &Literal) -> Value {
     match literal {
         Literal::String(text) => heap.string(text.as_str()),
@@ -364,18 +363,13 @@ impl Host for Interpreter<'_> {
         &mut self.state.heap
     }
 
-    fn call(&mut self, closure: Value, args: &[Value]) -> rustgroovy_runtime::Result<Value> {
+    fn call(&mut self, closure: Value, args: &[Value]) -> Result<Value> {
         self.with_args(args, |this, start| {
             this.call_closure(closure, start, "doCall")
         })
     }
 
-    fn invoke(
-        &mut self,
-        receiver: Value,
-        name: &str,
-        args: &[Value],
-    ) -> rustgroovy_runtime::Result<Value> {
+    fn invoke(&mut self, receiver: Value, name: &str, args: &[Value]) -> Result<Value> {
         self.with_args(args, |this, start| this.call_value(receiver, name, start))
     }
 
@@ -387,7 +381,7 @@ impl Host for Interpreter<'_> {
         self.copy_collection(collection)
     }
 
-    fn property(&mut self, receiver: Value, name: &str) -> rustgroovy_runtime::Result<Value> {
+    fn property(&mut self, receiver: Value, name: &str) -> Result<Value> {
         self.read_property(receiver, name)
     }
 
@@ -425,7 +419,7 @@ impl Host for Interpreter<'_> {
         self.kept.truncate(count);
     }
 
-    fn check_stack(&self) -> rustgroovy_runtime::Result<()> {
+    fn check_stack(&self) -> Result<()> {
         if self.native_stack() + self.frames * FRAME > self.options.stack {
             return Err(Fault::bare("java.lang.StackOverflowError"));
         }

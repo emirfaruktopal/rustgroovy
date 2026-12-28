@@ -10,7 +10,6 @@ pub enum Fault {
     Exception {
         /// The full class name.
         class: &'static str,
-        /// The message, if it has one.
         message: Option<String>,
     },
     /// Groovy can do this, but this implementation cannot.

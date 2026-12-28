@@ -75,11 +75,9 @@ struct Process {
 #[derive(Debug)]
 pub struct Method {
     number: i32,
-    /// Whether it needs no object.
     pub is_static: bool,
     /// Whether it cannot be called from here because it is not public.
     pub is_hidden: bool,
-    /// The types of its parameters.
     pub params: Vec<Class>,
 }
 
@@ -91,9 +89,7 @@ pub struct Property {
     pub reader: Option<Method>,
     /// Writes its field.
     pub writer: Option<Method>,
-    /// Whether the field is final.
     pub is_final: bool,
-    /// The name of its setters.
     pub setter: Option<String>,
 }
 
@@ -321,7 +317,6 @@ impl Jvm {
         None
     }
 
-    /// The number of a class in the JVM.
     fn number(&self, state: &mut State, class: Class) -> Result<i32> {
         if let Some(number) = state.numbers.get(&class) {
             return Ok(*number);

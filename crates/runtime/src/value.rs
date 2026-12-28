@@ -19,7 +19,6 @@ pub enum Value {
     Float(f32),
     Double(f64),
     Class(Class),
-    /// The script that runs.
     Script,
     Object(Handle),
 }
@@ -47,10 +46,8 @@ pub enum Object {
     Set(Set),
     /// The keys, values or entries of a map.
     View(View),
-    /// An entry of a map.
     Entry(Entry),
     Range(Range),
-    /// An array of objects.
     Array(Array),
     /// A `StringBuffer` or `StringBuilder`.
     Buffer(Buffer),
@@ -97,9 +94,7 @@ pub struct Instance {
 /// values.
 #[derive(Debug, Clone)]
 pub struct GString {
-    /// The literal parts.
     pub texts: Rc<[Text]>,
-    /// The embedded values.
     pub values: Vec<Value>,
 }
 
@@ -131,15 +126,12 @@ pub struct SubList {
 
 #[derive(Debug, Clone)]
 pub struct Map {
-    /// Which kind of map this is.
     pub class: Class,
-    /// The entries.
     pub table: Table,
 }
 
 #[derive(Debug, Clone)]
 pub struct Set {
-    /// Which kind of set this is.
     pub class: Class,
     /// The items as keys.
     pub table: Table,
@@ -153,7 +145,6 @@ pub struct View {
     pub class: Class,
 }
 
-/// An entry of a map.
 #[derive(Debug, Clone, Copy)]
 pub struct Entry {
     pub map: Value,
@@ -172,9 +163,7 @@ pub struct Range {
     pub from: Value,
     /// The second bound as written.
     pub to: Value,
-    /// Whether the first bound is left out.
     pub exclude_from: bool,
-    /// Whether the second bound is left out.
     pub exclude_to: bool,
     /// The items, except for an `IntRange`, which computes them.
     pub items: Vec<Value>,
@@ -201,7 +190,6 @@ impl Range {
         })
     }
 
-    /// The number of items.
     pub fn len(&self) -> usize {
         match self.integers() {
             Some((low, high, _)) => {
@@ -211,12 +199,10 @@ impl Range {
         }
     }
 
-    /// Whether there are no items.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
-    /// An item.
     pub fn get(&self, index: usize) -> Option<Value> {
         if index >= self.len() {
             return None;
@@ -229,7 +215,6 @@ impl Range {
     }
 }
 
-/// An array of objects.
 #[derive(Debug, Clone)]
 pub struct Array {
     /// One of the classes that have an `element`.
@@ -260,7 +245,6 @@ pub struct Matcher {
 
 #[derive(Debug, Clone)]
 pub struct Closure {
-    /// What it does.
     pub kind: ClosureKind,
     /// The closure or script around it.
     pub owner: Value,
@@ -274,7 +258,6 @@ pub struct Closure {
     pub max_params: usize,
 }
 
-/// What a closure does.
 #[derive(Debug, Clone)]
 pub enum ClosureKind {
     /// Runs code of the script.
@@ -288,14 +271,12 @@ pub enum ClosureKind {
     Curried {
         /// The other closure.
         closure: Value,
-        /// The additional arguments.
         args: Vec<Value>,
         /// Where they are inserted. Counts from the end if it is negative.
         at: i32,
     },
     /// Calls two closures one after the other.
     Composed(Value, Value),
-    /// Calls a method.
     Method(Value, Rc<str>),
     /// Remembers the results of another closure in a map.
     Memoized(Value, Value),
@@ -476,7 +457,6 @@ impl Value {
         self.class(heap).is_some_and(|own| own.extends(class))
     }
 
-    /// Whether the value is an array.
     pub fn is_array(self, heap: &Heap) -> bool {
         matches!(heap.object(self), Some(Object::Array(_)))
     }
@@ -497,7 +477,6 @@ impl Value {
         }
     }
 
-    /// The closure behind a value.
     pub fn as_closure(self, heap: &Heap) -> Option<&Closure> {
         match heap.object(self) {
             Some(Object::Closure(closure)) => Some(closure),

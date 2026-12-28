@@ -10,9 +10,10 @@ use crate::Result;
 impl<'c> Writer<'c> {
     /// None if the class declares one, except with `force`.
     pub(super) fn tuple_constructor(&self, options: &Arguments) -> Result<Vec<Member>> {
-        let inherited = match options.is_set("includeSuperProperties") {
-            true => self.inherited()?,
-            false => Vec::new(),
+        let inherited = if options.is_set("includeSuperProperties") {
+            self.inherited()?
+        } else {
+            Vec::new()
         };
         let with_fields = options.is_set("includeFields");
         let mut known = self.names(with_fields);
@@ -26,9 +27,10 @@ impl<'c> Writer<'c> {
             .iter()
             .filter(|property| options.chooses(property.name))
             .collect();
-        let fields = match with_fields {
-            true => self.fields(),
-            false => Vec::new(),
+        let fields = if with_fields {
+            self.fields()
+        } else {
+            Vec::new()
         };
         let chosen: Vec<_> = own
             .iter()

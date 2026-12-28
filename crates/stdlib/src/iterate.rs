@@ -410,9 +410,10 @@ fn without_args(host: &mut dyn Host, receiver: Value, name: &str) -> Result<Opti
         "toSet" if !is_map => {
             let items = kept_items(host, receiver)?;
             // The number of items decides about the order.
-            let capacity = match receiver.is_text(host.heap()) {
-                true => 16,
-                false => items.len().max(1),
+            let capacity = if receiver.is_text(host.heap()) {
+                16
+            } else {
+                items.len().max(1)
             };
             hash_set(host, Table::with_java_capacity(capacity), items)?
         }
@@ -1006,9 +1007,10 @@ fn group_by(host: &mut dyn Host, receiver: Value, closures: &[Value]) -> Result<
         let group = match map_get(host, groups, key)? {
             Some(group) => group,
             None => {
-                let group = match is_map {
-                    true => similar_map(host, receiver),
-                    false => host.list(Vec::new()),
+                let group = if is_map {
+                    similar_map(host, receiver)
+                } else {
+                    host.list(Vec::new())
                 };
                 host.keep(group);
                 map_put(host, groups, key, group)?;
@@ -1138,7 +1140,7 @@ fn join(host: &mut dyn Host, receiver: Value, separator: Value) -> Result<Value>
 
 /// Replaces the items of a list or array.
 fn replace_items(host: &mut dyn Host, receiver: Value, new: Vec<Value>) -> Result<()> {
-    crate::list::check_current(host, receiver)?;
+    check_current(host, receiver)?;
     match host.heap_mut().object_mut(receiver) {
         Some(Object::List(list)) if list.class == Class::ArrayList => {
             list.items = new;
@@ -1169,15 +1171,16 @@ fn sort(
     let items = kept_items(host, receiver)?;
     let items = sorted(host, &items, closure)?;
     if mutate && matches!(host.object(receiver), Some(Object::Range(_))) {
-        return match items.is_empty() {
-            true => Ok(receiver),
-            false => Err(unsupported_operation()),
+        return if items.is_empty() {
+            Ok(receiver)
+        } else {
+            Err(unsupported_operation())
         };
     }
     if mutate && (is_list || is_array) {
         if let Some(Object::SubList(_)) = host.object(receiver) {
             // Java replaces the items one by one, which does not count as a change.
-            crate::list::check_current(host, receiver)?;
+            check_current(host, receiver)?;
             let old = host.heap_mut().items_mut(receiver).unwrap_or_default();
             old.copy_from_slice(&items);
         } else {
@@ -1185,9 +1188,10 @@ fn sort(
         }
         // For a comparator, this is the method of `java.util.List`.
         let by_comparator = closure.is_some_and(|closure| closure.as_proxy(host.heap()).is_some());
-        return Ok(match is_list && by_comparator {
-            true => Value::Null,
-            false => receiver,
+        return Ok(if is_list && by_comparator {
+            Value::Null
+        } else {
+            receiver
         });
     }
     if is_array {
@@ -1265,9 +1269,10 @@ fn collate(
     let items = items_of(host, receiver)?;
     let result = host.new_list();
     let Some(size) = usize::try_from(size).ok().filter(|size| *size > 0) else {
-        let whole = match receiver.is(host.heap(), Class::List) {
-            true => receiver,
-            false => host.list(items),
+        let whole = if receiver.is(host.heap(), Class::List) {
+            receiver
+        } else {
+            host.list(items)
         };
         host.heap_mut().push(result, whole);
         return Ok(result);

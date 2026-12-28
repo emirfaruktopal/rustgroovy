@@ -460,9 +460,10 @@ impl State {
         for _ in 0..len {
             let (place, hash) = (self.running()?.int()?, self.running()?.int()?);
             let key = self.value(heap)?;
-            let item = match is_map {
-                true => self.value(heap)?,
-                false => Value::Null,
+            let item = if is_map {
+                self.value(heap)?
+            } else {
+                Value::Null
             };
             entries.push((usize::try_from(place).ok(), hash, key, item));
         }
@@ -495,9 +496,10 @@ impl State {
             // Java moved entries to other places.
             table.clear();
             for (at, (_, hash, key, item)) in entries.iter().enumerate() {
-                match is_sorted {
-                    true => table.insert_sorted(at, *key, *item),
-                    false => table.insert(*hash, *key, *item),
+                if is_sorted {
+                    table.insert_sorted(at, *key, *item)
+                } else {
+                    table.insert(*hash, *key, *item)
                 }
             }
         } else if is_resized && entries.len() == old.len() && kept.len() == old.len() {

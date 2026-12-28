@@ -22,12 +22,7 @@ impl Interpreter<'_> {
     /// Evaluates an expression that has no instruction of its own. The values
     /// of its parts are in registers. If there is only one, it is `left`.
     #[inline(never)]
-    pub(crate) fn apply(
-        &mut self,
-        expr: &Expr,
-        left: Value,
-        right: Value,
-    ) -> rustgroovy_runtime::Result<Value> {
+    pub(crate) fn apply(&mut self, expr: &Expr, left: Value, right: Value) -> Result<Value> {
         let value = left;
         match &expr.kind {
             ExprKind::Cast(class, _) | ExprKind::Widen(class, _) => self.converted(value, *class),
@@ -66,7 +61,7 @@ impl Interpreter<'_> {
     }
 
     /// `new Type[size]` with a list of sizes
-    fn new_array(&mut self, sizes: Value, class: Class) -> rustgroovy_runtime::Result<Value> {
+    fn new_array(&mut self, sizes: Value, class: Class) -> Result<Value> {
         let sizes = self.state.heap.items(sizes).unwrap_or_default();
         let sizes: Vec<_> = sizes
             .iter()
@@ -104,7 +99,7 @@ impl Interpreter<'_> {
     }
 
     /// `object.&name`
-    fn method_pointer(&mut self, object: Value, name: &str) -> rustgroovy_runtime::Result<Value> {
+    fn method_pointer(&mut self, object: Value, name: &str) -> Result<Value> {
         if object == Value::Null {
             let message = format!("Cannot access method pointer for '{name}' on null object");
             return Err(Fault::null_pointer(message));
@@ -266,7 +261,7 @@ impl Interpreter<'_> {
     }
 
     /// The items of `*value`.
-    fn spread_items(&mut self, value: Value) -> rustgroovy_runtime::Result<Vec<Value>> {
+    fn spread_items(&mut self, value: Value) -> Result<Vec<Value>> {
         let heap = &self.state.heap;
         if value == Value::Null {
             return Ok(vec![Value::Null]);
@@ -288,8 +283,8 @@ impl Interpreter<'_> {
     pub(crate) fn spread(
         &mut self,
         value: Value,
-        mut call: impl FnMut(&mut Self, Value) -> rustgroovy_runtime::Result<Value>,
-    ) -> rustgroovy_runtime::Result<Value> {
+        mut call: impl FnMut(&mut Self, Value) -> Result<Value>,
+    ) -> Result<Value> {
         let kept = self.kept.len();
         let items = items_of(self, value)?;
         let list = self.state.heap.list(Vec::new());
@@ -310,12 +305,7 @@ impl Interpreter<'_> {
 
     /// `left op right`
     #[inline(never)]
-    pub(crate) fn operate(
-        &mut self,
-        op: Operator,
-        left: Value,
-        right: Value,
-    ) -> rustgroovy_runtime::Result<Value> {
+    pub(crate) fn operate(&mut self, op: Operator, left: Value, right: Value) -> Result<Value> {
         let is_simple = |value| {
             matches!(
                 self.state.heap.object(value),
@@ -351,8 +341,8 @@ impl Interpreter<'_> {
         &mut self,
         value: Value,
         method: &str,
-        apply: impl FnOnce(&mut dyn Host, Value) -> rustgroovy_runtime::Result<Value>,
-    ) -> rustgroovy_runtime::Result<Value> {
+        apply: impl FnOnce(&mut dyn Host, Value) -> Result<Value>,
+    ) -> Result<Value> {
         let heap = &self.state.heap;
         if self.own_class(value).is_some() || self.java_class(value).is_some() {
             return self.invoke(value, method, &[]);
@@ -363,7 +353,7 @@ impl Interpreter<'_> {
         apply(self, value)
     }
 
-    fn check_receiver(&self, object: Value) -> rustgroovy_runtime::Result<()> {
+    fn check_receiver(&self, object: Value) -> Result<()> {
         if object == Value::Null {
             let message = "Cannot invoke \"Object.getClass()\" because \"receiver\" is null";
             return Err(Fault::null_pointer(message.to_owned()));
@@ -372,11 +362,7 @@ impl Interpreter<'_> {
     }
 
     /// `object[index]`
-    pub(crate) fn get_index(
-        &mut self,
-        object: Value,
-        index: Value,
-    ) -> rustgroovy_runtime::Result<Value> {
+    pub(crate) fn get_index(&mut self, object: Value, index: Value) -> Result<Value> {
         if self.own_class(object).is_some() || self.java_class(object).is_some() {
             return self.invoke(object, "getAt", &[index]);
         }
@@ -384,12 +370,7 @@ impl Interpreter<'_> {
     }
 
     /// `object[index] = value`
-    pub(crate) fn put_index(
-        &mut self,
-        object: Value,
-        index: Value,
-        value: Value,
-    ) -> rustgroovy_runtime::Result<()> {
+    pub(crate) fn put_index(&mut self, object: Value, index: Value, value: Value) -> Result<()> {
         if self.own_class(object).is_some() || self.java_class(object).is_some() {
             return self.invoke(object, "putAt", &[index, value]).map(drop);
         }
@@ -423,8 +404,8 @@ impl Interpreter<'_> {
         &mut self,
         left: Value,
         right: Value,
-        work: fn(&mut dyn Host, Value, Value) -> rustgroovy_runtime::Result<T>,
-    ) -> rustgroovy_runtime::Result<T> {
+        work: fn(&mut dyn Host, Value, Value) -> Result<T>,
+    ) -> Result<T> {
         self.with_args(&[left, right], |this, _| work(this, left, right))
     }
 

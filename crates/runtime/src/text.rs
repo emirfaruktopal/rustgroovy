@@ -33,7 +33,6 @@ impl Text {
         }
     }
 
-    /// Whether the string is empty.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
@@ -179,7 +178,6 @@ pub struct TextBuilder {
 }
 
 impl TextBuilder {
-    /// Starts with an empty string.
     pub fn new() -> Self {
         Self::default()
     }
@@ -197,12 +195,10 @@ impl TextBuilder {
         }
     }
 
-    /// Whether nothing was added yet.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
-    /// Adds one UTF-16 unit.
     pub fn push_unit(&mut self, unit: u16) {
         if let Some(wide) = &mut self.wide {
             wide.push(unit);
@@ -224,7 +220,6 @@ impl TextBuilder {
         }
     }
 
-    /// Adds another string.
     pub fn push_text(&mut self, text: &Text) {
         match (&mut self.wide, &text.0) {
             (None, Units::Latin1(units)) => self.latin1.extend_from_slice(units),

@@ -7,7 +7,7 @@ use rustgroovy_runtime::{self as runtime, Class, Definition, capitalized, has_pr
 use crate::expression::unrecorded;
 use crate::hir::{self, Action, Expr, ExprKind, Field, Stmt, Variable};
 use crate::scope::Scope;
-use crate::static_import::fits;
+use crate::static_import::could_take;
 use crate::{Parent, Resolver, Result, overloads};
 
 /// What is known about a class besides its code.
@@ -159,9 +159,10 @@ impl Resolver<'_> {
             None => class.name.clone(),
         };
         self.infos.push(Info {
-            name: match is_anonymous {
-                true => String::new(),
-                false => class.name.clone(),
+            name: if is_anonymous {
+                String::new()
+            } else {
+                class.name.clone()
             },
             full_name,
             kind: class.kind,
@@ -622,9 +623,10 @@ impl Resolver<'_> {
             visibility: modifiers.visibility.unwrap_or(Visibility::Public),
             is_static: modifiers.is_static,
             is_final: modifiers.is_final,
-            action: match is_abstract {
-                true => Action::Abstract,
-                false => Action::Run,
+            action: if is_abstract {
+                Action::Abstract
+            } else {
+                Action::Run
             },
         })
     }
@@ -854,7 +856,6 @@ impl Resolver<'_> {
         Ok(())
     }
 
-    /// Resolves the code of a class.
     pub(crate) fn class_code(&mut self, index: usize, decl: &ast::Class) -> Result<()> {
         let saved = self.enter(index, false, Parent::Initializer(index));
         let result = self.add_code(index, decl);
@@ -1098,9 +1099,10 @@ impl Resolver<'_> {
                 return unsupported("anonymous classes of traits", ty.span);
             }
             let above = (class, ty.span);
-            let index = match class.is_interface() {
-                true => self.anonymous_class(body, None, &[above])?,
-                false => self.anonymous_class(body, Some(above), &[])?,
+            let index = if class.is_interface() {
+                self.anonymous_class(body, None, &[above])?
+            } else {
+                self.anonymous_class(body, Some(above), &[])?
             };
             let kind = match self.context.class {
                 _ if self.has_object(class).is_some() => {
@@ -1215,9 +1217,10 @@ impl Resolver<'_> {
         let (outer, inner) = name.rsplit_once('.')?;
         let outer = self.find_class(outer)?;
         let name = format!("{}.{inner}", outer.name());
-        match outer.is_java() {
-            true => self.imports.find_java(&name),
-            false => Class::find(&name),
+        if outer.is_java() {
+            self.imports.find_java(&name)
+        } else {
+            Class::find(&name)
         }
     }
 
@@ -1228,9 +1231,10 @@ impl Resolver<'_> {
         let mut at = self.context.class;
         while let Some(index) = at {
             let info = &self.infos[index];
-            found = match info.name == first {
-                true => Some(index),
-                false => self.nested(self.classes[index].class, Some(index), first),
+            found = if info.name == first {
+                Some(index)
+            } else {
+                self.nested(self.classes[index].class, Some(index), first)
             };
             if found.is_some() {
                 break;
@@ -1286,8 +1290,7 @@ impl Resolver<'_> {
         if self.context.trait_method.is_some() {
             return None;
         }
-        let mut at = self.context.class;
-        while let Some(index) = at {
+        for index in self.enclosing_classes() {
             let class = self.classes[index].class;
             if self.is_trait(class) {
                 return None;
@@ -1311,7 +1314,6 @@ impl Resolver<'_> {
             if let Some(field) = inherited.map(|field| field.class).next() {
                 return Some(field);
             }
-            at = self.infos[index].outer;
         }
         None
     }
@@ -1358,14 +1360,9 @@ impl Resolver<'_> {
             .iter()
             .any(|arg| matches!(arg.kind, ExprKind::Spread(_)));
         let accepts = |method: &&hir::Method| {
-            let params = &method.function.params;
-            let is_rest = params.last().is_some_and(|p| p.class.element().is_some());
-            let mut used = method.function.overloads.iter();
-            method.function.name == name
-                && (is_spread || used.any(|used| fits(used.len(), is_rest, args.len())))
+            method.function.name == name && (is_spread || could_take(&method.function, args.len()))
         };
-        let mut at = self.context.class;
-        while let Some(index) = at {
+        for index in self.enclosing_classes() {
             let class = self.classes[index].class;
             let mut own = vec![class];
             superclasses(class, &mut own);
@@ -1384,7 +1381,6 @@ impl Resolver<'_> {
                 let is_static = first.is_static && found.all(|method| method.is_static);
                 return (is_static && is_hidden && !self.infos[index].is_trait).then_some(class);
             }
-            at = self.infos[index].outer;
         }
         None
     }
@@ -1392,14 +1388,14 @@ impl Resolver<'_> {
     /// Whether code without an object can use this name: a static member of
     /// the class or of one around it.
     pub(crate) fn has_static(&self, name: &str) -> bool {
-        let mut at = self.context.class;
-        while let Some(index) = at {
-            if self.has_member(index, name, true) {
-                return true;
-            }
-            at = self.infos[index].outer;
-        }
-        false
+        self.enclosing_classes()
+            .any(|index| self.has_member(index, name, true))
+    }
+
+    /// The class whose code is being resolved and those around it, closest
+    /// first.
+    pub(crate) fn enclosing_classes(&self) -> impl Iterator<Item = usize> + '_ {
+        std::iter::successors(self.context.class, |&index| self.infos[index].outer)
     }
 }
 
@@ -1527,9 +1523,10 @@ fn implements(method: &hir::Method, demand: &Demand) -> bool {
             let params = used
                 .iter()
                 .map(|&param| method.function.params[param].class);
-            match demand.is_generic {
-                true => used.len() == demand.params.len(),
-                false => params.eq(demand.params.iter().copied()),
+            if demand.is_generic {
+                used.len() == demand.params.len()
+            } else {
+                params.eq(demand.params.iter().copied())
             }
         })
 }

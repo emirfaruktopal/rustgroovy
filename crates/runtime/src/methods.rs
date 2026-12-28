@@ -13,10 +13,8 @@ use crate::fault::PROXY_CLASS;
 use crate::format::write_limited;
 use crate::{Class, Fault, Heap, Host, Result, TextBuilder, Value, class_name, items_of};
 
-/// The name and parameter types of a method.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Signature<'a> {
-    /// The method's name.
     pub name: &'a str,
     /// The full names of the parameter types.
     pub params: Vec<&'a str>,
@@ -387,11 +385,18 @@ pub fn other_spelling(name: &str) -> Option<String> {
 /// have in Java.
 pub fn adds_method(heap: &Heap, receiver: Value, name: &str, args: &[Value]) -> bool {
     let args = classes(heap, args);
+    added_methods(heap, receiver)
+        .any(|method| method.name == name && accepts(&method.params, &args))
+}
+
+fn added_methods(
+    heap: &Heap,
+    receiver: Value,
+) -> impl Iterator<Item = &'static Signature<'static>> {
     let members = receiver.class(heap).map(all_members).unwrap_or_default();
-    let mut methods = members
+    members
         .into_iter()
-        .flat_map(|members| members.added.iter().chain(&members.hidden));
-    methods.any(|method| method.name == name && accepts(&method.params, &args))
+        .flat_map(|members| members.added.iter().chain(&members.hidden))
 }
 
 /// The parameter types of the methods that Groovy adds and that accept a call,
@@ -403,12 +408,8 @@ pub fn added_overloads(
     args: &[Value],
 ) -> Option<Vec<Vec<Class>>> {
     let args = classes(heap, args);
-    let members = receiver.class(heap).map(all_members).unwrap_or_default();
-    let methods = members
-        .into_iter()
-        .flat_map(|members| members.added.iter().chain(&members.hidden));
-    let accepting = methods.filter(|method| method.name == name && accepts(&method.params, &args));
-    accepting
+    added_methods(heap, receiver)
+        .filter(|method| method.name == name && accepts(&method.params, &args))
         .map(|method| method.params.iter().map(|param| class_of(param)).collect())
         .collect()
 }

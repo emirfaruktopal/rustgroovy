@@ -13,14 +13,14 @@ use crate::Interpreter;
 impl Interpreter<'_> {
     /// Sets a new local variable. Closures share it through an object.
     pub(crate) fn declare(&mut self, slot: usize, shared: bool, value: Value) {
-        let value = match shared {
-            true => self.state.heap.allocate(Object::Variable(value)),
-            false => value,
+        let value = if shared {
+            self.state.heap.allocate(Object::Variable(value))
+        } else {
+            value
         };
         self.stack[self.base + slot] = value;
     }
 
-    /// The value of a local variable.
     pub(crate) fn load(&self, slot: usize, shared: bool) -> Value {
         let value = self.stack[self.base + slot];
         match self.state.heap.object(value) {
@@ -29,7 +29,6 @@ impl Interpreter<'_> {
         }
     }
 
-    /// Changes a local variable.
     pub(crate) fn store(&mut self, slot: usize, shared: bool, value: Value) {
         let place = &mut self.stack[self.base + slot];
         if !shared {
@@ -153,7 +152,6 @@ impl Interpreter<'_> {
         }
     }
 
-    /// Reads a property of any value.
     pub(crate) fn read_property(&mut self, receiver: Value, name: &str) -> Result<Value> {
         if receiver == Value::Script {
             return self.read_script_property(name);
@@ -256,12 +254,15 @@ impl Interpreter<'_> {
             return Err(fault);
         }
         match self.read_property(first, name) {
-            Err(fault) if is_missing_property(&fault) && second != Value::Null => self
-                .read_property(second, name)
-                .map_err(|other| match is_missing_property(&other) {
-                    true => fault,
-                    false => other,
-                }),
+            Err(fault) if is_missing_property(&fault) && second != Value::Null => {
+                self.read_property(second, name).map_err(|other| {
+                    if is_missing_property(&other) {
+                        fault
+                    } else {
+                        other
+                    }
+                })
+            }
             result => result,
         }
     }
@@ -271,7 +272,6 @@ impl Interpreter<'_> {
         closure.map_or(0, |closure| closure.strategy)
     }
 
-    /// Writes a property of any value.
     pub(crate) fn write_property(
         &mut self,
         receiver: Value,
@@ -348,12 +348,15 @@ impl Interpreter<'_> {
         }
         let [first, second] = self.targets(closure);
         match self.write_property(first, name, value) {
-            Err(fault) if is_not_writable(&fault) && second != Value::Null => self
-                .write_property(second, name, value)
-                .map_err(|other| match is_not_writable(&other) {
-                    true => fault,
-                    false => other,
-                }),
+            Err(fault) if is_not_writable(&fault) && second != Value::Null => {
+                self.write_property(second, name, value).map_err(|other| {
+                    if is_not_writable(&other) {
+                        fault
+                    } else {
+                        other
+                    }
+                })
+            }
             result => result,
         }
     }

@@ -565,7 +565,6 @@ impl<'a> Interpreter<'a> {
         }
     }
 
-    /// Runs the code of a closure.
     fn call_code(
         &mut self,
         closure: Value,

@@ -480,9 +480,10 @@ fn more(
             let takes_char = matches!(params[..], [Class::Character | Class::PrimitiveChar]);
             let mut result = TextBuilder::new();
             for unit in text.units() {
-                let argument = match takes_char {
-                    true => Value::Character(unit),
-                    false => host.string(Text::from_units([unit])),
+                let argument = if takes_char {
+                    Value::Character(unit)
+                } else {
+                    host.string(Text::from_units([unit]))
                 };
                 let unit = Text::from_units([unit]);
                 host.keep(argument);
@@ -526,9 +527,10 @@ fn more(
         }
         ("takeAfter" | "takeBefore", [mark]) if mark.is_text(host.heap()) => {
             let mark = to_text(host, *mark)?;
-            let at = match mark.is_empty() || length <= mark.len() {
-                true => None,
-                false => text.find(&mark, 0),
+            let at = if mark.is_empty() || length <= mark.len() {
+                None
+            } else {
+                text.find(&mark, 0)
             };
             let part = at.map_or_else(
                 || Text::from(""),
@@ -539,8 +541,7 @@ fn more(
             );
             host.string(part)
         }
-        ("isBlank", []) => Value::Boolean(text.units().all(is_space)),
-        ("isAllWhitespace", []) => Value::Boolean(text.units().all(is_space)),
+        ("isBlank" | "isAllWhitespace", []) => Value::Boolean(text.units().all(is_space)),
         ("strip", []) => {
             let units: Vec<u16> = text.units().collect();
             let start = units.iter().position(|unit| !is_space(*unit));
@@ -699,13 +700,12 @@ fn strip_common_indent(text: &Text) -> Text {
     let ends_with_break = matches!(text.units().next_back(), Some(0x0a | 0x0d));
     let indent = |line: &Text| line.units().take_while(|unit| is_space(*unit)).count();
     let last = all.len().wrapping_sub(1);
-    let common = match ends_with_break {
-        true => 0,
-        false => {
-            let lines = all.iter().enumerate();
-            let counted = lines.filter(|(at, line)| *at == last || indent(line) < line.len());
-            counted.map(|(_, line)| indent(line)).min().unwrap_or(0)
-        }
+    let common = if ends_with_break {
+        0
+    } else {
+        let lines = all.iter().enumerate();
+        let counted = lines.filter(|(at, line)| *at == last || indent(line) < line.len());
+        counted.map(|(_, line)| indent(line)).min().unwrap_or(0)
     };
     if ends_with_break {
         all.push(Text::from(""));

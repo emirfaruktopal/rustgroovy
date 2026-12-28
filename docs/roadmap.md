@@ -19,8 +19,9 @@ The plan was to compare honestly with groovyrs here, and to narrow the goal if
 there is no real advantage. Its code and its list of known gaps were read at
 commit 728e5db of 2026-12-09; it was not run.
 
-- **groovyrs covers far more.** It has classes, exceptions, traits, enums, JSON,
-  XML, dates and editor support, none of which exist here.
+- **groovyrs covered far more.** It had classes, exceptions, traits, enums, JSON,
+  XML, dates and editor support, none of which existed here after phase 2. Of these, only
+  XML and editor support are still missing.
 - **This project follows Apache Groovy more closely in what it has.** A delegate
   with any `resolveStrategy` works, `keySet()`, `values()` and `entrySet()` are
   live views, the garbage collector frees memory while a script runs, and
@@ -29,9 +30,9 @@ commit 728e5db of 2026-12-09; it was not run.
 - **Both** check themselves against Apache Groovy with recorded results and
   random programs.
 
-So the advantage is fidelity, not coverage. The goal stays the same, and phase 3
-decides whether that is enough: without classes and exceptions few real scripts
-run.
+So the advantage was fidelity, not coverage. The goal stayed the same, and phase 3
+had to show whether that is enough, because few real scripts run without classes and
+exceptions.
 
 Since phase 1, every case must pass unless `tests/conformance/pending.txt` lists
 it, so that a case cannot fall back from "pass" to "unsupported" unnoticed.

@@ -10,7 +10,6 @@ use crate::hir::Variable;
 pub(crate) struct Local {
     name: String,
     pub(crate) variable: Variable,
-    /// Whether it cannot be assigned again.
     pub(crate) is_final: bool,
     /// Whether Groovy takes the value for an object despite a primitive type.
     pub(crate) is_object: bool,

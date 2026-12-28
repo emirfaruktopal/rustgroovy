@@ -23,17 +23,23 @@ impl Writer<'_> {
             let name = self.call(Some(self.this()), "name", Vec::new());
             start = self.binary(BinaryOp::Add, name, self.string("("));
         }
-        let label = |part: &Part| match options.is_set("includeNames") {
-            true => format!("{}:", part.name),
-            false => String::new(),
+        let label = |part: &Part| {
+            if options.is_set("includeNames") {
+                format!("{}:", part.name)
+            } else {
+                String::new()
+            }
         };
-        let shown = |part: &Part| match part.can_be_self {
-            true => self.pick(
-                self.is_this(part.value.clone()),
-                self.string("(this)"),
-                part.value.clone(),
-            ),
-            false => part.value.clone(),
+        let shown = |part: &Part| {
+            if part.can_be_self {
+                self.pick(
+                    self.is_this(part.value.clone()),
+                    self.string("(this)"),
+                    part.value.clone(),
+                )
+            } else {
+                part.value.clone()
+            }
         };
         let body = if options.is_set("ignoreNulls") {
             let declare = |name: &str, value| {
@@ -138,9 +144,10 @@ impl Writer<'_> {
             parts.sort_by_key(|part| options.place(&part.name));
             let before = includes.iter().take_while(|name| *name != "super");
             let before: Vec<_> = before.collect();
-            place = match is_included {
-                true => parts.iter().filter(|p| before.contains(&&p.name)).count(),
-                false => 0,
+            place = if is_included {
+                parts.iter().filter(|p| before.contains(&&p.name)).count()
+            } else {
+                0
             };
         }
         if options.is_set("includeSuper") {

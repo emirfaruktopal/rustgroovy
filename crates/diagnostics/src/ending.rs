@@ -13,7 +13,6 @@ pub enum Ending {
     Exception {
         /// Fully qualified Java class name.
         class: String,
-        /// The exception's message, if it has one.
         message: Option<String>,
     },
     /// The source is not a valid Groovy program.

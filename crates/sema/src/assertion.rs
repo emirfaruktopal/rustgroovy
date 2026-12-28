@@ -366,7 +366,7 @@ impl Resolver<'_> {
     }
 
     fn class_name(&self, expr: &ast::Expr) -> Option<&'static str> {
-        self.qualified_class(expr).map(|class| class.name())
+        self.qualified_class(expr).map(Class::name)
     }
 }
 

@@ -102,9 +102,10 @@ impl Resolver<'_> {
             self.current = current;
             let slots = std::mem::replace(&mut self.scope, outer).slots();
             let global = Variable::Global(self.global(&variable.name));
-            let values = match is_static {
-                true => &mut self.static_values,
-                false => &mut self.values,
+            let values = if is_static {
+                &mut self.static_values
+            } else {
+                &mut self.values
             };
             values.slots = values.slots.max(slots);
             values.statements.push(hir::Stmt::Expr(Expr {
@@ -117,12 +118,13 @@ impl Resolver<'_> {
 
     /// Refuses what is not known in the first value of a static field.
     pub(crate) fn check_static_field(&self, what: &str, span: Span) -> Result<()> {
-        match self.in_static_field {
-            true => Err(Diagnostic::unsupported(
+        if self.in_static_field {
+            Err(Diagnostic::unsupported(
                 format!("{what} in the first value of a static field of the script"),
                 span,
-            )),
-            false => Ok(()),
+            ))
+        } else {
+            Ok(())
         }
     }
 }

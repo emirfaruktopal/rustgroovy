@@ -61,11 +61,6 @@ pub fn method_closure(host: &mut dyn Host, owner: Value, name: &str, max_params:
     )
 }
 
-/// Calls a closure with a value as the delegate, for `with` and `tap`.
-pub(crate) fn call_with(host: &mut dyn Host, value: Value, closure: Value) -> Result<Value> {
-    call_delegated(host, closure, value, &[value])
-}
-
 /// Calls a copy of a closure that looks up names in `delegate` first.
 pub(crate) fn call_delegated(
     host: &mut dyn Host,
@@ -219,7 +214,6 @@ fn curry(host: &mut dyn Host, receiver: Value, args: &[Value], at: i32) -> Resul
     Ok(derived(host, inner, kind, left as usize))
 }
 
-/// Reads a property that every closure has.
 pub fn closure_property(host: &mut dyn Host, receiver: Value, name: &str) -> Result<Option<Value>> {
     let method = match name {
         "owner" => "getOwner",
@@ -243,7 +237,6 @@ pub fn closure_property(host: &mut dyn Host, receiver: Value, name: &str) -> Res
     call(host, receiver, method, &[])
 }
 
-/// Writes a property that every closure has.
 pub fn set_closure_property(
     host: &mut dyn Host,
     receiver: Value,

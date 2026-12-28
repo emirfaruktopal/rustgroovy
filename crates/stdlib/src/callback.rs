@@ -15,9 +15,10 @@ pub(crate) struct Each {
 
 impl Each {
     pub(crate) fn new(host: &mut dyn Host, receiver: Value, closure: Value) -> Result<Self> {
-        let cursor = match receiver.is_text(host.heap()) {
-            true => Cursor::of_text(rustgroovy_runtime::to_text(host, receiver)?),
-            false => Cursor::new(host, receiver)?,
+        let cursor = if receiver.is_text(host.heap()) {
+            Cursor::of_text(rustgroovy_runtime::to_text(host, receiver)?)
+        } else {
+            Cursor::new(host, receiver)?
         };
         let entries = receiver.is(host.heap(), Class::Map);
         Ok(Self {
@@ -83,17 +84,16 @@ pub(crate) fn entry_parts(host: &dyn Host, entry: Value) -> (Value, Value) {
 
 /// The items of a value, all of them kept.
 pub(crate) fn kept_items(host: &mut dyn Host, value: Value) -> Result<Vec<Value>> {
-    let items = match value.is_text(host.heap()) {
-        true => {
-            let text = rustgroovy_runtime::to_text(host, value)?;
-            let mut cursor = Cursor::of_text(text);
-            let mut items = Vec::new();
-            while let Some(item) = cursor.next(host)? {
-                items.push(item);
-            }
-            items
+    let items = if value.is_text(host.heap()) {
+        let text = rustgroovy_runtime::to_text(host, value)?;
+        let mut cursor = Cursor::of_text(text);
+        let mut items = Vec::new();
+        while let Some(item) = cursor.next(host)? {
+            items.push(item);
         }
-        false => items_of(host, value)?,
+        items
+    } else {
+        items_of(host, value)?
     };
     items.iter().for_each(|item| host.keep(*item));
     Ok(items)

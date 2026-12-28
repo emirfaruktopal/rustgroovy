@@ -445,9 +445,10 @@ impl<'a> Interpreter<'a> {
             let (getters, others): (Vec<_>, Vec<_>) = methods.partition(|(_, m)| is_getter(m));
             for (number, method) in getters.into_iter().chain(others) {
                 // Private methods are those of the sender if it is in the chain.
-                let private_ok = match sender_in_chain {
-                    true => sender == Some(other),
-                    false => other == index,
+                let private_ok = if sender_in_chain {
+                    sender == Some(other)
+                } else {
+                    other == index
                 };
                 if method.function.name != name
                     || method.action == Action::Abstract
@@ -667,11 +668,12 @@ impl<'a> Interpreter<'a> {
             .map(|&(c, m)| &program.classes[c].methods[m].function);
         let heap = &self.state.heap;
         let args = &self.stack[start..];
-        let library = match library {
-            true => receiver
+        let library = if library {
+            receiver
                 .class(heap)
-                .and_then(|class| library_overloads(class, heap, name, args)),
-            false => Some(Vec::new()),
+                .and_then(|class| library_overloads(class, heap, name, args))
+        } else {
+            Some(Vec::new())
         };
         let library = match library {
             Some(library) => library,
@@ -721,9 +723,10 @@ impl<'a> Interpreter<'a> {
         if method.is_static {
             self.initialize(class)?;
         }
-        let this = match method.is_static {
-            true => Value::Class(self.code(class).class),
-            false => receiver,
+        let this = if method.is_static {
+            Value::Class(self.code(class).class)
+        } else {
+            receiver
         };
         match method.action {
             Action::Run => self.run(&method.function, used, start, Value::Null, this),
@@ -733,9 +736,10 @@ impl<'a> Interpreter<'a> {
             Action::Set(slot) => {
                 let value = self.stack.get(start).copied().unwrap_or(Value::Null);
                 let value = cast_argument(self, value, method.function.params[0].class)?;
-                match method.is_static {
-                    true => self.set_static(class, slot, value)?,
-                    false => self.set_field(this, slot, value),
+                if method.is_static {
+                    self.set_static(class, slot, value)?
+                } else {
+                    self.set_field(this, slot, value)
                 }
                 Ok(Value::Null)
             }
@@ -919,7 +923,6 @@ impl<'a> Interpreter<'a> {
         None
     }
 
-    /// The getter of a property.
     fn getter(&self, index: usize, name: &str, only_static: bool) -> Option<MethodRef> {
         let name = capitalized(name);
         let no_params = |&(c, m): &MethodRef| {
@@ -1037,9 +1040,10 @@ impl<'a> Interpreter<'a> {
             return self.run_method(receiver, class, method, &[], top).map(Some);
         }
         if let Some((class, slot, is_static)) = self.visible_field(index, name, is_class) {
-            return Ok(Some(match is_static {
-                true => self.static_value(class, slot)?,
-                false => self.field(receiver, slot),
+            return Ok(Some(if is_static {
+                self.static_value(class, slot)?
+            } else {
+                self.field(receiver, slot)
             }));
         }
         let code = self.code(index);
@@ -1213,15 +1217,17 @@ impl<'a> Interpreter<'a> {
         }
         let field = self.visible_field(index, name, is_class);
         if let Some((class, slot, is_static)) = field {
-            let declared = match is_static {
-                true => &self.code(class).statics[slot],
-                false => &self.code(index).fields[slot],
+            let declared = if is_static {
+                &self.code(class).statics[slot]
+            } else {
+                &self.code(index).fields[slot]
             };
             if !declared.is_final {
                 let value = cast(self, value, declared.class)?;
-                match is_static {
-                    true => self.set_static(class, slot, value)?,
-                    false => self.set_field(receiver, slot, value),
+                if is_static {
+                    self.set_static(class, slot, value)?
+                } else {
+                    self.set_field(receiver, slot, value)
                 }
                 return Ok(true);
             }
@@ -1410,14 +1416,16 @@ impl<'a> Interpreter<'a> {
         let Some((class, slot, is_static)) = self.visible_field(index, name, is_class) else {
             return Err(self.missing_field(index, name));
         };
-        let declared = match is_static {
-            true => &self.code(class).statics[slot],
-            false => &self.code(index).fields[slot],
+        let declared = if is_static {
+            &self.code(class).statics[slot]
+        } else {
+            &self.code(index).fields[slot]
         };
         let value = cast(self, value, declared.class)?;
-        match is_static {
-            true => self.set_static(class, slot, value)?,
-            false => self.set_field(object, slot, value),
+        if is_static {
+            self.set_static(class, slot, value)?
+        } else {
+            self.set_field(object, slot, value)
         }
         Ok(())
     }
@@ -1442,9 +1450,10 @@ impl<'a> Interpreter<'a> {
 /// The parameters of a method that Groovy calls with the name of a member,
 /// and with a value if `has_value`, if it can be called so.
 pub(crate) fn hook_variant(function: &hir::Function, has_value: bool) -> Option<&Vec<usize>> {
-    let params: &[Class] = match has_value {
-        true => &[Class::String, Class::Object],
-        false => &[Class::String],
+    let params: &[Class] = if has_value {
+        &[Class::String, Class::Object]
+    } else {
+        &[Class::String]
     };
     function.overloads.iter().find(|used| {
         let classes = used.iter().map(|&param| function.params[param].class);

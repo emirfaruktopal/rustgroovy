@@ -32,8 +32,8 @@ Grails and `@Grab` are out of scope because they need a JVM (`README.md`,
 - Java 17 or later is needed to run scripts with `--classpath`, and for their tests.
 - The code is under MIT or Apache-2.0, except for the files in `NOTICE`, which are
   under Apache-2.0 only, and so is the program as a whole. The documentation is under
-  CC-BY-4.0 (0006). `publish = false`. `THIRD-PARTY-LICENSES.md` lists the packages
-  inside the program.
+  CC-BY-4.0 (0006). Only `conformance` has `publish = false`. `THIRD-PARTY-LICENSES.md`
+  lists the packages inside the program.
 
 ## Architecture
 
@@ -63,7 +63,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`, and `statics.txt`, the
   static members for static imports, by `statics.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 207 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 225 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `jvm`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -501,6 +501,29 @@ licenses and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-28** — Simplified code without changing behavior. 93 places that matched on
+  `true` and `false` use `if` and `else` now, and 30 paths that an import makes needless are
+  short. Repeated code has one place: `enclosing_classes` and `could_take` in `sema`,
+  `added_methods` in `runtime/src/methods.rs`, `regex_of` in `stdlib/src/pattern.rs`. Removed
+  were three wrappers around one call (`equal_lists`, `call_with` and `set` of the regex
+  parser) and 12 comments that repeated a name. `Cursor::accept_changes` stays although
+  nothing calls it, because it is public in `rustgroovy-runtime`. The library API of the
+  crate `rustgroovy` is the same. Checked on Linux: 225 of 225
+  cases in debug and release, both also with `--always-collect`, and with Java 17; 129 tests;
+  fmt, clippy and `cargo doc` clean; verify 0 stale; `cargo speed` differs by at most 2 % from
+  the build before.
+
+- **2026-12-28** — Removed 249 more documentation comments that repeated a name or signature.
+  Two of them were wrong: `Array` also holds primitive items, not only objects. An audit for
+  such comments also found old statements, which are corrected: `docs/roadmap.md` said that
+  classes, exceptions and JSON do not exist here, `docs/architecture.md` had a column about
+  phases, and this file named 207 cases and `publish = false` for all crates. In `map.rs`, a
+  pattern for `subMap` that could never match is gone. Behavior did not change. Checked on
+  Linux: 225 of 225 cases in debug and release, both also with `--always-collect`, and with
+  Java 17; 129 tests; fmt, clippy and `cargo doc` clean; verify 0 stale. Still open: the loop
+  of 100 million rounds in the table of `README.md` takes 2.51 s there, but a similar one took
+  about 1.55 s now.
 
 - **2026-12-28** — Removed 104 documentation comments that only repeated the name below them,
   such as "The condition." on `condition`, most of them in `ast`, `runtime` and `sema`. The lint

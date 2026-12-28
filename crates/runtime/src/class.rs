@@ -310,7 +310,6 @@ impl Class {
         }
     }
 
-    /// The name without the package.
     pub fn simple_name(self) -> &'static str {
         match self {
             Self::ObjectArray => "Object[]",
@@ -440,12 +439,10 @@ impl Class {
         }
     }
 
-    /// Whether this is an array of a primitive type.
     pub fn is_primitive_array(self) -> bool {
         self.element().is_some_and(Self::is_primitive)
     }
 
-    /// Whether this is a primitive type.
     pub fn is_primitive(self) -> bool {
         self.boxed() != self
     }

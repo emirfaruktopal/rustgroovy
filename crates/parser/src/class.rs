@@ -379,13 +379,15 @@ impl Parser<'_> {
                 return Ok(constants);
             }
             let (name, span) = self.expect_name()?;
-            let args = match self.is_symbol(Symbol::ParenOpen) {
-                true => self.arguments()?,
-                false => Vec::new(),
+            let args = if self.is_symbol(Symbol::ParenOpen) {
+                self.arguments()?
+            } else {
+                Vec::new()
             };
-            let body = match self.is_symbol(Symbol::BraceOpen) {
-                true => Some(Box::new(self.anonymous_class(span)?)),
-                false => None,
+            let body = if self.is_symbol(Symbol::BraceOpen) {
+                Some(Box::new(self.anonymous_class(span)?))
+            } else {
+                None
             };
             constants.push(EnumConstant {
                 name,
@@ -461,9 +463,10 @@ impl Parser<'_> {
             });
         let type_params = self.type_params()?;
         let has_prefix = self.at > start;
-        let ty = match self.type_starts(true) {
-            true => Some(self.type_ref()?),
-            false => None,
+        let ty = if self.type_starts(true) {
+            Some(self.type_ref()?)
+        } else {
+            None
         };
         if ty.is_none() && !has_prefix {
             return Err(self.unexpected().with_help("expected a field or method"));
@@ -486,9 +489,10 @@ impl Parser<'_> {
             return Err(Diagnostic::invalid("a field cannot be void", ty.span));
         }
         loop {
-            let value = match self.eat(Symbol::Assign) {
-                true => Some(self.statement_expression()?),
-                false => None,
+            let value = if self.eat(Symbol::Assign) {
+                Some(self.statement_expression()?)
+            } else {
+                None
             };
             members.push(Member::Field {
                 modifiers,
@@ -530,9 +534,10 @@ impl Parser<'_> {
         if self.is_keyword(Keyword::Default) && !self.token().newline_before {
             return self.unsupported("annotations");
         }
-        let body = match self.is_symbol(Symbol::BraceOpen) {
-            true => Some(self.block()?),
-            false => None,
+        let body = if self.is_symbol(Symbol::BraceOpen) {
+            Some(self.block()?)
+        } else {
+            None
         };
         Ok(Function {
             name,
@@ -563,13 +568,15 @@ impl Parser<'_> {
         if self.is_symbol(Symbol::At) {
             return self.unsupported("annotations");
         }
-        let length = match self.at_primitive(0) {
-            true => 1,
-            false => self.qualified_name_length(),
+        let length = if self.at_primitive(0) {
+            1
+        } else {
+            self.qualified_name_length()
         };
-        let arguments = match self.is_symbol_ahead(length, Symbol::Less) {
-            true => self.after_type_arguments(length).unwrap_or(length),
-            false => length,
+        let arguments = if self.is_symbol_ahead(length, Symbol::Less) {
+            self.after_type_arguments(length).unwrap_or(length)
+        } else {
+            length
         };
         if self.is_symbol_ahead(arguments, Symbol::BracketOpen) {
             return self.new_array();
@@ -616,7 +623,7 @@ impl Parser<'_> {
     }
 
     /// Parses the items of an array in braces as a list.
-    fn array_items(&mut self, ty: &rustgroovy_ast::TypeRef) -> Result<Expr> {
+    fn array_items(&mut self, ty: &TypeRef) -> Result<Expr> {
         let start = self.span();
         self.expect(Symbol::BraceOpen)?;
         let mut items = Vec::new();
@@ -627,7 +634,7 @@ impl Parser<'_> {
                     return self.unsupported("braces as an item of this array");
                 }
                 self.deepen(1)?;
-                let element = rustgroovy_ast::TypeRef {
+                let element = TypeRef {
                     name: element.to_owned(),
                     span: ty.span,
                 };

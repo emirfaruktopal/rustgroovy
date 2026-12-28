@@ -1,11 +1,8 @@
 use rustgroovy_diagnostics::Span;
 
-/// A token and where it is.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Token {
-    /// What the token is.
     pub kind: TokenKind,
-    /// Where it is.
     pub span: Span,
     /// Whether a line break that can end a statement comes before it. Line
     /// breaks inside parentheses and brackets do not count.
@@ -16,7 +13,6 @@ pub struct Token {
 pub enum TokenKind {
     /// A name, including words that are keywords only in some places.
     Name(String),
-    /// A reserved word.
     Keyword(Keyword),
     /// An operator or bracket.
     Symbol(Symbol),

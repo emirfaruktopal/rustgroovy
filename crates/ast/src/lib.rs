@@ -27,13 +27,10 @@ pub struct Script {
 /// A class, interface or enum, or the body of an anonymous class.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Class {
-    /// What was declared.
     pub kind: ClassKind,
-    /// The modifiers in front of it.
     pub modifiers: Modifiers,
     /// The name. An anonymous class has its number in the class around it.
     pub name: String,
-    /// Where the name is.
     pub name_span: Span,
     /// The type parameters, such as `T extends Number`.
     pub type_params: Vec<TypeParam>,
@@ -61,7 +58,6 @@ pub struct Record {
     pub compact: Option<(Vec<Stmt>, BTreeSet<String>)>,
 }
 
-/// The words that declare a class.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClassKind {
     Class,
@@ -70,7 +66,6 @@ pub enum ClassKind {
     Trait,
 }
 
-/// The modifiers of a class or of a member.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Modifiers {
     pub visibility: Option<Visibility>,
@@ -82,7 +77,6 @@ pub struct Modifiers {
     pub overrides: bool,
 }
 
-/// Who can use a member.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Visibility {
     Public,
@@ -90,7 +84,6 @@ pub enum Visibility {
     Private,
 }
 
-/// A type parameter.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TypeParam {
     pub name: String,
@@ -109,7 +102,6 @@ pub struct EnumConstant {
     pub body: Option<Box<Class>>,
 }
 
-/// A part of the body of a class.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Member {
     /// A field or property.
@@ -127,7 +119,6 @@ pub enum Member {
     Initializer {
         /// Whether it runs once for the class.
         is_static: bool,
-        /// The statements.
         body: Vec<Stmt>,
         /// The names that closures in it use.
         captured: BTreeSet<String>,
@@ -135,18 +126,13 @@ pub enum Member {
     Class(Class),
 }
 
-/// A method declared in a script.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Function {
-    /// The method's name.
     pub name: String,
-    /// Where the name is.
     pub name_span: Span,
-    /// Parameters in order.
     pub params: Vec<Param>,
     /// The declared type, or `None` for `def`.
     pub return_type: Option<TypeRef>,
-    /// The type parameters.
     pub type_params: Vec<TypeParam>,
     /// What follows `throws`.
     pub throws: Vec<TypeRef>,
@@ -161,7 +147,6 @@ pub struct Function {
 pub struct Closure {
     /// The parameters, or `None` if there is only the implicit `it`.
     pub params: Option<Vec<Param>>,
-    /// The statements of the body.
     pub body: Vec<Stmt>,
     /// The names that the closure uses or declares, with those of `captured`.
     pub names: BTreeSet<String>,
@@ -169,18 +154,13 @@ pub struct Closure {
     pub captured: BTreeSet<String>,
 }
 
-/// A method parameter.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Param {
-    /// The declared type, if there is one.
     pub ty: Option<TypeRef>,
-    /// Whether it cannot be assigned.
     pub is_final: bool,
-    /// The parameter's name.
     pub name: String,
     /// Where the name is.
     pub span: Span,
-    /// The value used when the argument is left out.
     pub default: Option<Expr>,
 }
 
@@ -194,7 +174,6 @@ pub struct Import {
     pub is_static: bool,
     /// The name after `as`.
     pub alias: Option<String>,
-    /// Where it is.
     pub span: Span,
 }
 
@@ -203,7 +182,6 @@ pub struct Import {
 pub struct Annotation {
     /// Its name.
     pub ty: TypeRef,
-    /// The arguments with their names.
     pub args: Vec<(String, Expr)>,
 }
 
@@ -217,19 +195,14 @@ pub struct TypeRef {
     pub span: Span,
 }
 
-/// A statement.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stmt {
-    /// What the statement is.
     pub kind: StmtKind,
-    /// Where it is.
     pub span: Span,
 }
 
-/// The kinds of statements.
 #[derive(Debug, Clone, PartialEq)]
 pub enum StmtKind {
-    /// An expression used as a statement.
     Expr(Expr),
     /// `def a = 1, b`
     Declare(Declaration),
@@ -237,7 +210,6 @@ pub enum StmtKind {
     Field {
         annotation: TypeRef,
         is_static: bool,
-        /// The variables.
         declaration: Declaration,
     },
     /// `def (a, b) = value`. No parameter has a default value.
@@ -248,7 +220,6 @@ pub enum StmtKind {
     },
     /// `(a, b) = value`
     AssignMany {
-        /// The variables.
         targets: Vec<Expr>,
         /// The list with their new values.
         value: Expr,
@@ -258,52 +229,37 @@ pub enum StmtKind {
     /// `if (condition) then else otherwise`
     If {
         condition: Expr,
-        /// Runs when the condition holds.
         then: Box<Stmt>,
-        /// Runs when it does not.
         otherwise: Option<Box<Stmt>>,
     },
     /// `while (condition) body`
     While {
-        /// Checked before each round.
         condition: Expr,
-        /// The loop body.
         body: Box<Stmt>,
     },
     /// `do body while (condition)`
     DoWhile {
-        /// The loop body.
         body: Box<Stmt>,
-        /// Checked after each round.
         condition: Expr,
     },
     /// `for (init; condition; update) body`
     For {
-        /// Runs once before the loop.
         init: Vec<Stmt>,
-        /// Checked before each round, if present.
         condition: Option<Expr>,
-        /// Runs after each round.
         update: Vec<Expr>,
-        /// The loop body.
         body: Box<Stmt>,
     },
     /// `for (ty name in iterable) body`
     ForIn {
-        /// The declared type of the loop variable.
         ty: Option<TypeRef>,
         /// The loop variable.
         name: String,
-        /// Where the loop variable is.
         name_span: Span,
-        /// What to loop over.
         iterable: Expr,
-        /// The loop body.
         body: Box<Stmt>,
     },
     /// `switch (subject) { ... }`. After an arrow, the body ends with a jump.
     Switch {
-        /// The value to match.
         subject: Expr,
         /// The cases in order. Only the last one may be the default.
         cases: Vec<Case>,
@@ -319,20 +275,15 @@ pub enum StmtKind {
     /// `assert condition : message`
     Assert {
         condition: Expr,
-        /// The message, if there is one.
         message: Option<Expr>,
         /// The source from `assert` to the end of the statement.
         text: String,
     },
     /// `try (resources) { ... } catch (Type name) { ... } finally { ... }`
     Try {
-        /// The declarations in parentheses.
         resources: Vec<Stmt>,
-        /// The statements that can fail.
         body: Vec<Stmt>,
-        /// The handlers in order.
         catches: Vec<Catch>,
-        /// Runs at the end in any case.
         finally: Option<Vec<Stmt>>,
     },
     /// `throw value`
@@ -352,29 +303,23 @@ pub struct Catch {
     pub name: String,
     /// Where the variable is.
     pub span: Span,
-    /// The statements.
     pub body: Vec<Stmt>,
 }
 
-/// A variable declaration.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Declaration {
     /// The declared type, or `None` for `def`.
     pub ty: Option<TypeRef>,
-    /// Whether the variables cannot be reassigned.
     pub is_final: bool,
-    /// The variables in order.
     pub variables: Vec<Variable>,
 }
 
 /// One variable of a [`Declaration`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct Variable {
-    /// The variable's name.
     pub name: String,
     /// Where the name is.
     pub span: Span,
-    /// The initial value.
     pub value: Option<Expr>,
 }
 
@@ -387,25 +332,18 @@ pub struct Case {
     pub body: Vec<Stmt>,
 }
 
-/// An expression.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Expr {
-    /// What the expression is.
     pub kind: ExprKind,
-    /// Where it is.
     pub span: Span,
 }
 
-/// The kinds of expressions.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ExprKind {
-    /// A literal value.
     Literal(Literal),
     /// `"text ${value} text"`. There is one more text than there are values.
     GString {
-        /// The literal parts.
         texts: Vec<String>,
-        /// The embedded expressions.
         values: Vec<Expr>,
     },
     /// A variable or class name.
@@ -413,9 +351,7 @@ pub enum ExprKind {
     /// `object.name`
     Property {
         object: Box<Expr>,
-        /// The property's name.
         name: String,
-        /// Which operator was used.
         access: Access,
     },
     /// `object[index]`
@@ -428,20 +364,15 @@ pub enum ExprKind {
     },
     /// `target.name(args)` or `name(args)`
     Call {
-        /// The receiver, if one is given.
         target: Option<Box<Expr>>,
-        /// The method's name.
         name: String,
         /// The arguments. Named arguments are a map in front of the others.
         args: Vec<Expr>,
-        /// Which operator was used.
         access: Access,
     },
     /// `value(args)`
     CallValue {
-        /// What is called.
         callee: Box<Expr>,
-        /// The arguments.
         args: Vec<Expr>,
     },
     /// `target."$name"`, `target.(name)`, or a call of a method with such a
@@ -452,7 +383,6 @@ pub enum ExprKind {
         name: Box<Expr>,
         /// The arguments of a call.
         args: Option<Vec<Expr>>,
-        /// Which operator was used.
         access: Access,
     },
     /// `object.&name` or `object::name`
@@ -477,14 +407,11 @@ pub enum ExprKind {
     /// `object.@name`
     Attribute {
         object: Box<Expr>,
-        /// The field's name.
         name: String,
-        /// Which operator was used.
         access: Access,
     },
     /// `new Type(args)`, or `new Type(args) { ... }`
     New {
-        /// The class.
         ty: TypeRef,
         /// The arguments. Named arguments are a map in front of the others.
         args: Vec<Expr>,
@@ -493,7 +420,6 @@ pub enum ExprKind {
     },
     /// `new Type[size]`
     NewArray {
-        /// The class of the array.
         ty: TypeRef,
         /// The sizes that are given, from the outside in.
         sizes: Vec<Expr>,
@@ -501,10 +427,8 @@ pub enum ExprKind {
     /// `this(args)` and `super(args)` in a constructor
     CallConstructor {
         is_super: bool,
-        /// The arguments.
         args: Vec<Expr>,
     },
-    /// An operator before its operand.
     Unary(UnaryOp, Box<Expr>),
     /// An operator between two operands that evaluates both.
     Binary(BinaryOp, Box<Expr>, Box<Expr>),
@@ -514,7 +438,6 @@ pub enum ExprKind {
     Or(Box<Expr>, Box<Expr>),
     /// `switch (subject) { ... }` as a value. No body goes on after its end.
     Switch {
-        /// The value to match.
         subject: Box<Expr>,
         /// The cases in order. Only the last one may be the default.
         cases: Vec<Case>,
@@ -556,9 +479,7 @@ pub enum ExprKind {
     },
     /// `from..to`
     Range {
-        /// The first bound.
         from: Box<Expr>,
-        /// The second bound.
         to: Box<Expr>,
         /// Whether the first bound is left out (`<..`).
         exclude_from: bool,
@@ -567,7 +488,6 @@ pub enum ExprKind {
     },
 }
 
-/// How a member of an object is accessed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Access {
     /// `.`
@@ -578,7 +498,6 @@ pub enum Access {
     Spread,
 }
 
-/// A part of a map literal.
 #[derive(Debug, Clone, PartialEq)]
 pub enum MapEntry {
     /// `key: value`. A name as the key is a string.
@@ -587,7 +506,6 @@ pub enum MapEntry {
     Spread(Expr),
 }
 
-/// A literal value.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Literal {
     Null,
@@ -604,7 +522,6 @@ pub enum Literal {
     String(String),
 }
 
-/// Operators before their operand.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnaryOp {
     /// `!`

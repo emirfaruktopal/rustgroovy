@@ -26,7 +26,6 @@ pub struct Callback {
     pub closure: Value,
     /// The method that Java code called.
     pub name: String,
-    /// The arguments.
     pub args: Vec<Value>,
     /// What Java needs as the result.
     pub returns: Returned,
@@ -35,7 +34,6 @@ pub struct Callback {
 /// What a closure must return to Java.
 #[derive(Debug, Clone, Copy)]
 pub enum Returned {
-    /// Nothing.
     Void,
     /// Its result as it is.
     Any,
@@ -123,18 +121,21 @@ impl Jvm {
         let mut changes = Changes::default();
         let request = match result {
             Ok(value) => self.answer_request(state, heap, &mut changes, b'V', value),
-            Err((value, fault)) => match self.is_known_there(state, value.class(heap)) {
-                true => match self.answer_request(state, heap, &mut changes, b'X', value) {
-                    // For example because its cause cannot be passed.
-                    Err(_) => {
-                        Self::forget(state, &changes);
-                        changes = Changes::default();
-                        self.own_request(state, heap, &mut changes, value, fault)
+            Err((value, fault)) => {
+                if self.is_known_there(state, value.class(heap)) {
+                    match self.answer_request(state, heap, &mut changes, b'X', value) {
+                        // For example because its cause cannot be passed.
+                        Err(_) => {
+                            Self::forget(state, &changes);
+                            changes = Changes::default();
+                            self.own_request(state, heap, &mut changes, value, fault)
+                        }
+                        request => request,
                     }
-                    request => request,
-                },
-                false => self.own_request(state, heap, &mut changes, value, fault),
-            },
+                } else {
+                    self.own_request(state, heap, &mut changes, value, fault)
+                }
+            }
         };
         let request = match request {
             Ok(request) => request,

@@ -100,12 +100,10 @@ impl BigDecimal {
         }
     }
 
-    /// `-self`
     pub fn negate(&self) -> Self {
         Self::new(-&self.unscaled, self.scale)
     }
 
-    /// The absolute value.
     pub fn abs(&self) -> Self {
         if self.signum() < 0 {
             self.negate()
@@ -125,18 +123,15 @@ impl BigDecimal {
         Ok(&self.unscaled * ten_to(i64::from(scale) - i64::from(self.scale))?)
     }
 
-    /// `self + other`
     pub fn add(&self, other: &Self) -> Result<Self, DecimalError> {
         let (a, b, scale) = self.align(other)?;
         Ok(Self::new(a + b, scale))
     }
 
-    /// `self - other`
     pub fn subtract(&self, other: &Self) -> Result<Self, DecimalError> {
         self.add(&other.negate())
     }
 
-    /// `self * other`
     pub fn multiply(&self, other: &Self) -> Result<Self, DecimalError> {
         let scale = i64::from(self.scale) + i64::from(other.scale);
         Ok(Self::new(

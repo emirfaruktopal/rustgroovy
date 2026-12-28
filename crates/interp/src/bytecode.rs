@@ -1201,10 +1201,7 @@ impl<'a> Compiler<'a, '_> {
             head,
             args: args.len(),
             is_spread,
-            casts: match is_spread {
-                true => Vec::new(),
-                false => casts(args),
-            },
+            casts: if is_spread { Vec::new() } else { casts(args) },
         });
         let call = self.code.specials.len() as u32 - 1;
         self.emit(Op::CallSpecial { call, dst, start }, expr.span);

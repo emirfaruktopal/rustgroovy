@@ -395,9 +395,10 @@ impl Parser<'_> {
 
     fn enter(&mut self) -> Parsed<()> {
         self.depth += 1;
-        match self.depth > MAX_DEPTH {
-            true => Err(Stop::Fault(too_deep())),
-            false => Ok(()),
+        if self.depth > MAX_DEPTH {
+            Err(Stop::Fault(too_deep()))
+        } else {
+            Ok(())
         }
     }
 
@@ -711,9 +712,10 @@ fn decode_escapes(chars: &[u16]) -> Option<Text> {
 fn to_json(host: &mut dyn Host, options: &JsonOptions, value: Value) -> Result<Text> {
     let kept = host.kept();
     let mut out = Vec::new();
-    let result = match excludes(host, options, value) {
-        true => Ok(()),
-        false => convert(host, options, None, value, &mut out),
+    let result = if excludes(host, options, value) {
+        Ok(())
+    } else {
+        convert(host, options, None, value, &mut out)
     };
     host.release(kept);
     result.map(|()| Text::from_units(out))
@@ -794,9 +796,10 @@ fn push_escaped(out: &mut Vec<u16>, text: impl IntoIterator<Item = u16>, raw: bo
 }
 
 fn push_text(out: &mut Vec<u16>, text: &Text, raw: bool) {
-    match text.is_empty() {
-        true => push(out, "\"\""),
-        false => push_escaped(out, text.units(), raw),
+    if text.is_empty() {
+        push(out, "\"\"")
+    } else {
+        push_escaped(out, text.units(), raw)
     }
 }
 
@@ -930,9 +933,10 @@ fn write_items(
         if out.last() != Some(&('[' as u16)) {
             out.push(',' as u16);
         }
-        match is_primitive {
-            true => write(host, options, item, out)?,
-            false => convert(host, options, None, item, out)?,
+        if is_primitive {
+            write(host, options, item, out)?
+        } else {
+            convert(host, options, None, item, out)?
         }
     }
     out.push(']' as u16);
@@ -1091,9 +1095,10 @@ fn write_time(
 /// Whether to leave out an `IsoEra`, or else an `IsoChronology`. Neither class
 /// exists here, but both extend the same classes as others do.
 fn excludes_unknown(options: &JsonOptions, is_era: bool) -> Result<bool> {
-    let extends = |class: Class| match is_era {
-        true => class != Class::Month && Class::Month.extends(class),
-        false => {
+    let extends = |class: Class| {
+        if is_era {
+            class != Class::Month && Class::Month.extends(class)
+        } else {
             matches!(class, Class::Object | Class::Comparable)
                 || class.name() == "java.io.Serializable"
         }
@@ -1102,11 +1107,12 @@ fn excludes_unknown(options: &JsonOptions, is_era: bool) -> Result<bool> {
     if options.excluded_types.iter().any(|class| extends(*class)) {
         return Ok(true);
     }
-    match converters.any(|(class, _)| extends(*class)) {
-        true => Err(Fault::unsupported(
+    if converters.any(|(class, _)| extends(*class)) {
+        Err(Fault::unsupported(
             "converting the chronology or era of a date for JSON",
-        )),
-        false => Ok(false),
+        ))
+    } else {
+        Ok(false)
     }
 }
 

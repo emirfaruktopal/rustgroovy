@@ -244,10 +244,6 @@ impl Parser {
         }
     }
 
-    fn set(&self, set: Option<Set>) -> Option<Node> {
-        set.map(Node::Set)
-    }
-
     fn atom(&mut self) -> Result<Node> {
         let start = self.at;
         let code = self.peek().expect("not at the end");
@@ -331,10 +327,7 @@ impl Parser {
                 let single = Set::class('v').map(Node::Set);
                 Ok(Node::Choice([newline].into_iter().chain(single).collect()))
             }
-            'p' | 'P' => {
-                let set = self.property()?;
-                Ok(self.set(Some(set)).unwrap_or(Node::Empty))
-            }
+            'p' | 'P' => Ok(Node::Set(self.property()?)),
             _ => {
                 let c = self.escaped_char()?;
                 Ok(self.char(c))
@@ -835,9 +828,8 @@ impl Compiler {
             }
             Node::Behind(node, negative) => {
                 let negative = *negative;
-                let (min, max) = match width(node) {
-                    Some((min, Some(max))) => (min, max),
-                    _ => return unsupported("this lookbehind in a regular expression"),
+                let Some((min, Some(max))) = width(node) else {
+                    return unsupported("this lookbehind in a regular expression");
                 };
                 self.inner(node, |end| Step::Behind {
                     end,

@@ -102,9 +102,10 @@ impl Arguments {
 
     /// Throws for a name that is not one of `known`.
     pub(super) fn check(&self, known: &[String], span: Span) -> Result<()> {
-        let kind = match self.is_set("includeFields") {
-            true => "property or field",
-            false => "property",
+        let kind = if self.is_set("includeFields") {
+            "property or field"
+        } else {
+            "property"
         };
         let includes = self.includes.iter().flatten();
         let includes = includes.filter(|name| self.annotation != "ToString" || *name != "super");

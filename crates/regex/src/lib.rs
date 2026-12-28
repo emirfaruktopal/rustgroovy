@@ -15,7 +15,6 @@ use set::Set;
 
 /// Text as a sequence of UTF-16 units.
 pub trait Input {
-    /// The number of units.
     fn units(&self) -> usize;
     /// The unit at an index below [`units`](Self::units).
     fn unit_at(&self, index: usize) -> u16;
@@ -119,7 +118,6 @@ enum Assertion {
 }
 
 impl Regex {
-    /// Reads a pattern.
     pub fn new(pattern: &[u16]) -> Result<Self, Error> {
         parser::parse(pattern)
     }
@@ -134,7 +132,6 @@ impl Regex {
         self.groups - 1
     }
 
-    /// The number of a named group.
     pub fn group(&self, name: &str) -> Option<usize> {
         let found = self.names.iter().find(|(known, _)| known == name);
         found.map(|(_, group)| *group)

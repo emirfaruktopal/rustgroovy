@@ -53,7 +53,6 @@ impl Default for Heap {
 }
 
 impl Heap {
-    /// Creates an empty heap.
     pub fn new() -> Self {
         Self {
             slots: Vec::new(),
@@ -75,7 +74,6 @@ impl Heap {
         self.allocated >= self.threshold || self.always_collect
     }
 
-    /// Puts an object on the heap.
     pub fn allocate(&mut self, object: Object) -> Value {
         self.allocated += size_of::<Slot>() + object.size();
         let index = match self.free.pop() {
@@ -101,27 +99,22 @@ impl Heap {
         })
     }
 
-    /// Allocates a `String`.
     pub fn string(&mut self, text: impl Into<Text>) -> Value {
         self.allocate(Object::String(text.into()))
     }
 
-    /// Allocates a `GString`.
     pub fn gstring(&mut self, texts: Rc<[Text]>, values: Vec<Value>) -> Value {
         self.allocate(Object::GString(GString { texts, values }))
     }
 
-    /// Allocates a `BigInteger`.
     pub fn big_integer(&mut self, value: BigInt) -> Value {
         self.allocate(Object::BigInteger(value))
     }
 
-    /// Allocates a `BigDecimal`.
     pub fn big_decimal(&mut self, value: BigDecimal) -> Value {
         self.allocate(Object::BigDecimal(value))
     }
 
-    /// Allocates an `ArrayList`.
     pub fn list(&mut self, items: Vec<Value>) -> Value {
         self.allocate(Object::List(List {
             class: Class::ArrayList,
@@ -130,17 +123,14 @@ impl Heap {
         }))
     }
 
-    /// Allocates a map of this class.
     pub fn map(&mut self, class: Class, table: Table) -> Value {
         self.allocate(Object::Map(Map { class, table }))
     }
 
-    /// Allocates a set of this class.
     pub fn set(&mut self, class: Class, table: Table) -> Value {
         self.allocate(Object::Set(Set { class, table }))
     }
 
-    /// The object of a value that has one.
     pub fn object(&self, value: Value) -> Option<&Object> {
         match value {
             Value::Object(handle) => Some(self.get(handle)),
@@ -275,7 +265,6 @@ impl Heap {
         }
     }
 
-    /// Adds an item to an `ArrayList`.
     pub fn push(&mut self, list: Value, item: Value) {
         if let Some(list) = self.list_mut(list) {
             list.items.push(item);
@@ -334,12 +323,10 @@ impl Heap {
         })
     }
 
-    /// The number of objects.
     pub fn len(&self) -> usize {
         self.slots.len() - self.free.len()
     }
 
-    /// Whether there are no objects.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }

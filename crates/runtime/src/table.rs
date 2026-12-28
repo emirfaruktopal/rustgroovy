@@ -96,12 +96,10 @@ impl Table {
         }
     }
 
-    /// The number of entries.
     pub fn len(&self) -> usize {
         self.live
     }
 
-    /// Whether there are no entries.
     pub fn is_empty(&self) -> bool {
         self.live == 0
     }
@@ -162,7 +160,6 @@ impl Table {
         self.place(id).map(|at| self.entries[at].value)
     }
 
-    /// Replaces the value of an entry.
     pub fn set_value(&mut self, id: u64, value: Value) {
         if let Some(at) = self.place(id) {
             self.entries[at].value = value;
@@ -215,7 +212,6 @@ impl Table {
         }
     }
 
-    /// Removes an entry.
     pub fn remove(&mut self, id: u64) {
         if let Some(at) = self.place(id) {
             self.entries[at].live = false;
@@ -227,7 +223,6 @@ impl Table {
         }
     }
 
-    /// Removes all entries.
     pub fn clear(&mut self) {
         self.buckets.clear();
         self.entries.clear();

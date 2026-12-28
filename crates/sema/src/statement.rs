@@ -28,7 +28,6 @@ impl Resolver<'_> {
         Ok(resolved)
     }
 
-    /// Resolves the body of a loop.
     fn loop_body(&mut self, body: &ast::Stmt, label: Option<&str>) -> Result<Vec<Stmt>> {
         self.scope.enter(label.map(str::to_owned), true);
         let body = self.scoped(body)?;
@@ -232,7 +231,7 @@ impl Resolver<'_> {
                     None => {
                         for name in names(condition) {
                             let value = self.expression(name)?;
-                            if !matches!(value.kind, crate::hir::ExprKind::Class(_)) {
+                            if !matches!(value.kind, hir::ExprKind::Class(_)) {
                                 values.push((name_text(name), value));
                             }
                         }

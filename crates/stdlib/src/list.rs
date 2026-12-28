@@ -24,9 +24,10 @@ pub(crate) fn check_mutable(host: &dyn Host, list: Value) -> Result<()> {
 
 /// Fails for a part of a list that has changed in the meantime.
 pub(crate) fn check_current(host: &dyn Host, list: Value) -> Result<()> {
-    match host.heap().is_outdated(list) {
-        true => Err(changed()),
-        false => Ok(()),
+    if host.heap().is_outdated(list) {
+        Err(changed())
+    } else {
+        Ok(())
     }
 }
 

@@ -6,7 +6,6 @@ use std::sync::{LazyLock, Mutex, OnceLock, PoisonError};
 
 use crate::Class;
 
-/// What kind of class something is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClassKind {
     Class,
@@ -166,9 +165,10 @@ pub(crate) fn array_of(element: Class) -> Option<Class> {
             name,
             simple_name: format!("{}[]", element.simple_name()),
             kind: ClassKind::Class,
-            superclass: Some(match element.is_primitive() {
-                true => Class::Object,
-                false => Class::ObjectArray,
+            superclass: Some(if element.is_primitive() {
+                Class::Object
+            } else {
+                Class::ObjectArray
             }),
             interfaces: Vec::new(),
             index: None,

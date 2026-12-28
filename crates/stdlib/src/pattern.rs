@@ -38,10 +38,7 @@ pub fn new_matcher(host: &mut dyn Host, text: Value, regex: Value) -> Result<Val
         return host.unsupported("matching null");
     }
     let text = to_text(host, text)?;
-    let regex = match host.object(regex) {
-        Some(Object::Pattern(regex)) => regex.clone(),
-        _ => compile(&to_text(host, regex)?)?,
-    };
+    let regex = regex_of(host, regex)?;
     let matcher = Matcher::new(regex, text);
     Ok(host.heap_mut().allocate(Object::Matcher(Box::new(matcher))))
 }
@@ -52,11 +49,15 @@ pub fn matches(host: &mut dyn Host, text: Value, regex: Value) -> Result<bool> {
         return Ok(false);
     }
     let text = to_text(host, text)?;
-    let regex = match host.object(regex) {
-        Some(Object::Pattern(regex)) => regex.clone(),
-        _ => compile(&to_text(host, regex)?)?,
-    };
+    let regex = regex_of(host, regex)?;
     Ok(regex.matches(&text).is_some())
+}
+
+fn regex_of(host: &mut dyn Host, value: Value) -> Result<Rc<Regex>> {
+    match host.object(value) {
+        Some(Object::Pattern(regex)) => Ok(regex.clone()),
+        _ => compile(&to_text(host, value)?),
+    }
 }
 
 /// Makes a `String[]`.

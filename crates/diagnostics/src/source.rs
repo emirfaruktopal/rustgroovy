@@ -65,7 +65,6 @@ impl SourceFile {
         &self.name
     }
 
-    /// The full source text.
     pub fn text(&self) -> &str {
         &self.text
     }

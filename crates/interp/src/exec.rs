@@ -52,7 +52,7 @@ impl Interpreter<'_> {
         &mut self,
         variable: Variable,
         value: Option<Value>,
-    ) -> rustgroovy_runtime::Result<()> {
+    ) -> Result<()> {
         let (slot, class, shared) = match variable {
             Variable::Local(slot, class) => (slot, class, false),
             Variable::Shared(slot, class) => (slot, class, true),

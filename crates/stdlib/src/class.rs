@@ -70,7 +70,6 @@ pub(crate) fn static_property(host: &mut dyn Host, class: Class, name: &str) -> 
     })
 }
 
-/// A property that every class has.
 fn property_of_class(host: &mut dyn Host, class: Class, name: &str) -> Option<Value> {
     let above = class.superclass();
     // Other classes only know some of the classes above them here.
@@ -242,9 +241,10 @@ pub(crate) fn call_static(
         }
         ("valueOf", [value]) if class == Class::String => {
             let chars = Class::PrimitiveChar.array_of();
-            let text = match value.class(host.heap()) == chars {
-                true => to_text(host, *value)?,
-                false => to_java_text(host, *value)?,
+            let text = if value.class(host.heap()) == chars {
+                to_text(host, *value)?
+            } else {
+                to_java_text(host, *value)?
             };
             Some(host.string(text))
         }

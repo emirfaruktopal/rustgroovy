@@ -210,9 +210,10 @@ pub(crate) fn item(host: &mut dyn Host, receiver: Value, n: i32) -> Result<Value
 fn array_item(host: &mut dyn Host, value: Value, element: Class) -> Result<Value> {
     let heap = host.heap();
     let Some(from) = value.class(heap) else {
-        return match element.is_primitive() {
-            true => host.unsupported("null as an item of this array"),
-            false => Ok(value),
+        return if element.is_primitive() {
+            host.unsupported("null as an item of this array")
+        } else {
+            Ok(value)
         };
     };
     let boxed = element.boxed();
@@ -252,9 +253,10 @@ fn part(host: &dyn Host, items: &[Value], range: &Range, backwards: bool) -> Res
     }
     let (from, to, reverse) = borders(host, range, items.len())?;
     let (from, to) = check_part(from, to, items.len())?;
-    let mut part = match backwards {
-        true => items[items.len() - to..items.len() - from].to_vec(),
-        false => items[from..to].to_vec(),
+    let mut part = if backwards {
+        items[items.len() - to..items.len() - from].to_vec()
+    } else {
+        items[from..to].to_vec()
     };
     if reverse {
         part.reverse();
@@ -391,7 +393,7 @@ pub(crate) fn put(
         return Ok(false);
     }
     crate::list::check_mutable(host, receiver)?;
-    crate::list::check_current(host, receiver)?;
+    check_current(host, receiver)?;
     let size = heap_len(host, receiver);
     if is_number {
         let n = to_int(host.heap(), index).unwrap_or(0);
@@ -409,9 +411,10 @@ pub(crate) fn put(
         }
         return Ok(true);
     }
-    let values = match value.is(host.heap(), Class::Collection) {
-        true => Some(items_of(host, value)?),
-        false => None,
+    let values = if value.is(host.heap(), Class::Collection) {
+        Some(items_of(host, value)?)
+    } else {
+        None
     };
     if let Some(range) = as_range(host, index) {
         let (from, to, _) = borders(host, &range, size)?;

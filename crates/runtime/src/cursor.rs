@@ -239,7 +239,6 @@ impl Cursor {
         self.source
     }
 
-    /// Whether there is another item.
     pub fn has_next(&self, host: &mut dyn Host) -> Result<bool> {
         Ok(match &self.state {
             State::List { at, .. } => match host.object(self.source) {
@@ -392,9 +391,10 @@ fn take(host: &mut dyn Host, iterator: Value) -> Result<Value> {
 
 /// The same, or `None` if there is none.
 fn take_next(host: &mut dyn Host, iterator: Value) -> Result<Option<Value>> {
-    Ok(match has_next(host, iterator)? {
-        true => Some(take(host, iterator)?),
-        false => None,
+    Ok(if has_next(host, iterator)? {
+        Some(take(host, iterator)?)
+    } else {
+        None
     })
 }
 

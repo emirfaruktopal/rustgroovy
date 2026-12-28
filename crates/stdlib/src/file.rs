@@ -187,9 +187,10 @@ pub(crate) fn call(
             Value::Long(i64::try_from(size).unwrap_or(i64::MAX))
         }
         ("delete", []) => {
-            let removed = match Path::new(&*path).is_dir() {
-                true => fs::remove_dir(&*path),
-                false => fs::remove_file(&*path),
+            let removed = if Path::new(&*path).is_dir() {
+                fs::remove_dir(&*path)
+            } else {
+                fs::remove_file(&*path)
             };
             Value::Boolean(removed.is_ok())
         }
@@ -329,9 +330,10 @@ fn each_line(host: &mut dyn Host, path: &str, first: i32, closure: Value) -> Res
     for (line, number) in lines(&content).into_iter().zip(first..) {
         let line = host.string(line);
         host.keep(line);
-        result = match with_number {
-            true => host.call(closure, &[line, Value::Integer(number)])?,
-            false => host.call(closure, &[line])?,
+        result = if with_number {
+            host.call(closure, &[line, Value::Integer(number)])?
+        } else {
+            host.call(closure, &[line])?
         };
         host.keep(result);
     }

@@ -8,21 +8,18 @@ source -> lexer -> parser -> AST -> sema -> HIR -> bytecode -> machine -> runtim
 
 ## Crates
 
-Crates are added in the phase that first needs them, so there are no empty
-placeholders.
-
-| Crate | Purpose | Phase |
-|---|---|---|
-| `diagnostics` | Source locations, errors, run reports | exists |
-| `cli` | The crate `rustgroovy`: the command and the library | exists |
-| `conformance` | Comparison with Apache Groovy | exists |
-| `lexer`, `ast`, `parser` | Source text to syntax tree | exists |
-| `regex` | Regular expressions with the rules of `java.util.regex` | exists |
-| `sema` | Scopes, name resolution, lowering to HIR | exists |
-| `runtime` | Values, heap, operators, conversions, overload selection | exists |
-| `interp` | Compiles the HIR to bytecode and runs it | exists |
-| `stdlib` | GDK methods and the supported JDK classes | exists |
-| `jvm` | Optional access to Java classes | exists |
+| Crate | Purpose |
+|---|---|
+| `diagnostics` | Source locations, errors, run reports |
+| `cli` | The crate `rustgroovy`: the command and the library |
+| `conformance` | Comparison with Apache Groovy |
+| `lexer`, `ast`, `parser` | Source text to syntax tree |
+| `regex` | Regular expressions with the rules of `java.util.regex` |
+| `sema` | Scopes, name resolution, lowering to HIR |
+| `runtime` | Values, heap, operators, conversions, overload selection |
+| `interp` | Compiles the HIR to bytecode and runs it |
+| `stdlib` | GDK methods and the supported JDK classes |
+| `jvm` | Optional access to Java classes |
 
 Dependencies point one way: `runtime` does not know about `interp`. Library
 methods that call closures do so through a trait that `interp` implements.

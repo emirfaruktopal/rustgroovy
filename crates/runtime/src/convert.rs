@@ -202,9 +202,10 @@ fn cast_error(host: &mut dyn Host, value: Value, class: Class) -> Box<Fault> {
             Err(fault) => fault,
         };
     }
-    let text = match class.boxed().is_number() {
-        true => plain_text(host, value),
-        false => Ok(value),
+    let text = if class.boxed().is_number() {
+        plain_text(host, value)
+    } else {
+        Ok(value)
     };
     let is_single = |text: Value| text.as_string(host.heap()).is_some_and(|t| t.len() == 1);
     match text {
@@ -321,7 +322,6 @@ pub fn is_true(host: &mut dyn Host, value: Value) -> Result<bool> {
     })
 }
 
-/// Converts a number to another class of numbers.
 pub fn to_number(heap: &mut Heap, value: Value, class: Class) -> Result<Value> {
     let int = |heap: &Heap| to_int(heap, value).unwrap_or(0);
     Ok(match class {
@@ -461,9 +461,14 @@ pub fn convert_as(host: &mut dyn Host, value: Value, class: Class) -> Result<Val
             let items = items_of(host, value)?;
             to_array(host, items, class, |host, item, class| {
                 let is_number = item.is(host.heap(), Class::Number);
-                match class.is_primitive() && !is_number && !item.is_text(host.heap()) {
-                    true if item != Value::Null => cast(host, item, class),
-                    _ => convert_as(host, item, class),
+                if class.is_primitive()
+                    && !is_number
+                    && !item.is_text(host.heap())
+                    && item != Value::Null
+                {
+                    cast(host, item, class)
+                } else {
+                    convert_as(host, item, class)
                 }
             })
         }
@@ -486,9 +491,10 @@ pub fn convert_as(host: &mut dyn Host, value: Value, class: Class) -> Result<Val
                 || is_array
                 || (boxed == Class::List && value.is_text(host.heap())) =>
         {
-            let items = match value.is_text(host.heap()) {
-                true => array_items(host, value, from)?,
-                false => items_of(host, value)?,
+            let items = if value.is_text(host.heap()) {
+                array_items(host, value, from)?
+            } else {
+                items_of(host, value)?
             };
             Ok(host.list(items))
         }

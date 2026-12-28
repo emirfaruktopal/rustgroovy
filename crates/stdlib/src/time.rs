@@ -669,9 +669,10 @@ pub(crate) fn call(
         && time == *other
     {
         // Constants are the same object, and some other values too.
-        return match time.class().is_enum() {
-            true => Ok(Some(Value::Boolean(true))),
-            false => host.unsupported("`is` for equal dates and times"),
+        return if time.class().is_enum() {
+            Ok(Some(Value::Boolean(true)))
+        } else {
+            host.unsupported("`is` for equal dates and times")
         };
     }
     let given = Arg::all(host, args)?;

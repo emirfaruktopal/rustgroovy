@@ -308,7 +308,7 @@ fn call_on_any(host: &mut dyn Host, receiver: Value, name: &str, args: &[Value])
         if receiver == Value::Null {
             return host.unsupported("`with` and `tap` of null");
         }
-        let result = closure::call_with(host, receiver, *closure)?;
+        let result = closure::call_delegated(host, *closure, receiver, &[receiver])?;
         return Ok(if name == "with" { result } else { receiver });
     }
     match (name, args) {
@@ -319,9 +319,10 @@ fn call_on_any(host: &mut dyn Host, receiver: Value, name: &str, args: &[Value])
         }
         ("putAt", [index, value]) if receiver != Value::Null => {
             if put_value(host, receiver, *index, *value)? {
-                return Ok(match receiver.is(host.heap(), Class::Map) {
-                    true => *value,
-                    false => Value::Null,
+                return Ok(if receiver.is(host.heap(), Class::Map) {
+                    *value
+                } else {
+                    Value::Null
                 });
             }
         }
@@ -345,7 +346,7 @@ fn call_on_any(host: &mut dyn Host, receiver: Value, name: &str, args: &[Value])
                     .class(host.heap())
                     .is_some_and(|class| has_property(class, name))
                 && receiver.is(host.heap(), Class::Collection)
-                && rustgroovy_runtime::items_of(host, receiver)?.is_empty() =>
+                && items_of(host, receiver)?.is_empty() =>
         {
             return Err(Fault::bare("java.util.NoSuchElementException"));
         }
@@ -660,7 +661,7 @@ fn read_property(host: &mut dyn Host, receiver: Value, name: &str) -> Result<Val
     }
     let is_array = class.element().is_some();
     if is_array || (class.extends(Class::Iterable) && !has_property(class, name)) {
-        return map::property_of_items(host, receiver, name);
+        return property_of_items(host, receiver, name);
     }
     let has_getters = receiver.as_instance(host.heap()).is_some()
         || matches!(class, Class::BitSet | Class::File | Class::JsonBuilder)

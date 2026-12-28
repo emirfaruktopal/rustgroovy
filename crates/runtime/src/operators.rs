@@ -844,9 +844,12 @@ fn compare_if_possible(host: &mut dyn Host, a: Value, b: Value) -> Result<Option
             Text::from(&**x).java_compare(&Text::from(&**y)).signum(),
         ));
     }
-    let text = |host: &mut dyn Host, value: Value| match value.is_text(host.heap()) {
-        true => to_text(host, value).map(Some),
-        false => Ok(None),
+    let text = |host: &mut dyn Host, value: Value| {
+        if value.is_text(host.heap()) {
+            to_text(host, value).map(Some)
+        } else {
+            Ok(None)
+        }
     };
     let a_text = text(host, a)?;
     let b_text = text(host, b)?;

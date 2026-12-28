@@ -5,7 +5,7 @@ use rustgroovy_ast::{self as ast, Access, Visibility};
 use rustgroovy_diagnostics::{Diagnostic, Span};
 use rustgroovy_runtime::{Class, capitalized, script_has_property, static_member, static_method};
 
-use crate::{Resolver, Result, overloads};
+use crate::{Resolver, Result, hir, overloads};
 
 /// The methods that every object has, with the number of their parameters.
 const OF_OBJECTS: &[(&str, usize)] = &[
@@ -103,38 +103,26 @@ impl Resolver<'_> {
         Some((ast::Expr { kind, span }, member.to_owned()))
     }
 
-    /// Whether the code has a field or property with this name.
     fn has_own_property(&self, name: &str) -> bool {
-        let mut at = self.context.class;
-        if at.is_none() {
+        if self.context.class.is_none() {
             return script_has_property(name);
         }
-        while let Some(index) = at {
-            if self.has_member(index, name, false) {
-                return true;
-            }
-            at = self.infos[index].outer;
-        }
-        false
+        self.enclosing_classes()
+            .any(|index| self.has_member(index, name, false))
     }
 
     /// Whether the code has a method with this name that could take this many
     /// arguments.
     fn has_own_method(&self, name: &str, args: usize) -> bool {
-        let mut at = self.context.class;
-        let in_script = at.is_none();
-        while let Some(index) = at {
+        let in_script = self.context.class.is_none();
+        for index in self.enclosing_classes() {
             let above = self.with_superclasses(self.classes[index].class);
             let mut methods = above.iter().flat_map(|index| &self.classes[*index].methods);
-            if methods.any(|method| {
-                let params = &method.function.params;
-                let is_rest = params.last().is_some_and(|p| p.class.element().is_some());
-                let mut used = method.function.overloads.iter();
-                method.function.name == name && used.any(|used| fits(used.len(), is_rest, args))
-            }) {
+            if methods
+                .any(|method| method.function.name == name && could_take(&method.function, args))
+            {
                 return true;
             }
-            at = self.infos[index].outer;
         }
         if OF_OBJECTS.contains(&(name, args)) {
             return true;
@@ -185,12 +173,9 @@ impl Resolver<'_> {
         }
         self.with_superclasses(class).iter().any(|index| {
             self.classes[*index].methods.iter().any(|method| {
-                let params = &method.function.params;
-                let is_rest = params.last().is_some_and(|p| p.class.element().is_some());
-                let mut used = method.function.overloads.iter();
                 method.is_static
                     && method.function.name == name
-                    && used.any(|used| fits(used.len(), is_rest, args))
+                    && could_take(&method.function, args)
             })
         })
     }
@@ -221,7 +206,18 @@ impl Resolver<'_> {
     }
 }
 
+pub(crate) fn could_take(method: &hir::Function, args: usize) -> bool {
+    let is_rest = method
+        .params
+        .last()
+        .is_some_and(|p| p.class.element().is_some());
+    method
+        .overloads
+        .iter()
+        .any(|used| fits(used.len(), is_rest, args))
+}
+
 /// Whether a method with this many parameters could take the arguments.
-pub(crate) fn fits(params: usize, is_rest: bool, args: usize) -> bool {
+fn fits(params: usize, is_rest: bool, args: usize) -> bool {
     params == args || is_rest && args + 1 >= params
 }

@@ -17,7 +17,6 @@ pub enum Kind {
     Exception {
         /// Fully qualified Java class name.
         class: String,
-        /// The exception's message, if it has one.
         message: Option<String>,
     },
 }
@@ -79,7 +78,6 @@ impl Diagnostic {
         &self.kind
     }
 
-    /// The place the problem is at.
     pub fn span(&self) -> Span {
         self.span
     }
@@ -116,7 +114,7 @@ impl Diagnostic {
         if let Some(help) = &self.help {
             group = group.element(Level::HELP.message(help.as_str()));
         }
-        renderer.render(&[group]).to_string()
+        renderer.render(&[group])
     }
 }
 

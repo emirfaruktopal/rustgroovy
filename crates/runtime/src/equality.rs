@@ -17,7 +17,7 @@ pub fn equal(host: &mut dyn Host, a: Value, b: Value) -> Result<bool> {
     let heap = host.heap();
     let is_list = |value: Value| value.is(heap, Class::List);
     if a != b && is_list(a) && is_list(b) {
-        return equal_lists(host, a, b);
+        return equal_items(host, a, b, equal);
     }
     if let Some(equal) = equal_simple(host, a, b)? {
         return Ok(equal);
@@ -27,7 +27,7 @@ pub fn equal(host: &mut dyn Host, a: Value, b: Value) -> Result<bool> {
     let is_list = |value: Value| value.is(heap, Class::List);
     let both = |class: Class| a.is(heap, class) && b.is(heap, class);
     if (is_array(a) && (is_array(b) || is_list(b))) || (is_list(a) && is_array(b)) {
-        return equal_lists(host, a, b);
+        return equal_items(host, a, b, equal);
     }
     let is_entry = |value: Value| matches!(heap.object(value), Some(Object::Entry(_)));
     if is_entry(a) && is_entry(b) {
@@ -53,9 +53,12 @@ fn needs_copy(host: &dyn Host, value: Value) -> bool {
 fn with_copies(host: &mut dyn Host, a: Value, b: Value, equals: Equals) -> Result<bool> {
     host.check_stack()?;
     releasing(host, |host| {
-        let mut plain = |value| match needs_copy(host, value) {
-            true => host.copy_java(value),
-            false => Ok(value),
+        let mut plain = |value| {
+            if needs_copy(host, value) {
+                host.copy_java(value)
+            } else {
+                Ok(value)
+            }
         };
         let (a, b) = (plain(a)?, plain(b)?);
         equals(host, a, b)
@@ -86,10 +89,6 @@ fn releasing<T>(host: &mut dyn Host, work: impl FnOnce(&mut dyn Host) -> Result<
 }
 
 type Equals = fn(&mut dyn Host, Value, Value) -> Result<bool>;
-
-fn equal_lists(host: &mut dyn Host, a: Value, b: Value) -> Result<bool> {
-    equal_items(host, a, b, equal)
-}
 
 fn equal_items(host: &mut dyn Host, a: Value, b: Value, equals: Equals) -> Result<bool> {
     host.check_stack()?;
@@ -460,7 +459,6 @@ pub fn map_put(host: &mut dyn Host, map: Value, key: Value, value: Value) -> Res
     Ok(None)
 }
 
-/// Sets the value of a key in a sorted map.
 fn put_sorted(host: &mut dyn Host, map: Value, key: Value, value: Value) -> Result<Option<Value>> {
     let ids = host.table(map).sorted_ids().cloned().unwrap_or_default();
     if key == Value::Null && ids.is_empty() {
@@ -647,7 +645,7 @@ pub fn is_in(host: &mut dyn Host, value: Value, container: Value) -> Result<bool
 }
 
 /// Reads a regular expression.
-pub fn compile(pattern: &crate::Text) -> Result<std::rc::Rc<rustgroovy_regex::Regex>> {
+pub fn compile(pattern: &Text) -> Result<std::rc::Rc<rustgroovy_regex::Regex>> {
     let units: Vec<u16> = pattern.units().collect();
     rustgroovy_regex::Regex::new(&units)
         .map(std::rc::Rc::new)

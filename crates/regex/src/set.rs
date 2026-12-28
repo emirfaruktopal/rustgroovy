@@ -1,4 +1,3 @@
-/// A set of characters.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Set {
     /// Everything between two characters, and these.

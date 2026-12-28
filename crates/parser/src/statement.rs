@@ -308,9 +308,10 @@ impl Parser<'_> {
                 body,
             });
         }
-        let finally = match self.eat_keyword(Keyword::Finally) {
-            true => Some(self.block()?),
-            false => None,
+        let finally = if self.eat_keyword(Keyword::Finally) {
+            Some(self.block()?)
+        } else {
+            None
         };
         if catches.is_empty() && finally.is_none() && resources.is_empty() {
             let message = "`try` needs `catch` or `finally`";
@@ -677,9 +678,10 @@ impl Parser<'_> {
                 self.switch_arm(is_value)?
             } else {
                 self.expect(Symbol::Colon)?;
-                match is_value {
-                    true => self.yielding(Yields::Value, Self::statements)?,
-                    false => self.statements()?,
+                if is_value {
+                    self.yielding(Yields::Value, Self::statements)?
+                } else {
+                    self.statements()?
                 }
             };
             if is_value && is_arrow && !completes(&body) {
@@ -695,9 +697,10 @@ impl Parser<'_> {
             cases.push(Case { value: last, body });
         }
         if is_value && !cases.last().is_some_and(|case| completes(&case.body)) {
-            let message = match cases.is_empty() {
-                true => "`case` or `default` branches are expected",
-                false => "`yield` or `throw` is expected",
+            let message = if cases.is_empty() {
+                "`case` or `default` branches are expected"
+            } else {
+                "`yield` or `throw` is expected"
             };
             return Err(Diagnostic::invalid(message, open));
         }
@@ -707,9 +710,10 @@ impl Parser<'_> {
 
     /// Parses what follows `->` in a `switch`.
     fn switch_arm(&mut self, is_value: bool) -> Result<Vec<Stmt>> {
-        let yields = match is_value {
-            true => Yields::Value,
-            false => Yields::Last(self.depth + RECURSION),
+        let yields = if is_value {
+            Yields::Value
+        } else {
+            Yields::Last(self.depth + RECURSION)
         };
         let mut body = if self.is_symbol(Symbol::BraceOpen) && !self.is_closure() {
             self.yielding(yields, Self::block)?
@@ -892,7 +896,7 @@ impl Parser<'_> {
                 TokenKind::Keyword(Keyword::Final) => is_final = true,
                 // In a script these change nothing for a method.
                 TokenKind::Keyword(Keyword::Public | Keyword::Protected | Keyword::Private) => {
-                    has_visibility = true
+                    has_visibility = true;
                 }
                 _ => break,
             }
@@ -917,9 +921,10 @@ impl Parser<'_> {
                 .map(|kind| Some(Declared::Variables(kind)));
         }
         let modified = self.at > start;
-        let type_params = match modified {
-            true => self.type_params()?,
-            false => Vec::new(),
+        let type_params = if modified {
+            self.type_params()?
+        } else {
+            Vec::new()
         };
         let ty = if self.type_starts(modified) {
             Some(self.type_ref()?)

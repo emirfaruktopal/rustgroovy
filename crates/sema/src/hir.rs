@@ -20,9 +20,7 @@ pub struct Program {
     pub fields: Vec<ScriptField>,
     /// Gives the fields their first values, before the statements run.
     pub initializer: Body,
-    /// The methods of the script.
     pub functions: Vec<Function>,
-    /// The closures of the script.
     pub closures: Vec<Closure>,
     /// The classes of the script. Their number is [`Class::index`].
     pub classes: Vec<ClassCode>,
@@ -68,7 +66,6 @@ pub struct ScriptField {
     pub global: usize,
     /// The class of its values, which is never a primitive type.
     pub class: Class,
-    /// Whether it cannot be assigned again.
     pub is_final: bool,
     pub is_static: bool,
 }
@@ -96,7 +93,6 @@ pub struct ClassCode {
     pub class: Class,
     /// The class around it.
     pub outer: Option<usize>,
-    /// Whether the class has no name.
     pub is_anonymous: bool,
     /// The local variables of the code around an anonymous class that it
     /// shares. They become the first local variables of all its code.
@@ -117,46 +113,34 @@ pub struct ClassCode {
     pub constants: usize,
 }
 
-/// A field of a class.
 #[derive(Debug, Clone)]
 pub struct Field {
     pub name: String,
-    /// The declared type.
     pub class: Class,
     /// The class that declares it, or `None` for a class of a library.
     pub owner: Option<usize>,
-    /// Who can use it.
     pub visibility: Visibility,
-    /// Whether it cannot be assigned again.
     pub is_final: bool,
     /// Whether it holds a property, so that subclasses can use its name.
     pub is_property: bool,
-    /// Whether it comes from a trait.
     pub is_from_trait: bool,
 }
 
 /// The name of the field with the object around an object of an inner class.
 pub const OUTER_FIELD: &str = "this$0";
 
-/// A method of a class.
 #[derive(Debug, Clone)]
 pub struct Method {
-    /// Its name, parameters and code.
     pub function: Function,
-    /// Who can use it.
     pub visibility: Visibility,
-    /// Whether it belongs to the class instead of its objects.
     pub is_static: bool,
     /// Whether subclasses cannot replace it.
     pub is_final: bool,
-    /// What it does.
     pub action: Action,
 }
 
-/// What a method does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
-    /// Runs its code.
     Run,
     /// Nothing, because subclasses have to say it.
     Abstract,
@@ -166,26 +150,20 @@ pub enum Action {
     Set(usize),
 }
 
-/// A constructor of a class.
 #[derive(Debug, Clone)]
 pub struct Constructor {
-    /// Its parameters and code.
     pub function: Function,
 }
 
-/// A method of the script.
 #[derive(Debug, Clone)]
 pub struct Function {
     /// The class whose code this is, or `None` for the script.
     pub class: Option<usize>,
-    /// The method's name.
     pub name: String,
-    /// The parameters.
     pub params: Vec<Param>,
     /// The parameters that receive the arguments, for each number of arguments
     /// that the method accepts.
     pub overloads: Vec<Vec<usize>>,
-    /// What the method returns.
     pub returns: Returns,
     /// The code. A last expression is already a [`Stmt::Return`].
     pub body: Body,
@@ -201,7 +179,6 @@ impl Function {
     }
 }
 
-/// The code of a closure.
 #[derive(Debug, Clone)]
 pub struct Closure {
     /// What its class is called.
@@ -213,7 +190,6 @@ pub struct Closure {
     pub function: Function,
 }
 
-/// What a method returns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Returns {
     /// Always `null`.
@@ -222,7 +198,6 @@ pub enum Returns {
     Value(Class),
 }
 
-/// A parameter of a method.
 #[derive(Debug, Clone)]
 pub struct Param {
     /// The local variable.
@@ -236,7 +211,6 @@ pub struct Param {
     pub default: Option<Default>,
 }
 
-/// The default value of a parameter.
 #[derive(Debug, Clone)]
 pub struct Default {
     /// Returns the value. Its variables are those of the method.
@@ -245,7 +219,6 @@ pub struct Default {
     pub uses: Vec<usize>,
 }
 
-/// A statement.
 #[derive(Debug, Clone)]
 pub enum Stmt {
     /// An expression whose value is not used.
@@ -257,20 +230,16 @@ pub enum Stmt {
         /// The list with the values.
         value: Expr,
     },
-    /// Several statements.
     Block(Vec<Stmt>),
     If {
         condition: Expr,
-        /// Runs when the condition holds.
         then: Vec<Stmt>,
-        /// Runs when it does not.
         otherwise: Vec<Stmt>,
     },
     /// Every kind of loop except `for (x in y)`.
     Loop {
         /// Checked before each round.
         before: Option<Expr>,
-        /// The loop body.
         body: Vec<Stmt>,
         /// Run after each round, also after `continue`.
         update: Vec<Expr>,
@@ -285,15 +254,11 @@ pub enum Stmt {
         class: Class,
         /// Whether closures share the variable, each round with a new one.
         shared: bool,
-        /// What to loop over.
         items: Items,
-        /// The loop body.
         body: Vec<Stmt>,
     },
     Switch {
-        /// The value to match.
         subject: Expr,
-        /// The cases in order.
         cases: Vec<Case>,
     },
     /// Leaves the loop or switch this many levels out, where 0 is the closest.
@@ -306,11 +271,8 @@ pub enum Stmt {
     Continue(usize),
     Return(Option<Expr>),
     Try {
-        /// The statements that can fail.
         body: Vec<Stmt>,
-        /// The handlers in order.
         catches: Vec<Catch>,
-        /// Runs at the end in any case.
         finally: Vec<Stmt>,
     },
     /// `try (resource) { ... }` with a single resource and nothing else.
@@ -328,7 +290,7 @@ pub enum Stmt {
         /// The first line of the message if the condition fails, or the
         /// condition as Groovy writes it if there is a message. For others,
         /// the feature that is missing.
-        text: std::result::Result<String, &'static str>,
+        text: Result<String, &'static str>,
         /// The names whose values follow after a message.
         values: Vec<(String, Expr)>,
     },
@@ -343,7 +305,6 @@ pub struct Catch {
     pub slot: usize,
     /// Whether closures share the variable.
     pub shared: bool,
-    /// The statements.
     pub body: Vec<Stmt>,
 }
 
@@ -359,13 +320,9 @@ pub enum Items {
 /// `from..to`
 #[derive(Debug, Clone)]
 pub struct Range {
-    /// The first bound.
     pub from: Expr,
-    /// The second bound.
     pub to: Expr,
-    /// Whether the first bound is left out.
     pub exclude_from: bool,
-    /// Whether the second bound is left out.
     pub exclude_to: bool,
 }
 
@@ -378,10 +335,8 @@ pub struct Case {
     pub body: Vec<Stmt>,
 }
 
-/// An expression.
 #[derive(Debug, Clone)]
 pub struct Expr {
-    /// What the expression is.
     pub kind: ExprKind,
     /// Where it is, for error messages.
     pub span: Span,
@@ -429,9 +384,7 @@ pub struct Computed {
     /// The object, or `None` for a call without one.
     pub object: Option<Expr>,
     pub name: Expr,
-    /// The arguments of a call.
     pub args: Option<Vec<Expr>>,
-    /// Which operator was used.
     pub access: Access,
 }
 
@@ -439,15 +392,12 @@ pub struct Computed {
 #[derive(Debug, Clone)]
 pub struct FunctionalCall {
     pub object: Expr,
-    /// The method's name.
     pub name: String,
     /// The parameters of the method, which the arguments are converted to.
     pub params: Vec<Class>,
-    /// The arguments.
     pub args: Vec<Expr>,
 }
 
-/// The kinds of expressions.
 #[derive(Debug, Clone)]
 pub enum ExprKind {
     Null,
@@ -459,13 +409,10 @@ pub enum ExprKind {
     Double(f64),
     /// An index into [`Program::constants`].
     Constant(usize),
-    /// A class as a value.
     Class(Class),
     /// `"text ${value} text"`
     GString {
-        /// The literal parts.
         texts: Rc<[Text]>,
-        /// The embedded expressions.
         values: Vec<Expr>,
     },
     /// The value of a variable.
@@ -523,23 +470,18 @@ pub enum ExprKind {
     /// `object.@name`
     Attribute {
         object: Box<Expr>,
-        /// The field's name.
         name: String,
-        /// Which operator is used.
         access: Access,
     },
     /// `object.@name = value`
     SetAttribute {
         object: Box<Expr>,
-        /// The field's name.
         name: String,
-        /// The new value.
         value: Box<Expr>,
     },
     /// `new Type(args)`
     New {
         class: Class,
-        /// The arguments.
         args: Vec<Expr>,
         /// The object around the new one, for an inner class.
         outer: Option<Box<Expr>>,
@@ -552,7 +494,6 @@ pub enum ExprKind {
     CallConstructor {
         /// Whether a constructor of the superclass is called.
         is_super: bool,
-        /// The arguments.
         args: Vec<Expr>,
     },
     /// The closure whose code this is.
@@ -566,17 +507,13 @@ pub enum ExprKind {
     /// `object.name`
     Property {
         object: Box<Expr>,
-        /// The property's name.
         name: String,
-        /// Which operator is used.
         access: Access,
     },
     /// `object.name = value`
     SetProperty {
         object: Box<Expr>,
-        /// The property's name.
         name: String,
-        /// The new value.
         value: Box<Expr>,
         /// Whether a null object is left alone.
         safe: bool,
@@ -592,28 +529,22 @@ pub enum ExprKind {
     SetIndex {
         object: Box<Expr>,
         index: Box<Expr>,
-        /// The new value.
         value: Box<Expr>,
         /// Whether a null object is left alone.
         safe: bool,
     },
     /// `name(args)`
     Call {
-        /// The method's name.
         name: String,
         /// The methods of the script with this name, as indexes.
         functions: Vec<usize>,
-        /// The arguments.
         args: Vec<Expr>,
     },
     /// `object.name(args)`
     CallMethod {
         object: Box<Expr>,
-        /// The method's name.
         name: String,
-        /// The arguments.
         args: Vec<Expr>,
-        /// Which operator is used.
         access: Access,
     },
     /// `object(args)` or `object.call(args)` for an object whose type only has
@@ -624,21 +555,16 @@ pub enum ExprKind {
     /// `object."$name" = value`
     SetComputed {
         object: Box<Expr>,
-        /// The property's name.
         name: Box<Expr>,
-        /// The new value.
         value: Box<Expr>,
         /// Whether `null` as the object is ignored.
         safe: bool,
     },
     /// An operator that calls a method.
     Operate(Operator, Box<Expr>, Box<Expr>),
-    /// A comparison.
     Compare {
         op: Comparison,
-        /// The left operand.
         left: Box<Expr>,
-        /// The right operand.
         right: Box<Expr>,
         /// Whether both are primitive numbers of which one is a fraction. Then
         /// NaN and -0.0 compare as in Java instead of as objects.
@@ -672,7 +598,6 @@ pub enum ExprKind {
     /// A value of the class that belongs to a primitive type, where Groovy
     /// converts it to that type with Java's own method. Null is an error.
     Unbox {
-        /// The primitive type.
         class: Class,
         value: Box<Expr>,
         /// Where the value comes from, for the message.
@@ -685,7 +610,6 @@ pub enum ExprKind {
     Record(usize, Box<Expr>),
 }
 
-/// Operators that compare.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Comparison {
     Equal,

@@ -36,7 +36,6 @@ pub(crate) fn index_key(host: &mut dyn Host, key: Value) -> Result<Value> {
     Ok(key)
 }
 
-/// A view of a part of a map.
 fn view(host: &mut dyn Host, map: Value, class: Class) -> Value {
     let map = match host.object(map) {
         Some(Object::MapWithDefault { map, .. }) => *map,
@@ -46,7 +45,6 @@ fn view(host: &mut dyn Host, map: Value, class: Class) -> Value {
         .allocate(Object::View(rustgroovy_runtime::View { map, class }))
 }
 
-/// Adds all entries of a map to another one.
 pub(crate) fn put_all(host: &mut dyn Host, map: Value, entries: Value) -> Result<()> {
     let entries = kept_items(host, entries)?;
     host.table_mut(map).reserve_like_java(entries.len());
@@ -201,9 +199,7 @@ pub(crate) fn call(
             map_put(host, receiver, key, value)?;
             receiver
         }
-        ("subMap", [keys]) | ("subMap", [keys, _])
-            if keys.is(host.heap(), Class::Collection) && args.len() == 1 =>
-        {
+        ("subMap", [keys]) if keys.is(host.heap(), Class::Collection) => {
             let map = new_map(host);
             for key in kept_items(host, *keys)? {
                 if let Some(value) = map_get(host, receiver, key)? {
@@ -421,7 +417,6 @@ pub(crate) fn set_entry_value(host: &mut dyn Host, entry: Value, new: Value) -> 
     Ok(())
 }
 
-/// Reads a property of every item of a collection.
 pub fn property_of_items(host: &mut dyn Host, receiver: Value, name: &str) -> Result<Value> {
     host.check_stack()?;
     let result = host.new_list();

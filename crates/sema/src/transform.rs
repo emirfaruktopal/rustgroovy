@@ -71,9 +71,10 @@ pub(crate) fn expand(
             let members = match kind {
                 Part::ToString => {
                     let text = writer.to_string(&Arguments::to_string().read(annotation)?)?;
-                    match writer.declares("toString", 0) {
-                        true => Vec::new(),
-                        false => vec![text],
+                    if writer.declares("toString", 0) {
+                        Vec::new()
+                    } else {
+                        vec![text]
                     }
                 }
                 Part::Equality => writer.equality(&Arguments::equality().read(annotation)?)?,
@@ -178,12 +179,13 @@ pub(crate) fn check_static_code(script: &ast::Script, imports: &[&str]) -> Resul
             let mut others = found[..at].iter();
             others.any(|b| a.name == b.name && overlap(a, b))
         });
-        match differ {
-            true => unsupported(
+        if differ {
+            unsupported(
                 "static code in a script with methods for several types",
                 span,
-            ),
-            false => Ok(()),
+            )
+        } else {
+            Ok(())
         }
     };
     refuse(&script.functions.iter().collect::<Vec<_>>())?;
@@ -382,9 +384,10 @@ impl<'c> Writer<'c> {
             }
             // Outside of the record, `object.name` calls `name()`.
             let own_accessor = self.declares(&component.name, 0);
-            let visibility = match own_accessor {
-                true => Visibility::Private,
-                false => Visibility::Public,
+            let visibility = if own_accessor {
+                Visibility::Private
+            } else {
+                Visibility::Public
             };
             class.members.push(Member::Field {
                 modifiers: Modifiers {
@@ -399,9 +402,10 @@ impl<'c> Writer<'c> {
                     value: None,
                 },
             });
-            let (name, value) = match own_accessor {
-                true => (&getters[0], self.call(None, &component.name, Vec::new())),
-                false => (&component.name, self.component(component)),
+            let (name, value) = if own_accessor {
+                (&getters[0], self.call(None, &component.name, Vec::new()))
+            } else {
+                (&component.name, self.component(component))
             };
             let accessor = self.function(
                 name,
@@ -506,8 +510,8 @@ impl<'c> Writer<'c> {
                 missing,
             );
             // All of this has to happen before the other constructor starts.
-            args.push(match number + 1 == components.len() {
-                true => self.either(
+            args.push(if number + 1 == components.len() {
+                self.either(
                     self.boolean(true),
                     vec![
                         self.stmt(StmtKind::Declare(Declaration {
@@ -519,16 +523,18 @@ impl<'c> Writer<'c> {
                         self.stmt(StmtKind::Yield(self.name("last"))),
                     ],
                     vec![self.stmt(StmtKind::Yield(self.null()))],
-                ),
-                false => value,
+                )
+            } else {
+                value
             });
         }
-        let body = match args.is_empty() {
-            true => vec![check],
-            false => vec![self.statement(self.expr(ExprKind::CallConstructor {
+        let body = if args.is_empty() {
+            vec![check]
+        } else {
+            vec![self.statement(self.expr(ExprKind::CallConstructor {
                 is_super: false,
                 args,
-            }))],
+            }))]
         };
         let param = self.param(Some(self.ty("Map")), "args", None);
         members.push(self.constructor(vec![param], body));

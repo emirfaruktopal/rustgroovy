@@ -84,7 +84,7 @@ fn call_on_throwable(
             if cause != Value::Null {
                 // shortcut: Java also refuses this if the cause was null from
                 // the start, which is not remembered here.
-                let text = rustgroovy_runtime::to_text(host, *new)?.to_output();
+                let text = to_text(host, *new)?.to_output();
                 let message = match new {
                     Value::Null => "Can't overwrite cause with a null".to_owned(),
                     _ => format!("Can't overwrite cause with {text}"),

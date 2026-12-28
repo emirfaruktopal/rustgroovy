@@ -26,7 +26,6 @@ pub trait Host {
     /// to a `LinkedHashSet` and any other to an `ArrayList`. The copy is kept.
     fn copy_java(&mut self, collection: Value) -> Result<Value>;
 
-    /// Reads a property of any value.
     fn property(&mut self, receiver: Value, name: &str) -> Result<Value>;
 
     /// The properties of an object of a script class, in the order in which
@@ -62,12 +61,10 @@ pub trait Host {
 }
 
 impl dyn Host + '_ {
-    /// Allocates a `String`.
     pub fn string(&mut self, text: impl Into<Text>) -> Value {
         self.heap_mut().string(text)
     }
 
-    /// Allocates an `ArrayList`.
     pub fn list(&mut self, items: Vec<Value>) -> Value {
         self.heap_mut().list(items)
     }
@@ -79,7 +76,6 @@ impl dyn Host + '_ {
         list
     }
 
-    /// The object of a value that has one.
     pub fn object(&self, value: Value) -> Option<&Object> {
         self.heap().object(value)
     }
