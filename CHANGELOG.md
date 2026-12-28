@@ -1,5 +1,10 @@
 # Changes
 
+## 0.1.22 (2026-12-28)
+
+Nothing changes for scripts, the command line or the library. The code inside is simpler, and
+comments that only repeated a name are gone.
+
 ## 0.1.21 (2026-12-28)
 
 Corrected to match Groovy:

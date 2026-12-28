@@ -105,7 +105,7 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `baf5842` is pushed. The first
+Groovy. Everything up to `fdbd4f2` is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
 Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
 as a value, records and annotations such as `@CompileStatic` came after it; they are
@@ -133,6 +133,8 @@ So did `v0.1.19` (`b519497`), with a `GString` that finds what is added to `Stri
 So did `v0.1.20` (`1091a84`), with corrected properties of categories.
 So did `v0.1.21` (`baf5842`), in which objects with a metaclass of their own keep what was added
 to their class.
+Version `0.1.22`, with simpler code and the same behavior, is prepared but not tagged or
+published.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -214,7 +216,7 @@ threads, Gradle and Jenkins.
 Last verified on 2026-12-28 on Linux: fmt and clippy clean; `cargo test
 --workspace` 129 passed, 0 failed; `cargo conformance check` (also with
 `--always-collect`, and with the release build) 225 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 225 verified, 0 stale. Everything up to `baf5842` also
+`cargo conformance verify` 225 verified, 0 stale. Everything up to `fdbd4f2` also
 passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -495,12 +497,21 @@ licenses and the name (0006), move to register bytecode in parts
 - Release `0.1.19` — done
 - Release `0.1.20` — done
 - Release `0.1.21` — done
+- Release `0.1.22` — prepared. Commit, tag `v0.1.22`, try the files of the draft, and publish
+  on GitHub and on crates.io are left. Then set `version` in `web/src/data/site.ts`.
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-28** — Prepared version `0.1.22`: the version number, also of the ten parts, and the
+  release notes, which say that nothing changes for users. The help texts and a script with
+  many features give the same output as `0.1.21`. No code changed. On Linux: fmt, clippy and
+  `cargo doc` clean, 129 tests passed, 225 of 225 cases passed with the debug and the release
+  build, also with `--always-collect` and with Java 17, `cargo conformance verify` found no
+  stale record, and `cargo publish --workspace --dry-run` built all eleven crates.
 
 - **2026-12-28** — Simplified code without changing behavior. 93 places that matched on
   `true` and `false` use `if` and `else` now, and 30 paths that an import makes needless are
@@ -512,7 +523,7 @@ Newest first. Dates and hashes are from `git log`.
   crate `rustgroovy` is the same. Checked on Linux: 225 of 225
   cases in debug and release, both also with `--always-collect`, and with Java 17; 129 tests;
   fmt, clippy and `cargo doc` clean; verify 0 stale; `cargo speed` differs by at most 2 % from
-  the build before.
+  the build before. Passed on Linux and Windows in CI (`fdbd4f2`).
 
 - **2026-12-28** — Removed 249 more documentation comments that repeated a name or signature.
   Two of them were wrong: `Array` also holds primitive items, not only objects. An audit for
