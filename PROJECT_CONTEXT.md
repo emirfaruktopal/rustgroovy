@@ -74,7 +74,8 @@ the `Host` trait (`docs/architecture.md`).
 - `.github/workflows/ci.yml` (fmt, clippy, tests and conformance on Linux,
   macOS and Windows, line coverage for Codecov), `codspeed.yml` (speed of the scripts
   that `codspeed.yml` in the root lists), `oracle.yml` (checks records against a real Groovy) and
-  `release.yml` (programs for Linux and Windows, draft releases).
+  `release.yml` (programs for Linux and Windows, draft releases). `.github/dependabot.yml`
+  asks for updates of crates and actions once a week.
 - `CLAUDE.md` — working rules for agents. It is the maintainer's untracked
   file and must not be committed or edited.
 
@@ -511,6 +512,12 @@ licenses and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-28** — Added `.github/dependabot.yml`. Once a week, Dependabot opens one pull request
+  for small updates of all crates, one for each larger one, and one for all actions, which
+  stay pinned to commits. An update that brings a new package into the program also needs a
+  line in `THIRD-PARTY-LICENSES.md`, which Dependabot does not write. The file was compared with
+  the published schema; Dependabot itself has not run yet. No code changed.
 
 - **2026-12-28** — Published `0.1.23` on GitHub and, from the same tag `v0.1.23`, on crates.io.
   The files of the draft were tried first: both programs passed 227 of 227 cases, the one for
