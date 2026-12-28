@@ -517,7 +517,9 @@ Newest first. Dates and hashes are from `git log`.
   for small updates of all crates, one for each larger one, and one for all actions, which
   stay pinned to commits. An update that brings a new package into the program also needs a
   line in `THIRD-PARTY-LICENSES.md`, which Dependabot does not write. The file was compared with
-  the published schema; Dependabot itself has not run yet. No code changed.
+  the published schema. The first run (`61b95fd`) found every crate and action up to date.
+  Dependabot alerts and pull requests for security fixes are on in the settings of the
+  repository, with no alert open. No code changed.
 
 - **2026-12-28** — Published `0.1.23` on GitHub and, from the same tag `v0.1.23`, on crates.io.
   The files of the draft were tried first: both programs passed 227 of 227 cases, the one for
