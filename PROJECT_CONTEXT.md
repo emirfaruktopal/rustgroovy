@@ -208,10 +208,10 @@ approves each step before it starts:
 Out of scope: `@Grab`, extending Java classes, closures called from other
 threads, Gradle and Jenkins.
 
-Last verified on 2026-12-27 on Linux: fmt and clippy clean; `cargo test
+Last verified on 2026-12-28 on Linux: fmt and clippy clean; `cargo test
 --workspace` 129 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 224 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 224 verified, 0 stale. Everything up to `1091a84` also
+`--always-collect`, and with the release build) 225 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 225 verified, 0 stale. Everything up to `1091a84` also
 passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -266,9 +266,10 @@ Verified on 2026-12-22:
   `methods` and other parts of reflection are refused. So are `superclass` and `interfaces` of
   library classes and arrays, whose classes above are only known in part here, and
   `superclass` of records.
-- **`metaClass` and existing objects:** an object that was made before its class was changed,
-  and that then gets a member through its own `metaClass`, does not find what was added to the
-  class. It throws a missing method here, but works in Groovy. Found on 2026-12-27, not fixed.
+- **`metaClass` and lists as arguments:** Groovy also tries the items of a list as the
+  arguments of an added method, so `f([1])` calls an added `f(int)`. Here it throws a missing
+  method. The message for a property whose setter was added after the object got its metaclass
+  names no property instead of a write-only one. Found on 2026-12-28, not fixed.
 - **Categories and properties:** setting a property of a `GString` for which a category has a
   setter that takes a `String` throws a missing property here, but `argument type mismatch` in
   Groovy. A getter of a category that takes any object is not found for the script itself,
@@ -496,6 +497,16 @@ licenses and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-28** — An object that gets a member through its own `metaClass` copies what was added to
+  its class until then (`Added::for_object` in `meta.rs`), as in Groovy. Before, objects older
+  than those additions threw a missing method, and for newer ones the call was refused. In the
+  copy static additions act like any others, except that a static `isName` reads no property.
+  Later additions to the class do not reach the object, those to superclasses do. New case
+  `objects/meta_class_of_objects`. On Linux: fmt and clippy clean, 129 tests passed, 225 of 225
+  cases passed with the debug and the release build, also with `--always-collect` and with Java
+  17, and `cargo conformance verify` found no stale record. Two loops of calls were not slower
+  than in `0.1.20`. Not yet run in CI.
 
 - **2026-12-27** — Published `0.1.20` on GitHub and, from the same tag `v0.1.20`, on crates.io.
   The files of the draft were tried first: both programs passed 224 of 224 cases, the one for

@@ -70,6 +70,9 @@ pub(crate) const FIXED: &[&str] = &[
 #[derive(Debug, Default)]
 pub(crate) struct Meta {
     classes: HashMap<Class, Added>,
+    /// For an object also what was added to its class before. Groovy copies
+    /// that when the object gets a metaclass of its own, and later additions
+    /// to the class do not reach the object.
     objects: HashMap<Handle, Added>,
     /// The values of added properties that single objects set.
     values: HashMap<(Handle, String), Value>,
@@ -79,7 +82,7 @@ pub(crate) struct Meta {
 }
 
 /// What was added to one class or object.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 struct Added {
     /// Closures by name. One with the same parameters replaces another.
     methods: HashMap<String, Vec<Value>>,
@@ -97,6 +100,25 @@ struct Added {
     inherited_getters: HashMap<String, Value>,
     /// The closures that set static properties. The one added last is used.
     static_setters: HashMap<String, Value>,
+}
+
+impl Added {
+    /// What an object of the class gets for a metaclass of its own. There,
+    /// static methods are like any others, but a static `isName` reads no
+    /// property.
+    fn for_object(&self) -> Self {
+        let mut added = Self {
+            methods: self.callable.clone(),
+            ..self.clone()
+        };
+        for (property, getter) in &self.inherited_getters {
+            let statics = self.statics.get(&format!("get{}", capitalized(property)));
+            if statics.is_some_and(|closures| closures.contains(getter)) {
+                added.getters.insert(property.clone(), *getter);
+            }
+        }
+        added
+    }
 }
 
 impl Meta {
@@ -201,7 +223,14 @@ impl Interpreter<'_> {
         let state = &mut *self.state;
         let added = match target {
             Value::Class(class) => state.meta.classes.entry(class).or_default(),
-            Value::Object(handle) => state.meta.objects.entry(handle).or_default(),
+            Value::Object(handle) => {
+                let class = target.class(&state.heap);
+                let of_class = class.and_then(|class| state.meta.classes.get(&class));
+                let objects = &mut state.meta.objects;
+                objects
+                    .entry(handle)
+                    .or_insert_with(|| of_class.map(Added::for_object).unwrap_or_default())
+            }
             _ => unreachable!("metaclasses belong to classes and objects"),
         };
         let Some(function) = function else {
@@ -544,33 +573,25 @@ impl Interpreter<'_> {
             Value::Class(class) if is_static => class,
             _ => receiver.class(&self.state.heap).unwrap_or(Class::Object),
         };
-        let older = match receiver {
-            Value::Object(handle) => meta
-                .older
-                .get(&class)
-                .is_some_and(|older| older.contains(&handle)),
-            _ => false,
+        let (own, older) = match receiver {
+            Value::Object(handle) => (
+                meta.objects.get(&handle),
+                meta.older
+                    .get(&class)
+                    .is_some_and(|older| older.contains(&handle)),
+            ),
+            _ => (None, false),
         };
+        if let Some(found) = own.and_then(|added| get(added, false)) {
+            return Ok(Some(found));
+        }
         let mut found = superclasses(class).into_iter().filter_map(|above| {
-            if older && above == class {
+            if (older || own.is_some()) && above == class {
                 return None;
             }
             let added = meta.classes.get(&above)?;
             Some((above, get(added, above != class)?))
         });
-        if let Value::Object(handle) = receiver
-            && let Some(added) = meta.objects.get(&handle)
-        {
-            // Groovy copies the class's additions when the object gets a
-            // metaclass of its own, so later ones do not reach it.
-            return match (get(added, false), found.next()) {
-                (Some(own), _) => Ok(Some(own)),
-                (None, None) => Ok(None),
-                (None, Some(_)) => self.refuse(
-                    "a member that metaClass added to the class of an object with a metaclass of its own",
-                ),
-            };
-        }
         match found.next() {
             None => Ok(None),
             Some((above, value)) if above == class || !has_own(self) => Ok(Some(value)),
