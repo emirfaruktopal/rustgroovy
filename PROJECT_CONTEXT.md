@@ -63,7 +63,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`, and `statics.txt`, the
   static members for static imports, by `statics.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 227 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 229 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `jvm`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -106,7 +106,7 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `dacaa02` is pushed. The first
+Groovy. Everything up to `3fdd7a9` is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
 Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
 as a value, records and annotations such as `@CompileStatic` came after it; they are
@@ -217,8 +217,8 @@ threads, Gradle and Jenkins.
 
 Last verified on 2026-12-28 on Linux: fmt and clippy clean; `cargo test
 --workspace` 129 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 227 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 227 verified, 0 stale. Everything up to `dacaa02` also
+`--always-collect`, and with the release build) 229 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 229 verified, 0 stale. Everything up to `3fdd7a9` also
 passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -273,13 +273,16 @@ Verified on 2026-12-22:
   `methods` and other parts of reflection are refused. So are `superclass` and `interfaces` of
   library classes and arrays, whose classes above are only known in part here, and
   `superclass` of records.
-- **`metaClass` and other methods with the same name:** an added method is used before those of
-  Java classes from `--classpath`, and before static methods of Java that an object calls.
+- **`metaClass`, categories and other methods with the same name:** an added method and one of a
+  category are used before those of Java classes from `--classpath`, and before static methods of
+  Java that an object calls. One of a category for a `Class` is used before one that
+  `metaClass.static` added, and one for a `Closure` is not found.
   Added methods of a superclass or interface are not tried if the class itself has added ones
   with this name that do not fit. Found on 2026-12-28, not fixed.
-- **Lists as arguments:** the items of a single list are not tried for methods of categories
-  (`f([1, 2])` throws a missing method) and for methods that Groovy gives every object, such as
-  `x.hashCode([])`. Groovy calls both. Found on 2026-12-28, not fixed.
+- **Lists as arguments:** the items of a single list are not tried for methods that Groovy
+  itself has, such as `x.hashCode([])`. Groovy calls them. So a category that has
+  `replace(String self, String a, String b)` is used for `"$x".replace(['a', 'b'])`, but not in
+  Groovy. Found on 2026-12-28, not fixed.
 - **Setters added late:** the message for a property whose setter was added after the object got
   its metaclass names no property instead of a write-only one. Found on 2026-12-28, not fixed.
 - **Categories and properties:** setting a property of a `GString` for which a category has a
@@ -512,6 +515,21 @@ licenses and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-28** — The items of a single list are the arguments of a method of a category if
+  nothing takes the list, as in Groovy: `f([1, 2])` calls `static f(A self, int x, int y)`
+  (`call_category_unpacked` in `category.rs`). For that, the choice had to follow Groovy too:
+  the methods of all categories in use, of the class, of `metaClass` and of the library compete,
+  and the closest to the arguments is called (`choose_category`). Of those with the same
+  parameters, the one for the more special class wins, and then the one of the last category.
+  Before, only the last category that had the name was asked, and it was used before most other
+  methods: with `static take(String self, Object x)`, `'abc'.take(2)` called the category. Some
+  calls that were refused work now. New cases `objects/category_lists` and
+  `objects/category_overloads`; `0.1.23` gives another result in 26 of the 40 lines of the first
+  and stops at the first call of the second. On Linux: fmt, clippy and `cargo doc` clean, 129
+  tests passed, 229 of 229 cases passed with the debug and the release build, also with
+  `--always-collect` and with Java 17. `cargo speed` is not slower than `0.1.23`; a call of a
+  category method takes about 0.1 µs longer. Not yet run in CI.
 
 - **2026-12-28** — Added `.github/dependabot.yml`. Once a week, Dependabot opens one pull request
   for small updates of all crates, one for each larger one, and one for all actions, which

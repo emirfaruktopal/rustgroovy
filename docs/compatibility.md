@@ -199,14 +199,14 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
   and that has a setter, Apache Groovy says that it is write-only instead.
 - The "Possible solutions" of a missing property do not name properties that `metaClass`
   added. Those of Apache Groovy do.
-- A method that `metaClass` added is used before the methods of a Java class from `--classpath`,
-  and before the static methods of Java if an object calls it, as in `3.parseInt('5')`. Apache
-  Groovy calls the one that fits the arguments best.
+- A method that `metaClass` or a category added is used before the methods of a Java class from
+  `--classpath`, and before the static methods of Java if an object calls it, as in
+  `3.parseInt('5')`. Apache Groovy calls the one that fits the arguments best.
+- A method that a category has for a `Class` is used before one that `metaClass.static` added to
+  the class. Apache Groovy calls the added one.
+- A method that a category has for a `Closure` is not found. Apache Groovy calls it.
 - If `metaClass` added methods with the same name to a class and to its superclass or interface,
   those of the superclass are not used for arguments that only they accept.
-- The items of a single list are not tried as the arguments of a method of a category: `f([1, 2])`
-  throws a `MissingMethodException` for `static f(String self, int a, int b)`. Apache Groovy
-  calls it.
 - After `metaClass.static` added `getX` for a static property `x`, `Name.@x` still reads the
   field. Apache Groovy throws a `MissingFieldException`.
 - In a method of an object, `super.f()` and `super.x` find a static method or getter of the
@@ -305,6 +305,10 @@ until they behave the same:
 - a method that `metaClass` added if Groovy or Java has one with the same name whose parameter
   types are not known here, as for static methods, unless the added one names the classes of the
   arguments: after adding `parseInt = { Object x -> }`, `Integer.parseInt('5')`
+- a method of a category if Groovy or Java has one with the same name and parameter types for a
+  subclass of what the category takes, as `static size(Collection self)` for an `ArrayList`, or
+  one whose parameter types are not known here; also one for a `Class` that has a method with
+  this name itself, and methods with the same parameters for two unrelated interfaces
 - computed names in `obj.&"$name"`, `obj.@"$name"` and `super."$name"`, null as a
   name, compound assignment with `?.`, and the values that a failed `assert`
   shows if its condition has a computed name

@@ -509,6 +509,9 @@ impl<'a> Interpreter<'a> {
         {
             return Ok(Some(value));
         }
+        if let Some(value) = self.call_category_unpacked(receiver, name, start)? {
+            return Ok(Some(value));
+        }
         if let Some(value) = self.call_added_unpacked(receiver, name, start)? {
             return Ok(Some(value));
         }

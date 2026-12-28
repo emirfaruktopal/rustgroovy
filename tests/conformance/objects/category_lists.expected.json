@@ -1,0 +1,7 @@
+{
+  "script_hash": "d6d91a98835ef4de",
+  "stdout": "pair: pair 1 2\nvariable: pair 3 4[3, 4]\nrange: pair 1 2\nsafe: pair 1 2\ncomputed name: pair 1 2\nspread: [pair 1 2, plain 1 2]\nreference: pair 1 2\nwith: pair 1 2\ninside: [pair 1 2, pair 1 2, pair 1 2]\nsingle: single 1\nnothing: nothing\ntakes the list: listed [1, 2]\ndefault value: [maybe 1 7, maybe 1 2]\nnull item: objects null 2\nnested: objects [1, 2] 3\nmixed: mixed x 1\nown: own 1 2\nown takes the list: own any [1, 2]\nown fits better: own near\nown does not fit: category one\nmethodMissing: missing pair [[1, 2, 3]]\ntext: [text q 1 2, text q1 1 2]\nwhole: 8\nitems: items [9] 1 2\nentries: entries [a:1] 1 2\nall: [all 1 2, all 1 2, all 1 2]\nscript: [all 1 2, all 1 2]\nlibrary name: take 1 2\nlibrary takes the list: false\ntoo many: missing\ntoo few: missing\ntwo lists: missing\ndecimal: missing\nnull for int: missing\narray: missing\nnot converted: argument type mismatch\nnot collected: wrong number of arguments: 3 expected: 2\nclass: missing\noutside: missing\n[category f, added g, category h, added h]\n",
+  "ending": {
+    "status": "completed"
+  }
+}

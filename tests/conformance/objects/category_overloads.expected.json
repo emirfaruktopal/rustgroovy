@@ -1,0 +1,7 @@
+{
+  "script_hash": "4ea5076c154a0d6b",
+  "stdout": "[second int, first Object, first int, second Object, second same]\n[second Integer, first String, second Item, first Object int, first Integer]\n[second int, first Object, first int, second Object, first same]\n[second Integer, first String, second Item, first Object int, first Integer]\n[second int, first Object, first int, second Object, second same]\n[second Integer, first String, second Item, first Object int, first Integer]\n[second int, first Object, first int, second Object, first same]\n[second Integer, first String, second Item, first Object int, first Integer]\n[category same, category far, own far, own none]\n[own other, category other, category shared, own wide, category wide]\n[own text, category number, own number, own name, own name]\n[ab, category take, bc, category substring]\n[[a, b],  a , category center, category padLeft]\n[1-2, category join, [1], category each]\n[category f, added f, added g, added h, category i, category j]\n[added f, added i, added j]\n",
+  "ending": {
+    "status": "completed"
+  }
+}

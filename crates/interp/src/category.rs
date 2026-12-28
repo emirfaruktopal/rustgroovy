@@ -1,13 +1,27 @@
 //! Categories: while the closure of `use` runs, the static methods of the
 //! given classes act as methods of the values their first parameter takes.
 
-use rustgroovy_runtime::{Class, Fault, Host, Result, Value, capitalized, has_method};
+use rustgroovy_runtime::{
+    Choice, Class, Fault, Host, Result, Value, capitalized, has_library_method, has_method,
+    items_of, library_overloads,
+};
 use rustgroovy_sema::hir::Returns;
 
 use crate::Interpreter;
+use crate::call::param_classes;
 use crate::meta::FIXED;
 
-impl Interpreter<'_> {
+/// A method that takes part in the choice while categories are in use.
+struct Rival<'a> {
+    /// The class, the method and the used parameters if a category has it.
+    category: Option<(usize, usize, &'a [usize])>,
+    /// The class whose objects have it.
+    class: Class,
+    /// Without the one for the receiver.
+    params: Vec<Class>,
+}
+
+impl<'a> Interpreter<'a> {
     /// `use(Category, ..., closure)` or `use([Category, ...], closure)`.
     pub(crate) fn use_categories(&mut self, start: usize) -> Result<Value> {
         let args = self.args(start);
@@ -55,14 +69,40 @@ impl Interpreter<'_> {
     }
 
     /// Calls the method of a category in use that takes the receiver and the
-    /// arguments from `start`. Returns `None` if there is none.
+    /// arguments from `start`. Returns `None` if there is none, or if the
+    /// receiver has a method that fits the arguments better.
     pub(crate) fn call_category(
         &mut self,
         receiver: Value,
         name: &str,
         start: usize,
     ) -> Result<Option<Value>> {
-        self.call_category_in_order(receiver, name, start, true)
+        self.call_category_in_order(receiver, name, start, true, false)
+    }
+
+    /// Like `call_category`, but with the items of a single list as the
+    /// arguments.
+    pub(crate) fn call_category_unpacked(
+        &mut self,
+        receiver: Value,
+        name: &str,
+        start: usize,
+    ) -> Result<Option<Value>> {
+        let heap = &self.state.heap;
+        let &[list] = &self.stack[start..] else {
+            return Ok(None);
+        };
+        if self.categories.is_empty()
+            || matches!(receiver, Value::Class(_))
+            || !list.is(heap, Class::List)
+            || has_method(heap, receiver, name, &[list])
+        {
+            return Ok(None);
+        }
+        let items = items_of(self, list)?;
+        self.with_args(&items, |this, start| {
+            this.call_category_in_order(receiver, name, start, true, true)
+        })
     }
 
     fn call_category_in_order(
@@ -71,6 +111,7 @@ impl Interpreter<'_> {
         name: &str,
         start: usize,
         last_wins: bool,
+        unpacked: bool,
     ) -> Result<Option<Value>> {
         if self.categories.is_empty() {
             return Ok(None);
@@ -83,66 +124,171 @@ impl Interpreter<'_> {
             }
             return Ok(None);
         };
-        // For methods the last category that has them wins, but for getters
-        // and setters Groovy takes the first.
-        let mut order = self.categories.clone();
-        if last_wins {
-            order.reverse();
-        }
-        let mut found = Vec::new();
-        for index in order {
-            let methods = self.category_methods(index, name, Some(class))?;
-            if !methods.is_empty() {
-                found.push((index, methods));
-            }
-        }
-        let mut found = found.into_iter();
-        let Some((index, methods)) = found.next() else {
+        let Some((index, method, used)) =
+            self.choose_category(receiver, class, name, start, last_wins)?
+        else {
             return Ok(None);
         };
-        let self_class = |this: &Self, index: usize, method: usize| {
-            this.code(index).methods[method].function.params[0].class
-        };
-        let selves: Vec<Class> = methods
-            .iter()
-            .map(|&m| self_class(self, index, m))
-            .collect();
-        if found.any(|(other, others)| {
-            others
-                .iter()
-                .any(|&m| !selves.contains(&self_class(self, other, m)))
-        }) {
-            return self.refuse("methods of several categories in use for the same value");
-        }
-
         let top = self.stack.len();
         self.stack.push(receiver);
         self.stack.extend_from_within(start..top);
         let casts = self.casts.len();
         self.copy_casts(start, top + 1);
         let program = self.program;
-        let functions = methods
-            .iter()
-            .map(|&m| &program.classes[index].methods[m].function);
-        let result = match self.choose_variant(functions, top, &[]) {
-            Ok(Some((number, used))) => {
-                let method = methods[number];
-                let own_self = self_class(self, index, method);
-                if self.has_closer_method(receiver, class, own_self, name, start, top) {
-                    self.refuse(
-                        "a method of a category that the value has for a more special class",
-                    )
-                } else {
-                    let category = Value::Class(self.code(index).class);
-                    self.run_method(category, index, method, used, top)
-                        .map(Some)
-                }
-            }
-            other => other.map(|_| None),
+        let function = &program.classes[index].methods[method].function;
+        let checked = if unpacked {
+            self.check_unpacked(function, used, top)
+        } else {
+            Ok(())
         };
+        let category = Value::Class(self.code(index).class);
+        let result = checked.and_then(|()| self.run_method(category, index, method, used, top));
         self.casts.truncate(casts);
         self.stack.truncate(top);
-        result
+        result.map(Some)
+    }
+
+    /// The method of a category in use that fits the arguments best, with its
+    /// class and the parameters that receive the receiver and the arguments.
+    fn choose_category(
+        &self,
+        receiver: Value,
+        class: Class,
+        name: &str,
+        start: usize,
+        last_wins: bool,
+    ) -> Result<Option<(usize, usize, &'a [usize])>> {
+        // Of methods with the same parameters the one of the last category
+        // wins, but of getters and setters Groovy takes the first.
+        let mut order = self.categories.clone();
+        if last_wins {
+            order.reverse();
+        }
+        let program = self.program;
+        let mut rivals = Vec::new();
+        for index in order {
+            for method in self.category_methods(index, name, Some(class))? {
+                let function = &program.classes[index].methods[method].function;
+                for used in &function.overloads {
+                    if let Some((_, rest)) = used.split_first() {
+                        let own_self = function.params[0].class;
+                        let chosen = Some((index, method, &used[..]));
+                        self.add_rival(
+                            &mut rivals,
+                            chosen,
+                            own_self,
+                            param_classes(&(function, rest)),
+                        )?;
+                    }
+                }
+            }
+        }
+        if rivals.is_empty() {
+            return Ok(None);
+        }
+        let Some(fitting) = self.choose_rival(&rivals, start)? else {
+            return Ok(None);
+        };
+        let fitting = fitting.category;
+
+        if let Some((index, is_class)) = self.own_class(receiver) {
+            let methods = self.methods(index, name, is_class);
+            if is_class && !methods.own.is_empty() {
+                return self.refuse("a method of a category that a class has itself");
+            }
+            for &(index, method) in &methods.own {
+                let code = &program.classes[index];
+                let function = &code.methods[method].function;
+                for used in &function.overloads {
+                    let params = param_classes(&(function, used));
+                    self.add_rival(&mut rivals, None, code.class, params)?;
+                }
+            }
+        }
+        for (above, params) in self.added_params(receiver, name)? {
+            self.add_rival(&mut rivals, None, above, params)?;
+        }
+        let is_alone = rivals.iter().all(|rival| rival.category.is_some());
+        if is_alone && !has_library_method(class, name) {
+            return Ok(fitting);
+        }
+        let args = &self.stack[start..];
+        let library = library_overloads(class, &self.state.heap, name, args);
+        for params in library.iter().flatten() {
+            match rivals.iter().find(|rival| rival.params == *params) {
+                None => rivals.push(Rival {
+                    category: None,
+                    class: Class::Object,
+                    params: params.clone(),
+                }),
+                Some(rival)
+                    if rival.category.is_none()
+                        || rival.class == class
+                        || rival.class.index().is_some() => {}
+                Some(_) => {
+                    return self.refuse(
+                        "a method of a category that the value has for a more special class",
+                    );
+                }
+            }
+        }
+        let Some(chosen) = self.choose_rival(&rivals, start)? else {
+            return Ok(None);
+        };
+        let is_exact = |params: &[Class]| {
+            params.len() == args.len()
+                && params
+                    .iter()
+                    .zip(args)
+                    .all(|(param, arg)| Some(param.boxed()) == arg.class(&self.state.heap))
+        };
+        if chosen.category.is_some()
+            && library.is_none()
+            && has_method(&self.state.heap, receiver, name, args)
+            && !is_exact(&chosen.params)
+        {
+            return self
+                .refuse("a method of a category that Groovy also has with other parameter types");
+        }
+        Ok(chosen.category)
+    }
+
+    /// Adds a method unless there is one with the same parameters for a class
+    /// that is as special.
+    fn add_rival(
+        &self,
+        rivals: &mut Vec<Rival<'a>>,
+        category: Option<(usize, usize, &'a [usize])>,
+        class: Class,
+        params: Vec<Class>,
+    ) -> Result<()> {
+        let rival = Rival {
+            category,
+            class,
+            params,
+        };
+        match rivals.iter_mut().find(|old| old.params == rival.params) {
+            None => rivals.push(rival),
+            Some(old) if self.is_subclass(old.class, class)? => {}
+            Some(old) if self.is_subclass(class, old.class)? => *old = rival,
+            Some(_) => {
+                return self.refuse("methods of a category for unrelated classes of a value");
+            }
+        }
+        Ok(())
+    }
+
+    fn choose_rival<'r>(
+        &self,
+        rivals: &'r [Rival<'a>],
+        start: usize,
+    ) -> Result<Option<&'r Rival<'a>>> {
+        let params: Vec<&[Class]> = rivals.iter().map(|rival| &rival.params[..]).collect();
+        match self.choose(&params, start)? {
+            Choice::Method(chosen) => Ok(Some(&rivals[chosen])),
+            Choice::None => Ok(None),
+            Choice::Ambiguous => self.refuse("calls that several methods accept equally well"),
+        }
     }
 
     /// Reads a property through a getter of a category in use.
@@ -156,7 +302,7 @@ impl Interpreter<'_> {
         if self.reads_from_text(receiver, name, &getter)? {
             return Err(Fault::illegal_argument("argument type mismatch"));
         }
-        self.call_category_in_order(receiver, &getter, self.stack.len(), false)
+        self.call_category_in_order(receiver, &getter, self.stack.len(), false, false)
     }
 
     /// Reads a property of a GString through a getter of a category that takes
@@ -178,7 +324,7 @@ impl Interpreter<'_> {
         }
         let text = self.text_of(receiver, false)?;
         self.kept.push(text);
-        self.call_category_in_order(text, &getter, self.stack.len(), false)
+        self.call_category_in_order(text, &getter, self.stack.len(), false, false)
     }
 
     /// Whether only the text of a GString has a property that this getter of a
@@ -242,7 +388,7 @@ impl Interpreter<'_> {
         let setter = format!("set{}", capitalized(name));
         let top = self.stack.len();
         self.stack.push(value);
-        let set = self.call_category_in_order(receiver, &setter, top, false);
+        let set = self.call_category_in_order(receiver, &setter, top, false, false);
         self.stack.truncate(top);
         let is_set = set?.is_some();
         let class = receiver.class(&self.state.heap);
@@ -274,28 +420,5 @@ impl Interpreter<'_> {
             }
         }
         Ok(found)
-    }
-
-    /// Whether the receiver has a method with this name of its own that is
-    /// declared for a more special class than `own_self`, where Groovy calls
-    /// its own method. Any other method of its own loses to the category.
-    fn has_closer_method(
-        &self,
-        receiver: Value,
-        class: Class,
-        own_self: Class,
-        name: &str,
-        start: usize,
-        top: usize,
-    ) -> bool {
-        if let Some((index, is_class)) = self.own_class(receiver) {
-            let methods = self.methods(index, name, is_class);
-            return methods
-                .own
-                .first()
-                .is_some_and(|&(declaring, _)| !own_self.extends(self.code(declaring).class));
-        }
-        let args = &self.stack[start..top];
-        own_self != class && has_method(&self.state.heap, receiver, name, args)
     }
 }

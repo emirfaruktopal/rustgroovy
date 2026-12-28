@@ -11,7 +11,7 @@ use rustgroovy_runtime::{
 use rustgroovy_sema::hir;
 
 use crate::Interpreter;
-use crate::call::sorted_by;
+use crate::call::{param_classes, sorted_by};
 use crate::object::superclasses;
 
 /// Methods that this implementation calls on its own, or that Groovy finds
@@ -396,6 +396,43 @@ impl Interpreter<'_> {
             );
         }
         Ok(Some(closure))
+    }
+
+    /// The parameter types of the methods with this name that were added for an
+    /// object, and the classes that they were added to.
+    pub(crate) fn added_params(
+        &self,
+        receiver: Value,
+        name: &str,
+    ) -> Result<Vec<(Class, Vec<Class>)>> {
+        let heap = &self.state.heap;
+        if self.state.meta.is_empty() || matches!(receiver, Value::Class(_)) {
+            return Ok(Vec::new());
+        }
+        let found = self.find_added(receiver, false, &|_| false, |added, is_above| {
+            Some((added.callable.get(name)?.clone(), is_above))
+        })?;
+        let Some((closures, is_above)) = found else {
+            return Ok(Vec::new());
+        };
+        let class = receiver.class(heap).unwrap_or(Class::Object);
+        let mut above = superclasses(class).into_iter().skip(1);
+        let class = if is_above {
+            above.find(|&class| self.is_added_to(class, name))
+        } else {
+            Some(class)
+        };
+        let functions = closures
+            .iter()
+            .map(|&closure| code(heap, self.program, closure));
+        Ok(functions
+            .flat_map(|function| {
+                function.overloads.iter().map(move |used| {
+                    let params = param_classes(&(function, used));
+                    (class.unwrap_or(Class::Object), params)
+                })
+            })
+            .collect())
     }
 
     /// Calls a method that was added for an object with the items of a single

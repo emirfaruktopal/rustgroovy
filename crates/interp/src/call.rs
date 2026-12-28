@@ -151,6 +151,9 @@ impl<'a> Interpreter<'a> {
         if let Some(value) = self.call_added(Value::Script, name, start, &|_| false)? {
             return Ok(Some(value));
         }
+        if let Some(value) = self.call_category_unpacked(Value::Script, name, start)? {
+            return Ok(Some(value));
+        }
         let array = self.args_array(start);
         self.call_script_hook("methodMissing", name, Some(array))
     }
@@ -769,6 +772,9 @@ impl<'a> Interpreter<'a> {
         if let Some(value) = self.call_added(receiver, name, start, &has_own)? {
             return Ok(Some(value));
         }
+        if let Some(value) = self.call_category_unpacked(receiver, name, start)? {
+            return Ok(Some(value));
+        }
         if let Some(value) = self.call_added_unpacked(receiver, name, start)? {
             return Ok(Some(value));
         }
@@ -930,7 +936,7 @@ fn closure_kind(host: &dyn Host, value: Value) -> ClosureKind {
     closure.expect("a closure").kind.clone()
 }
 
-fn param_classes((function, used): &Target<'_>) -> Vec<Class> {
+pub(crate) fn param_classes((function, used): &Target<'_>) -> Vec<Class> {
     let params = used.iter().map(|&param| function.params[param].class);
     params.collect()
 }
