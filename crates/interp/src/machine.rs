@@ -373,7 +373,8 @@ impl<'a> Interpreter<'a> {
                             enter!(function, callee, scope, dst, from, site.args);
                         }
                     } else if let Some(function) = site.direct
-                        && (self.closure == Value::Null || self.has_plain_scope(self.closure))
+                        && (self.closure == Value::Null
+                            || self.categories.is_empty() && self.has_plain_scope(self.closure))
                         && self.all_fit(function, from)
                         && let Ok(callee) = self.code_of(&function.body)
                     {

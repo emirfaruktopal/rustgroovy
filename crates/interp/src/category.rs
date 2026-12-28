@@ -105,6 +105,30 @@ impl<'a> Interpreter<'a> {
         })
     }
 
+    /// Calls the method of a category in use that the closure whose code calls
+    /// `name(args)` has. One for any object is left to its owner and delegate.
+    pub(crate) fn call_category_in_closure(
+        &mut self,
+        closure: Value,
+        name: &str,
+        start: usize,
+    ) -> Result<Option<Value>> {
+        if self.categories.is_empty() {
+            return Ok(None);
+        }
+        let Some(class) = closure.class(&self.state.heap) else {
+            return Ok(None);
+        };
+        match self.choose_category(closure, class, name, start, true)? {
+            Some((index, method, _))
+                if self.code(index).methods[method].function.params[0].class != Class::Object =>
+            {
+                self.call_category(closure, name, start)
+            }
+            _ => Ok(None),
+        }
+    }
+
     fn call_category_in_order(
         &mut self,
         receiver: Value,

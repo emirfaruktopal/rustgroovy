@@ -1,0 +1,7 @@
+{
+  "script_hash": "0b0f1b88ff294030",
+  "stdout": "result: [result 1, result 5, result 1]\ntwice: 2\nboth: 1 and 2\nspread: [result 1, result 1]\ncomputed name: result 1\ncomposed: result 2\ncurried: result 3\nmethod closure: result 3\nin a class: result 3\ngetter: label\nno property: no property\nnames of closures: [category curry, category run, 1]\nbefore the script: [category script, category variable, closure]\nobject: [closure, Box, script]\nno list: missing\nother arguments: missing\ninside: [number 1, text a, wide 2, pair 1 2, category size, category println 3]\ninside before the script: [category script, category variable, closure, task true]\ninside object: script\ninside computed name: closure\ninside nested: [[number 1]]\ninside text: number 1 number 2\ninside other arguments: missing\ninside with: [category take, own take, Box, number 1, missing other]\ninside list: category size\ninside a class: [[number 1, number 2], [category take], [Box], [number 1]]\n[number 1, script]\n[number 1, Box]\n[number 1, Box]\n[number 1, closure]\noutside: missing\nlater: number 1\nafter: missing\n",
+  "ending": {
+    "status": "completed"
+  }
+}

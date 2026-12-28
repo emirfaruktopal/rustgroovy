@@ -63,7 +63,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`, and `statics.txt`, the
   static members for static imports, by `statics.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 229 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 230 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `jvm`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -106,7 +106,7 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `0eab669` is pushed. The first
+Groovy. Everything up to `d839531` is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
 Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
 as a value, records and annotations such as `@CompileStatic` came after it; they are
@@ -218,8 +218,8 @@ threads, Gradle and Jenkins.
 
 Last verified on 2026-12-28 on Linux: fmt and clippy clean; `cargo test
 --workspace` 129 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 229 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 229 verified, 0 stale. Everything up to `0eab669` also
+`--always-collect`, and with the release build) 230 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 230 verified, 0 stale. Everything up to `d839531` also
 passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -277,7 +277,8 @@ Verified on 2026-12-22:
 - **`metaClass`, categories and other methods with the same name:** an added method and one of a
   category are used before those of Java classes from `--classpath`, and before static methods of
   Java that an object calls. One of a category for a `Class` is used before one that
-  `metaClass.static` added, and one for a `Closure` is not found.
+  `metaClass.static` added. Methods of the script, private methods and closures in maps are used
+  before those of categories, where Groovy often uses the category.
   Added methods of a superclass or interface are not tried if the class itself has added ones
   with this name that do not fit. Found on 2026-12-28, not fixed.
 - **Lists as arguments:** the items of a single list are not tried for methods that Groovy
@@ -517,6 +518,17 @@ licenses and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-28** — Methods that a category has for closures are found: with
+  `static twice(Closure self)`, `code.twice()` threw a missing method, or called a method of the
+  script with this name. As in Groovy, a closure asks the categories before its owner and
+  delegate, also for `f(1)` in its own code. There, a method for any object is left to the owner
+  and delegate first (`call_category_in_closure` in `category.rs`), but not for `code.f(1)` and
+  `"$name"(1)`. New case `objects/category_closures`; `0.1.24` gives another result in 28 of its
+  33 lines. On Linux: fmt, clippy and `cargo doc` clean, 129 tests passed, 230 of 230 cases
+  passed with the debug and the release build, also with `--always-collect` and with Java 17.
+  `cargo speed` is not slower than `0.1.24`; in a closure in `use`, a call of a method of the
+  script takes about 0.04 µs longer. Not yet run in CI.
 
 - **2026-12-28** — Published `0.1.24` on GitHub and, from the same tag `v0.1.24`, on crates.io.
   The files of the draft were tried first: both programs passed 229 of 229 cases, the one for

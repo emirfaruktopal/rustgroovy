@@ -52,6 +52,9 @@ impl<'a> Interpreter<'a> {
         if closure == Value::Null && self.class.is_some() {
             return self.call_value(self.this, name, start);
         }
+        if let Some(value) = self.call_category_in_closure(closure, name, start)? {
+            return Ok(value);
+        }
         let named;
         let functions = if self.program.kept.is_some() {
             named = self.functions_named(name);
@@ -64,6 +67,10 @@ impl<'a> Interpreter<'a> {
         } else {
             self.call_in_closure(closure, name, start)?
         };
+        let result = match result {
+            None if closure != Value::Null => self.call_category(closure, name, start)?,
+            result => result,
+        };
         match result {
             Some(value) => Ok(value),
             None => Err(self.missing_name(closure, name, start)),
@@ -74,6 +81,11 @@ impl<'a> Interpreter<'a> {
     pub(crate) fn call_computed_name(&mut self, name: &str, start: usize) -> Result<Value> {
         if self.closure != Value::Null && is_closure_method(name) {
             return self.call_value(self.closure, name, start);
+        }
+        if self.closure != Value::Null
+            && let Some(value) = self.call_category(self.closure, name, start)?
+        {
+            return Ok(value);
         }
         let functions = match self.class {
             Some(_) => Vec::new(),
@@ -713,6 +725,9 @@ impl<'a> Interpreter<'a> {
             Some(Object::Closure(_))
                 if !has_method(&self.state.heap, receiver, name, &self.stack[start..]) =>
             {
+                if let Some(value) = self.call_category(receiver, name, start)? {
+                    return Ok(value);
+                }
                 return match self.call_in_closure(receiver, name, start)? {
                     Some(value) => Ok(value),
                     None => Err(self.missing_name(receiver, name, start)),
