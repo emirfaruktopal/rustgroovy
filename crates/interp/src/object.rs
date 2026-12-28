@@ -20,7 +20,7 @@ use crate::names::{is_missing_property, is_not_writable};
 use crate::{Interpreter, default_value};
 
 /// A method as the number of its class and its own number there.
-type MethodRef = (usize, usize);
+pub(crate) type MethodRef = (usize, usize);
 
 /// A chosen constructor or method variant: its number and the parameters that
 /// get the arguments.
@@ -501,6 +501,9 @@ impl<'a> Interpreter<'a> {
             && let Some(value) =
                 self.call_candidates(receiver, candidates, library, name, start, false)?
         {
+            return Ok(Some(value));
+        }
+        if let Some(value) = self.call_added_unpacked(receiver, candidates, name, start)? {
             return Ok(Some(value));
         }
         let args = self.args(start);

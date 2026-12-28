@@ -63,7 +63,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`, and `statics.txt`, the
   static members for static imports, by `statics.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 225 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 226 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `jvm`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -214,8 +214,8 @@ threads, Gradle and Jenkins.
 
 Last verified on 2026-12-28 on Linux: fmt and clippy clean; `cargo test
 --workspace` 129 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 225 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 225 verified, 0 stale. Everything up to `ae38a34` also
+`--always-collect`, and with the release build) 226 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 226 verified, 0 stale. Everything up to `ae38a34` also
 passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -270,10 +270,15 @@ Verified on 2026-12-22:
   `methods` and other parts of reflection are refused. So are `superclass` and `interfaces` of
   library classes and arrays, whose classes above are only known in part here, and
   `superclass` of records.
-- **`metaClass` and lists as arguments:** Groovy also tries the items of a list as the
-  arguments of an added method, so `f([1])` calls an added `f(int)`. Here it throws a missing
-  method. The message for a property whose setter was added after the object got its metaclass
-  names no property instead of a write-only one. Found on 2026-12-28, not fixed.
+- **`metaClass` and declared methods:** an added method is used before a declared one of the same
+  class that fits the arguments better, so after `A.metaClass.f = { Object x -> }`, `f(1)` does
+  not call the declared `f(int)` as in Groovy. For the items of a list, the best one is chosen.
+  Found on 2026-12-28, not fixed.
+- **Lists as arguments:** the items of a single list are not tried for methods of categories
+  (`f([1, 2])` throws a missing method) and for methods that Groovy gives every object, such as
+  `x.hashCode([])`. Groovy calls both. Found on 2026-12-28, not fixed.
+- **Setters added late:** the message for a property whose setter was added after the object got
+  its metaclass names no property instead of a write-only one. Found on 2026-12-28, not fixed.
 - **Categories and properties:** setting a property of a `GString` for which a category has a
   setter that takes a `String` throws a missing property here, but `argument type mismatch` in
   Groovy. A getter of a category that takes any object is not found for the script itself,
@@ -503,6 +508,18 @@ licenses and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-28** — If nothing takes a single list, its items are the arguments of a method that
+  `metaClass` added, as in Groovy (`call_added_unpacked` in `meta.rs`): `f([1, 2])` calls an
+  added `f(int, int)`. Before, it threw a missing method, or called a declared method that fits
+  worse. Added and declared methods compete for the items, and an added one converts them,
+  unlike a declared one. A method that was added to a superclass or interface is refused there,
+  because Groovy only calls it if it did not use the class before. New case
+  `objects/meta_class_lists`. On Linux: fmt, clippy and `cargo doc` clean, 129 tests passed, 226
+  of 226 cases passed with the debug and the release build, also with `--always-collect` and
+  with Java 17, and `cargo conformance verify` found no stale record. Calls are not slower than
+  in `0.1.22`, except those of library methods with a single list after a script changed a
+  `metaClass`, which take about 0.05 µs longer. Not yet run in CI.
 
 - **2026-12-28** — Published `0.1.22` on GitHub and, from the same tag `v0.1.22`, on crates.io.
   The files of the draft were tried first: both programs passed 225 of 225 cases, the one for

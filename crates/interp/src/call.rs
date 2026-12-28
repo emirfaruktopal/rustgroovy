@@ -769,6 +769,9 @@ impl<'a> Interpreter<'a> {
         if let Some(value) = self.call_added(receiver, name, start, &has_own)? {
             return Ok(Some(value));
         }
+        if let Some(value) = self.call_added_unpacked(receiver, &[], name, start)? {
+            return Ok(Some(value));
+        }
         // A GString passes calls that it does not know on to its String. Its
         // closures only run if that has such a method.
         if receiver.class(&self.state.heap) != Some(Class::GStringImpl)

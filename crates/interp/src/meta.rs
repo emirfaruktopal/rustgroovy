@@ -6,12 +6,12 @@ use std::collections::{HashMap, HashSet};
 
 use rustgroovy_runtime::{
     Class, ClosureKind, Handle, Heap, Object, Result, Value, capitalized, cast, decapitalized,
-    other_spelling,
+    has_method, items_of, other_spelling,
 };
 use rustgroovy_sema::hir;
 
 use crate::Interpreter;
-use crate::object::superclasses;
+use crate::object::{MethodRef, superclasses};
 
 /// Methods that this implementation calls on its own, or that Groovy finds
 /// in other ways. Changing them would not change those calls.
@@ -321,6 +321,62 @@ impl Interpreter<'_> {
             return Ok(None);
         };
         self.run_added(receiver, closures[number], start).map(Some)
+    }
+
+    /// Calls a method that was added for an object with the items of a single
+    /// list as the arguments, if it fits them better than its `own` methods.
+    /// Unlike for those, Groovy converts the items.
+    pub(crate) fn call_added_unpacked(
+        &mut self,
+        receiver: Value,
+        own: &[MethodRef],
+        name: &str,
+        start: usize,
+    ) -> Result<Option<Value>> {
+        let heap = &self.state.heap;
+        let &[list] = &self.stack[start..] else {
+            return Ok(None);
+        };
+        if self.state.meta.is_empty()
+            || matches!(receiver, Value::Class(_))
+            || !list.is(heap, Class::List)
+        {
+            return Ok(None);
+        }
+        let found = self.find_added(receiver, false, &|_| false, |added, is_above| {
+            Some((added.callable.get(name)?.clone(), is_above))
+        })?;
+        let Some((closures, is_above)) = found else {
+            return Ok(None);
+        };
+        if has_method(&self.state.heap, receiver, name, &[list]) {
+            return Ok(None);
+        }
+        let items = items_of(self, list)?;
+        self.with_args(&items, |this, start| {
+            let (program, heap) = (this.program, &this.state.heap);
+            let added = closures.iter().map(|&closure| code(heap, program, closure));
+            let own = own
+                .iter()
+                .map(|&(class, method)| &program.classes[class].methods[method].function)
+                .filter(|own| !added.clone().any(|added| same_params(added, own)));
+            let chosen = this.choose_variant(added.clone().chain(own), start, &[])?;
+            let Some(&closure) = chosen.and_then(|(number, _)| closures.get(number)) else {
+                return Ok(None);
+            };
+            if is_above {
+                // Groovy only finds it if it did not use the class before.
+                return this.refuse(
+                    "a list as the arguments of a method that metaClass added to a superclass",
+                );
+            }
+            if has_method(heap, receiver, name, &items) {
+                return this.refuse(
+                    "a list as the arguments of a method that metaClass added and Groovy also has",
+                );
+            }
+            this.run_added(receiver, closure, start).map(Some)
+        })
     }
 
     fn run_added(&mut self, receiver: Value, closure: Value, start: usize) -> Result<Value> {
