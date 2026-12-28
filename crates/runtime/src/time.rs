@@ -72,13 +72,10 @@ pub enum Time {
     DateTime(Date, i64),
     /// A `Duration` in nanoseconds. Its seconds fit into a `long`.
     Duration(i128),
-    /// A `Period`.
     Period {
-        /// The years.
         years: i32,
         /// The months, which can be more than a year.
         months: i32,
-        /// The days.
         days: i32,
     },
     /// A `DayOfWeek`, where Monday is 0.
@@ -98,7 +95,6 @@ pub enum Time {
 
 /// A valid date.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(missing_docs, reason = "the names say it all")]
 pub struct Date {
     pub year: i32,
     pub month: u8,

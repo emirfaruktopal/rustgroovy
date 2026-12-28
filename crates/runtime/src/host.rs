@@ -49,7 +49,6 @@ pub trait Host {
     /// Fails if so many calls are nested that the stack could overflow.
     fn check_stack(&self) -> Result<()>;
 
-    /// Prints text.
     fn print(&mut self, text: &str);
 
     /// The name of the script's class.

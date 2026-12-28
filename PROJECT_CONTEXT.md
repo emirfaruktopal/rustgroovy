@@ -21,8 +21,9 @@ Grails and `@Grab` are out of scope because they need a JVM (`README.md`,
 
 - Rust, edition 2024, `rust-version = "1.100"`, stable toolchain with clippy
   and rustfmt (`Cargo.toml`, `rust-toolchain.toml`).
-- Workspace lints: `unsafe_code = "forbid"`, `missing_docs = "warn"`, clippy
-  `all`, `unwrap_used`, `todo` and `dbg_macro` warn; CI denies warnings.
+- Workspace lints: `unsafe_code = "forbid"`, clippy `all`, `unwrap_used`, `todo` and
+  `dbg_macro` warn; CI denies warnings. Only `crates/cli`, whose library is the public API,
+  sets `missing_docs`: in the internal crates it led to comments that repeat a name.
   `clippy.toml` allows `unwrap` in tests.
 - Dependencies: `num-bigint`, `chrono` (only for the current local time), `clap`, `annotate-snippets`, `serde`,
   `serde_json`, `tempfile`. Nothing else.
@@ -500,6 +501,15 @@ licenses and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-28** — Removed 104 documentation comments that only repeated the name below them,
+  such as "The condition." on `condition`, most of them in `ast`, `runtime` and `sema`. The lint
+  `missing_docs` asked for them, so it moved from the workspace to `crates/cli`, and the
+  attributes that allowed exceptions from it are gone. Comments that show Groovy syntax or give
+  a reason stayed. No code changed: without comments and these attributes, all files are the
+  same as before. Checked on Linux: 225 of 225 cases in debug and release, both also with
+  `--always-collect`, and with Java 17; 129 tests; fmt, clippy and `cargo doc` clean; verify
+  0 stale.
 
 - **2026-12-28** — Published `0.1.21` on GitHub and, from the same tag `v0.1.21`, on crates.io.
   The files of the draft were tried first: both programs passed 225 of 225 cases, the one for

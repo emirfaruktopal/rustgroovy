@@ -41,7 +41,6 @@ pub struct Class {
     pub superclass: Option<TypeRef>,
     /// What follows `implements`, or `extends` in an interface.
     pub interfaces: Vec<TypeRef>,
-    /// The constants of an enum.
     pub constants: Vec<EnumConstant>,
     /// Everything else in the body, in the order of the source.
     pub members: Vec<Member>,
@@ -56,7 +55,6 @@ pub struct Class {
 /// The parts of `record Name(components) { Name { ... } }`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Record {
-    /// The components.
     pub components: Vec<Param>,
     /// The body of the constructor without parameters of its own, and the
     /// names that closures in it use.
@@ -66,19 +64,14 @@ pub struct Record {
 /// The words that declare a class.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClassKind {
-    /// `class`
     Class,
-    /// `interface`
     Interface,
-    /// `enum`
     Enum,
-    /// `trait`
     Trait,
 }
 
 /// The modifiers of a class or of a member.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[allow(missing_docs, reason = "the names say it all")]
 pub struct Modifiers {
     pub visibility: Option<Visibility>,
     pub is_static: bool,
@@ -91,7 +84,6 @@ pub struct Modifiers {
 
 /// Who can use a member.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(missing_docs, reason = "the names say it all")]
 pub enum Visibility {
     Public,
     Protected,
@@ -101,16 +93,13 @@ pub enum Visibility {
 /// A type parameter.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TypeParam {
-    /// Its name.
     pub name: String,
     /// The first type that it has to extend.
     pub bound: Option<TypeRef>,
 }
 
-/// A constant of an enum.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EnumConstant {
-    /// Its name.
     pub name: String,
     /// Where the name is.
     pub span: Span,
@@ -129,10 +118,8 @@ pub enum Member {
         modifiers: Modifiers,
         /// The declared type, or `None` for `def`.
         ty: Option<TypeRef>,
-        /// The variable.
         variable: Variable,
     },
-    /// A method.
     Method(Modifiers, Function),
     /// A constructor. Its name is that of the class.
     Constructor(Modifiers, Function),
@@ -145,7 +132,6 @@ pub enum Member {
         /// The names that closures in it use.
         captured: BTreeSet<String>,
     },
-    /// A class in the class.
     Class(Class),
 }
 
@@ -249,16 +235,13 @@ pub enum StmtKind {
     Declare(Declaration),
     /// `@Field def a = 1, b` at the top level.
     Field {
-        /// The annotation.
         annotation: TypeRef,
-        /// Whether it is `static`.
         is_static: bool,
         /// The variables.
         declaration: Declaration,
     },
     /// `def (a, b) = value`. No parameter has a default value.
     DeclareMany {
-        /// The variables.
         variables: Vec<Param>,
         /// The list with their values.
         value: Expr,
@@ -274,7 +257,6 @@ pub enum StmtKind {
     Block(Vec<Stmt>),
     /// `if (condition) then else otherwise`
     If {
-        /// The condition.
         condition: Expr,
         /// Runs when the condition holds.
         then: Box<Stmt>,
@@ -336,7 +318,6 @@ pub enum StmtKind {
     Return(Option<Expr>),
     /// `assert condition : message`
     Assert {
-        /// The condition.
         condition: Expr,
         /// The message, if there is one.
         message: Option<Expr>,
@@ -431,7 +412,6 @@ pub enum ExprKind {
     Name(String),
     /// `object.name`
     Property {
-        /// The object.
         object: Box<Expr>,
         /// The property's name.
         name: String,
@@ -440,7 +420,6 @@ pub enum ExprKind {
     },
     /// `object[index]`
     Index {
-        /// The object.
         object: Box<Expr>,
         /// The index. Several indexes are a list.
         index: Box<Expr>,
@@ -470,7 +449,6 @@ pub enum ExprKind {
     Computed {
         /// The object. Only calls can be without one.
         target: Option<Box<Expr>>,
-        /// The name.
         name: Box<Expr>,
         /// The arguments of a call.
         args: Option<Vec<Expr>>,
@@ -491,7 +469,6 @@ pub enum ExprKind {
     ImmutableCopy(Box<Expr>),
     /// What `a.equals(b)` returns in Java. Only the members of records have it.
     JavaEquals(Box<Expr>, Box<Expr>),
-    /// `this`
     This,
     /// `super`, which is only allowed in front of a member.
     Super,
@@ -499,7 +476,6 @@ pub enum ExprKind {
     OuterThis(TypeRef),
     /// `object.@name`
     Attribute {
-        /// The object.
         object: Box<Expr>,
         /// The field's name.
         name: String,
@@ -524,7 +500,6 @@ pub enum ExprKind {
     },
     /// `this(args)` and `super(args)` in a constructor
     CallConstructor {
-        /// Whether it is `super`.
         is_super: bool,
         /// The arguments.
         args: Vec<Expr>,
@@ -574,9 +549,7 @@ pub enum ExprKind {
     As(Box<Expr>, TypeRef),
     /// `value instanceof Type`
     InstanceOf {
-        /// The value.
         value: Box<Expr>,
-        /// The type.
         ty: TypeRef,
         /// Whether `!instanceof` was used.
         negated: bool,
@@ -617,23 +590,17 @@ pub enum MapEntry {
 /// A literal value.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Literal {
-    /// `null`
     Null,
     /// `true` or `false`
     Boolean(bool),
-    /// An `Integer`.
     Integer(i32),
-    /// A `Long`.
     Long(i64),
     /// A `BigInteger`, in decimal digits with an optional sign.
     BigInteger(String),
     /// A `BigDecimal`, as written but without underscores.
     BigDecimal(String),
-    /// A `Float`.
     Float(f32),
-    /// A `Double`.
     Double(f64),
-    /// A `String`.
     String(String),
 }
 
@@ -652,7 +619,6 @@ pub enum UnaryOp {
 
 /// Operators that evaluate both operands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(missing_docs, reason = "the names say it all")]
 pub enum BinaryOp {
     Add,
     Subtract,

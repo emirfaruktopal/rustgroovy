@@ -4,7 +4,6 @@ use crate::definition::{self, ClassKind, Definition};
 
 /// The classes that values can have or be converted to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[allow(missing_docs, reason = "named after the Java classes")]
 pub enum Class {
     Object,
     Number,
@@ -64,7 +63,6 @@ pub enum Class {
     Values,
     /// What `map.entrySet()` returns.
     EntrySet,
-    /// An entry of a map.
     MapEntry,
     /// The same four of a `HashMap`.
     HashKeySet,
@@ -467,7 +465,6 @@ impl Class {
         }
     }
 
-    /// Whether this is an interface.
     pub fn is_interface(self) -> bool {
         if let Self::Defined(definition) = self {
             return definition.kind == ClassKind::Interface;

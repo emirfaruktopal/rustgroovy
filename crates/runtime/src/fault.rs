@@ -29,7 +29,6 @@ pub(crate) const PROXY_CLASS: &str = "the class of an object made from a closure
 pub type Result<T> = std::result::Result<T, Box<Fault>>;
 
 impl Fault {
-    /// An exception with a message.
     pub fn exception(class: &'static str, message: impl Into<String>) -> Box<Self> {
         Box::new(Self::Exception {
             class,

@@ -14,7 +14,6 @@ use crate::{
 
 /// An operator that Groovy turns into a method call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(missing_docs, reason = "the names say it all")]
 pub enum Operator {
     Add,
     Subtract,

@@ -70,7 +70,6 @@ pub struct ScriptField {
     pub class: Class,
     /// Whether it cannot be assigned again.
     pub is_final: bool,
-    /// Whether it is static.
     pub is_static: bool,
 }
 
@@ -81,7 +80,6 @@ pub struct Body {
     pub number: usize,
     /// The number of local variables, parameters included.
     pub slots: usize,
-    /// The statements.
     pub statements: Vec<Stmt>,
 }
 
@@ -95,7 +93,6 @@ impl Body {
 /// What a class of the script consists of.
 #[derive(Debug, Clone)]
 pub struct ClassCode {
-    /// The class.
     pub class: Class,
     /// The class around it.
     pub outer: Option<usize>,
@@ -123,7 +120,6 @@ pub struct ClassCode {
 /// A field of a class.
 #[derive(Debug, Clone)]
 pub struct Field {
-    /// Its name.
     pub name: String,
     /// The declared type.
     pub class: Class,
@@ -263,9 +259,7 @@ pub enum Stmt {
     },
     /// Several statements.
     Block(Vec<Stmt>),
-    /// `if`
     If {
-        /// The condition.
         condition: Expr,
         /// Runs when the condition holds.
         then: Vec<Stmt>,
@@ -296,7 +290,6 @@ pub enum Stmt {
         /// The loop body.
         body: Vec<Stmt>,
     },
-    /// `switch`
     Switch {
         /// The value to match.
         subject: Expr,
@@ -311,9 +304,7 @@ pub enum Stmt {
     /// Goes on with the next round of the loop this many levels out. Switches
     /// count as levels too.
     Continue(usize),
-    /// `return`
     Return(Option<Expr>),
-    /// `try`
     Try {
         /// The statements that can fail.
         body: Vec<Stmt>,
@@ -324,20 +315,15 @@ pub enum Stmt {
     },
     /// `try (resource) { ... }` with a single resource and nothing else.
     With {
-        /// The variable with the resource.
         resource: Variable,
         /// Declares the variable.
         declaration: Expr,
         /// The statements before the resource is closed.
         body: Vec<Stmt>,
     },
-    /// `throw`
     Throw(Expr),
-    /// `assert`
     Assert {
-        /// The condition.
         condition: Expr,
-        /// The message.
         message: Option<Expr>,
         /// The first line of the message if the condition fails, or the
         /// condition as Groovy writes it if there is a message. For others,
@@ -401,7 +387,6 @@ pub struct Expr {
     pub span: Span,
 }
 
-/// A variable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Variable {
     /// A local variable. Assigned values are converted to the class.
@@ -443,7 +428,6 @@ pub enum Place {
 pub struct Computed {
     /// The object, or `None` for a call without one.
     pub object: Option<Expr>,
-    /// The name.
     pub name: Expr,
     /// The arguments of a call.
     pub args: Option<Vec<Expr>>,
@@ -454,7 +438,6 @@ pub struct Computed {
 /// A call of the only abstract method of an interface.
 #[derive(Debug, Clone)]
 pub struct FunctionalCall {
-    /// The object.
     pub object: Expr,
     /// The method's name.
     pub name: String,
@@ -467,17 +450,12 @@ pub struct FunctionalCall {
 /// The kinds of expressions.
 #[derive(Debug, Clone)]
 pub enum ExprKind {
-    /// `null`
     Null,
     /// `true` and `false`
     Boolean(bool),
-    /// An `Integer`.
     Integer(i32),
-    /// A `Long`.
     Long(i64),
-    /// A `Float`.
     Float(f32),
-    /// A `Double`.
     Double(f64),
     /// An index into [`Program::constants`].
     Constant(usize),
@@ -500,7 +478,6 @@ pub enum ExprKind {
     Update(Variable, Operator, Box<Expr>),
     /// `variable++` and the like.
     Step {
-        /// The variable.
         variable: Variable,
         /// Whether the new value is the result.
         prefix: bool,
@@ -536,7 +513,6 @@ pub enum ExprKind {
     ImmutableCopy(Box<Expr>),
     /// What `a.equals(b)` returns in Java.
     JavaEquals(Box<Expr>, Box<Expr>),
-    /// `this`
     This,
     /// The closest object around `this`, itself included, that has this class.
     Outer(Class),
@@ -546,7 +522,6 @@ pub enum ExprKind {
     CallSuper(String, Vec<Expr>),
     /// `object.@name`
     Attribute {
-        /// The object.
         object: Box<Expr>,
         /// The field's name.
         name: String,
@@ -555,7 +530,6 @@ pub enum ExprKind {
     },
     /// `object.@name = value`
     SetAttribute {
-        /// The object.
         object: Box<Expr>,
         /// The field's name.
         name: String,
@@ -564,7 +538,6 @@ pub enum ExprKind {
     },
     /// `new Type(args)`
     New {
-        /// The class.
         class: Class,
         /// The arguments.
         args: Vec<Expr>,
@@ -592,7 +565,6 @@ pub enum ExprKind {
     Match(Box<Expr>, Box<Expr>),
     /// `object.name`
     Property {
-        /// The object.
         object: Box<Expr>,
         /// The property's name.
         name: String,
@@ -601,7 +573,6 @@ pub enum ExprKind {
     },
     /// `object.name = value`
     SetProperty {
-        /// The object.
         object: Box<Expr>,
         /// The property's name.
         name: String,
@@ -612,18 +583,14 @@ pub enum ExprKind {
     },
     /// `object[index]`
     Index {
-        /// The object.
         object: Box<Expr>,
-        /// The index.
         index: Box<Expr>,
         /// Whether a null object gives null.
         safe: bool,
     },
     /// `object[index] = value`
     SetIndex {
-        /// The object.
         object: Box<Expr>,
-        /// The index.
         index: Box<Expr>,
         /// The new value.
         value: Box<Expr>,
@@ -641,7 +608,6 @@ pub enum ExprKind {
     },
     /// `object.name(args)`
     CallMethod {
-        /// The object.
         object: Box<Expr>,
         /// The method's name.
         name: String,
@@ -657,7 +623,6 @@ pub enum ExprKind {
     Computed(Box<Computed>),
     /// `object."$name" = value`
     SetComputed {
-        /// The object.
         object: Box<Expr>,
         /// The property's name.
         name: Box<Expr>,
@@ -670,7 +635,6 @@ pub enum ExprKind {
     Operate(Operator, Box<Expr>, Box<Expr>),
     /// A comparison.
     Compare {
-        /// The comparison.
         op: Comparison,
         /// The left operand.
         left: Box<Expr>,
@@ -710,7 +674,6 @@ pub enum ExprKind {
     Unbox {
         /// The primitive type.
         class: Class,
-        /// The value.
         value: Box<Expr>,
         /// Where the value comes from, for the message.
         source: Option<String>,
@@ -724,7 +687,6 @@ pub enum ExprKind {
 
 /// Operators that compare.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(missing_docs, reason = "the names say it all")]
 pub enum Comparison {
     Equal,
     NotEqual,

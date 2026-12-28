@@ -86,7 +86,6 @@ pub struct Method {
 /// How to read and write a property of a Java class.
 #[derive(Debug)]
 pub struct Property {
-    /// Its getter.
     pub getter: Option<Method>,
     /// Reads its field, which also exists if there is a getter.
     pub reader: Option<Method>,

@@ -12,7 +12,6 @@ pub struct Token {
     pub newline_before: bool,
 }
 
-/// The kinds of tokens.
 #[derive(Debug, Clone, PartialEq)]
 pub enum TokenKind {
     /// A name, including words that are keywords only in some places.
@@ -23,7 +22,6 @@ pub enum TokenKind {
     Symbol(Symbol),
     /// A whole number, without its underscores and radix prefix.
     Integer {
-        /// The digits.
         digits: String,
         /// 2, 8, 10 or 16.
         radix: u32,
@@ -54,7 +52,6 @@ macro_rules! fixed_tokens {
     ($(#[$meta:meta])* $name:ident { $($variant:ident = $text:literal,)* }) => {
         $(#[$meta])*
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-        #[allow(missing_docs, reason = "the text says it all")]
         pub enum $name { $($variant,)* }
 
         impl $name {

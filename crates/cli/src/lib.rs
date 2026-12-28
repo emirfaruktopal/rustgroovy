@@ -55,6 +55,8 @@
 //! - Rust values and functions cannot be passed to a script, only text as `args`.
 //! - The other `rustgroovy-*` crates are internal parts and can change in every version.
 
+#![warn(missing_docs)]
+
 mod command;
 mod repl;
 

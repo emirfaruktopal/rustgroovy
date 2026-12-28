@@ -8,7 +8,6 @@ use crate::Class;
 
 /// What kind of class something is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(missing_docs, reason = "the names say it all")]
 pub enum ClassKind {
     Class,
     Abstract,
@@ -24,7 +23,6 @@ pub struct Definition {
     pub name: String,
     /// The name without the classes and packages around it.
     pub simple_name: String,
-    /// Which kind of class this is.
     pub kind: ClassKind,
     /// The class above this one. Interfaces have none.
     pub superclass: Option<Class>,

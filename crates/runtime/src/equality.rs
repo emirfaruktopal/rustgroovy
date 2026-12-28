@@ -425,7 +425,6 @@ fn is_text_key(heap: &Heap, key: Value, first: Value) -> bool {
     key.class(heap) == Some(Class::GStringImpl) && first.class(heap) == Some(Class::String)
 }
 
-/// The value of a key in a map.
 pub fn map_get(host: &mut dyn Host, map: Value, key: Value) -> Result<Option<Value>> {
     let id = find_key(host, map, key)?;
     Ok(id.and_then(|id| host.table(map).value(id)))

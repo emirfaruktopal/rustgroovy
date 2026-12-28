@@ -8,7 +8,6 @@ use crate::{BigDecimal, BitSet, Class, Cursor, Handle, Heap, Table, Text, TextBu
 /// A Groovy value. Everything that Java keeps in an object with an identity or
 /// of variable size is on the [`Heap`].
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[allow(missing_docs, reason = "named after the Java classes")]
 pub enum Value {
     Null,
     Boolean(bool),
@@ -28,21 +27,15 @@ pub enum Value {
 /// Something on the [`Heap`].
 #[derive(Debug, Clone)]
 pub enum Object {
-    /// A `String`.
     String(Text),
-    /// A `GString`.
     GString(GString),
-    /// A `BigInteger`.
     BigInteger(BigInt),
-    /// A `BigDecimal`.
     BigDecimal(BigDecimal),
     /// An `ArrayList`.
     List(List),
     /// What `list.subList(from, to)` returns.
     SubList(SubList),
-    /// A `BitSet`.
     BitSet(BitSet),
-    /// A map.
     Map(Map),
     /// What `map.withDefault { ... }` returns.
     MapWithDefault {
@@ -51,21 +44,17 @@ pub enum Object {
         /// The closure that computes missing values.
         default: Value,
     },
-    /// A set.
     Set(Set),
     /// The keys, values or entries of a map.
     View(View),
     /// An entry of a map.
     Entry(Entry),
-    /// A range.
     Range(Range),
     /// An array of objects.
     Array(Array),
     /// A `StringBuffer` or `StringBuilder`.
     Buffer(Buffer),
-    /// A `Pattern`.
     Pattern(Rc<Regex>),
-    /// A `Matcher`.
     Matcher(Box<Matcher>),
     /// A `File`, by its path.
     File(Rc<str>),
@@ -76,7 +65,6 @@ pub enum Object {
     Json(Json),
     /// A value of `java.time`.
     Time(Time),
-    /// A closure.
     Closure(Box<Closure>),
     /// What `iterator()` returns.
     Iterator(Cursor),
@@ -96,7 +84,6 @@ pub enum Object {
 /// An object of a class that the script or a library defines.
 #[derive(Debug, Clone)]
 pub struct Instance {
-    /// Its class.
     pub class: Class,
     /// The fields, those of the highest class first. Exceptions start with
     /// their message and cause, enum constants with their name and number.
@@ -121,7 +108,6 @@ pub struct GString {
 pub struct List {
     /// `ArrayList`, `Tuple2` or `UnmodifiableList`.
     pub class: Class,
-    /// The items.
     pub items: Vec<Value>,
     /// Counts how often items were added or removed.
     pub changes: u32,
@@ -143,7 +129,6 @@ pub struct SubList {
     pub changes: u32,
 }
 
-/// A map.
 #[derive(Debug, Clone)]
 pub struct Map {
     /// Which kind of map this is.
@@ -152,7 +137,6 @@ pub struct Map {
     pub table: Table,
 }
 
-/// A set.
 #[derive(Debug, Clone)]
 pub struct Set {
     /// Which kind of set this is.
@@ -164,7 +148,6 @@ pub struct Set {
 /// A part of a map that changes together with it.
 #[derive(Debug, Clone, Copy)]
 pub struct View {
-    /// The map.
     pub map: Value,
     /// `KeySet`, `Values` or `EntrySet`.
     pub class: Class,
@@ -173,17 +156,14 @@ pub struct View {
 /// An entry of a map.
 #[derive(Debug, Clone, Copy)]
 pub struct Entry {
-    /// The map.
     pub map: Value,
     /// Finds the entry in the map.
     pub id: u64,
-    /// The key.
     pub key: Value,
     /// The value, for the time after the entry is removed from the map.
     pub value: Value,
 }
 
-/// A range.
 #[derive(Debug, Clone)]
 pub struct Range {
     /// `IntRange`, `NumberRange`, `ObjectRange` or `EmptyRange`.
@@ -254,7 +234,6 @@ impl Range {
 pub struct Array {
     /// One of the classes that have an `element`.
     pub class: Class,
-    /// The items.
     pub items: Vec<Value>,
 }
 
@@ -263,14 +242,11 @@ pub struct Array {
 pub struct Buffer {
     /// `StringBuffer` or `StringBuilder`.
     pub class: Class,
-    /// The text.
     pub text: TextBuilder,
 }
 
-/// A `Matcher`.
 #[derive(Debug, Clone)]
 pub struct Matcher {
-    /// The pattern.
     pub pattern: Rc<Regex>,
     /// The text that is searched.
     pub text: Text,
@@ -282,7 +258,6 @@ pub struct Matcher {
     pub last: usize,
 }
 
-/// A closure.
 #[derive(Debug, Clone)]
 pub struct Closure {
     /// What it does.
