@@ -1,5 +1,18 @@
 # Changes
 
+## 0.1.21 (2026-12-28)
+
+Corrected to match Groovy:
+
+- An object that gets a member through its own `metaClass`, as in `a.metaClass.g = { -> 1 }`,
+  finds what `metaClass` added to its class before that. Before, objects that were older than
+  the additions to the class threw a `MissingMethodException`.
+
+New:
+
+- The same works for objects that were made after the additions. Before, using such a member
+  of the class ended the script with `not supported yet`.
+
 ## 0.1.20 (2026-12-27)
 
 Corrected to match Groovy:
