@@ -1,5 +1,28 @@
 # Changes
 
+## 0.1.23 (2026-12-28)
+
+Corrected to match Groovy. The result of scripts that add methods through `metaClass` can change:
+
+- A method that `metaClass` added is only called if no other method with the same name fits the
+  arguments better. After `A.metaClass.f = { Object x -> }`, `f(1)` calls a declared `f(int)`,
+  and after `String.metaClass.take = { Object x -> }`, `'abc'.take(2)` calls the one of Groovy.
+  Before, the added method was called.
+- The items of a single list are the arguments of an added method if nothing takes the list:
+  `f([1, 2])` calls an added `{ int x, int y -> }`. Before, it threw a
+  `MissingMethodException`.
+
+New:
+
+- A class can declare `println(Object)`. Before, calling it on an object ended the script with
+  `not supported yet`.
+
+No longer supported, because the result could be wrong:
+
+- Calling an added method if Groovy or Java has one with the same name whose parameter types
+  rustgroovy does not know, unless the added one names the classes of the arguments. An example
+  is `Integer.parseInt('5')` after adding `parseInt = { Object x -> }` to `metaClass.static`.
+
 ## 0.1.22 (2026-12-28)
 
 Nothing changes for scripts, the command line or the library. The code inside is simpler, and
