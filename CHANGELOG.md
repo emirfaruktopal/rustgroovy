@@ -1,5 +1,17 @@
 # Changes
 
+## 0.1.25 (2026-12-28)
+
+Corrected to match Groovy. The result of scripts that use categories can change:
+
+- The methods that a category has for closures are found. With `static twice(Closure self)` in a
+  category, `code.twice()` calls it. Before, it threw a `MissingMethodException`, or called a
+  method of the script with the same name.
+- The code of a closure finds them too, and before the methods of the script, of the class or of
+  the delegate: with `static f(Closure self, int x)` in a category, `f(1)` in a closure calls it.
+- A method that a category has for any object gets the closure if it is called on one. With
+  `static who(Object self)` in a category, `code.who()` got the script before.
+
 ## 0.1.24 (2026-12-28)
 
 Corrected to match Groovy. The result of scripts that use categories can change:
