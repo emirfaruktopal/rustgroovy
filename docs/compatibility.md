@@ -199,9 +199,11 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
   and that has a setter, Apache Groovy says that it is write-only instead.
 - The "Possible solutions" of a missing property do not name properties that `metaClass`
   added. Those of Apache Groovy do.
-- A method that `metaClass` added to a class is used before the ones that the class declares, also
-  if one of those fits the arguments better: after `A.metaClass.f = { Object x -> }`, `f(1)`
-  calls the added one here, but a declared `f(int)` in Apache Groovy.
+- A method that `metaClass` added is used before the methods of a Java class from `--classpath`,
+  and before the static methods of Java if an object calls it, as in `3.parseInt('5')`. Apache
+  Groovy calls the one that fits the arguments best.
+- If `metaClass` added methods with the same name to a class and to its superclass or interface,
+  those of the superclass are not used for arguments that only they accept.
 - The items of a single list are not tried as the arguments of a method of a category: `f([1, 2])`
   throws a `MissingMethodException` for `static f(String self, int a, int b)`. Apache Groovy
   calls it.
@@ -299,8 +301,10 @@ until they behave the same:
 - a value that has to be converted for a setter that a category or `metaClass`
   adds
 - a single list whose items would be the arguments of a method that `metaClass` added to a
-  superclass or interface, because Groovy only calls it if it did not use the class before;
-  also if Groovy has a method with this name for the items
+  superclass or interface, because Groovy only calls it if it did not use the class before
+- a method that `metaClass` added if Groovy or Java has one with the same name whose parameter
+  types are not known here, as for static methods, unless the added one names the classes of the
+  arguments: after adding `parseInt = { Object x -> }`, `Integer.parseInt('5')`
 - computed names in `obj.&"$name"`, `obj.@"$name"` and `super."$name"`, null as a
   name, compound assignment with `?.`, and the values that a failed `assert`
   shows if its condition has a computed name

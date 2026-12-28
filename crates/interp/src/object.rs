@@ -20,7 +20,7 @@ use crate::names::{is_missing_property, is_not_writable};
 use crate::{Interpreter, default_value};
 
 /// A method as the number of its class and its own number there.
-pub(crate) type MethodRef = (usize, usize);
+type MethodRef = (usize, usize);
 
 /// A chosen constructor or method variant: its number and the parameters that
 /// get the arguments.
@@ -409,7 +409,13 @@ impl<'a> Interpreter<'a> {
 
     /// Finds methods and keeps what it found, with `keep_none` also that there
     /// are none.
-    fn look_up(&self, index: usize, name: &str, only_static: bool, keep_none: bool) -> Rc<Methods> {
+    pub(crate) fn look_up(
+        &self,
+        index: usize,
+        name: &str,
+        only_static: bool,
+        keep_none: bool,
+    ) -> Rc<Methods> {
         let asked = (only_static, self.class);
         let known = &mut self.methods.borrow_mut()[index];
         if let Some(lookups) = known.get(name)
@@ -503,7 +509,7 @@ impl<'a> Interpreter<'a> {
         {
             return Ok(Some(value));
         }
-        if let Some(value) = self.call_added_unpacked(receiver, candidates, name, start)? {
+        if let Some(value) = self.call_added_unpacked(receiver, name, start)? {
             return Ok(Some(value));
         }
         let args = self.args(start);

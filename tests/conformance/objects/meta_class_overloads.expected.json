@@ -1,0 +1,7 @@
+{
+  "script_hash": "05499222e6607a6d",
+  "stdout": "-- the closest one\nown 1\nadded 1\nown 1\nadded a\nadded 1\nown a\nadded 1\nown a\nown a1\nadded 1\nown 1\nown 1 2\nadded a 2\nown int 1\nown string a\nadded 1.5\nown 1 5\nadded a\nown 1 2\nown []\nadded 1\nown [1, 2]\nown none\nadded 1\nown 1\nown [a:1]\n-- null\n[own, added, own, added]\n-- ways to call\n[own 1, own 1, added 1, own 1, own 1, [own 1]]\nown 1\nown 1\n[own 1]\nown 1\n-- static methods\nown 1\nown 1\nadded 1\nown a\n-- superclasses and single objects\n[base 1, added a]\n[base 1, closer a, added 1.5]\n[base 1, added a, base 1]\n-- methods of Groovy and Java\n[bc, added a, b]\n[a, added a]\n[added 3, added]\n[2, 4]\n1-2\n[added 3, added]\n[5, added]\nadded a\n-- setters\nadded 1\nadded 1\nown 1\nown a\n",
+  "ending": {
+    "status": "completed"
+  }
+}

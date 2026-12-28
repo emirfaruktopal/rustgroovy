@@ -414,6 +414,18 @@ pub fn added_overloads(
         .collect()
 }
 
+/// Whether any class of a library has a method with this name.
+pub fn is_library_name(name: &str) -> bool {
+    let is_static = |member: &str| member.split('/').next() == Some(name);
+    MEMBERS.values().any(|members| {
+        let methods = members.own.iter().chain(&members.added);
+        let mut methods = methods.chain(&members.hidden);
+        methods.any(|method| method.name == name)
+    }) || include_str!("../data/statics.txt")
+        .split([' ', '\n'])
+        .any(is_static)
+}
+
 /// Whether a class has a method with this name from a library.
 pub fn has_library_method(class: Class, name: &str) -> bool {
     let mut members = all_members(class).into_iter();
@@ -597,6 +609,7 @@ fn is_unrelated(param: &str) -> bool {
         "java.io.File",
         "java.io.InputStream",
         "java.io.OutputStream",
+        "java.io.PrintWriter",
         "java.io.Reader",
         "java.io.Writer",
         "java.math.MathContext",

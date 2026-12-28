@@ -6,12 +6,13 @@ use std::collections::{HashMap, HashSet};
 
 use rustgroovy_runtime::{
     Class, ClosureKind, Handle, Heap, Object, Result, Value, capitalized, cast, decapitalized,
-    has_method, items_of, other_spelling,
+    has_method, is_library_name, items_of, library_overloads, other_spelling, static_method,
 };
 use rustgroovy_sema::hir;
 
 use crate::Interpreter;
-use crate::object::{MethodRef, superclasses};
+use crate::call::sorted_by;
+use crate::object::superclasses;
 
 /// Methods that this implementation calls on its own, or that Groovy finds
 /// in other ways. Changing them would not change those calls.
@@ -79,6 +80,8 @@ pub(crate) struct Meta {
     /// The objects of a class that existed when its metaclass first changed.
     /// Groovy keeps their old metaclass, so they do not see what was added.
     older: HashMap<Class, HashSet<Handle>>,
+    /// The names of added methods that some class of a library has too.
+    in_library: HashSet<String>,
 }
 
 /// What was added to one class or object.
@@ -256,6 +259,9 @@ impl Interpreter<'_> {
         {
             added.static_setters.insert(property, value);
         }
+        if is_library_name(name) {
+            state.meta.in_library.insert(name.to_owned());
+        }
         let methods = if is_static {
             &mut added.statics
         } else {
@@ -271,8 +277,9 @@ impl Interpreter<'_> {
     }
 
     /// Calls a method that was added for the receiver. Returns `None` if
-    /// none was added or none takes the arguments. `has_own` tells whether
-    /// the receiver has such a method without `metaClass`.
+    /// none was added, none takes the arguments, or the receiver has a method
+    /// that fits them better. `has_own` tells whether it has such a method
+    /// without `metaClass`.
     pub(crate) fn call_added(
         &mut self,
         receiver: Value,
@@ -296,8 +303,11 @@ impl Interpreter<'_> {
                 Some(found.clone())
             }
         })?;
-        match closures {
-            Some(closures) => self.call_first(receiver, &closures, start),
+        let Some(closures) = closures else {
+            return Ok(None);
+        };
+        match self.choose_added(receiver, &closures, name, start)? {
+            Some(closure) => self.run_added(receiver, closure, start).map(Some),
             None => Ok(None),
         }
     }
@@ -308,28 +318,92 @@ impl Interpreter<'_> {
         added.is_some_and(|added| added.callable.contains_key(name))
     }
 
-    /// Calls the closure that fits the arguments best, if one does.
-    fn call_first(
-        &mut self,
+    /// The closure that fits the arguments best.
+    fn choose_closure(&self, closures: &[Value], start: usize) -> Result<Option<Value>> {
+        let (program, heap) = (self.program, &self.state.heap);
+        let functions = closures.iter().map(|&closure| code(heap, program, closure));
+        let chosen = self.choose_variant(functions, start, &[])?;
+        Ok(chosen.map(|(number, _)| closures[number]))
+    }
+
+    /// The added method that fits the arguments best, unless the receiver has
+    /// a better one without `metaClass`.
+    fn choose_added(
+        &self,
         receiver: Value,
         closures: &[Value],
+        name: &str,
         start: usize,
     ) -> Result<Option<Value>> {
         let (program, heap) = (self.program, &self.state.heap);
-        let functions = closures.iter().map(|&closure| code(heap, program, closure));
-        let Some((number, _)) = self.choose_variant(functions, start, &[])? else {
+        let in_library = self.state.meta.in_library.contains(name);
+        let class = self.own_class(receiver);
+        let own = class.map(|(index, is_class)| self.look_up(index, name, is_class, true));
+        let own = own.as_ref().map_or(&[][..], |methods| &methods.own);
+        if own.is_empty() && !in_library && closures.len() == 1 {
+            return self.choose_closure(closures, start);
+        }
+        let args = &self.stack[start..];
+        let mut methods: Vec<_> = closures
+            .iter()
+            .map(|&closure| (0, Some(closure), code(heap, program, closure)))
+            .collect();
+        for (at, &(index, method)) in own.iter().enumerate() {
+            let function = &program.classes[index].methods[method].function;
+            let is_replaced =
+                |&closure: &Value| same_params(code(heap, program, closure), function);
+            if !closures.iter().any(is_replaced) {
+                let level = if class.is_some_and(|(own, _)| own == index) {
+                    0
+                } else {
+                    at + 1
+                };
+                methods.push((level, None, function));
+            }
+        }
+        // The order only matters for null. The methods of superclasses are first.
+        if methods.len() > 1 && args.contains(&Value::Null) {
+            methods.sort_by_cached_key(|&(level, _, function)| {
+                let used = function.overloads.last().map_or(&[][..], |used| used);
+                (std::cmp::Reverse(level), sorted_by(&(function, used)))
+            });
+        }
+        let library = match receiver.class(heap) {
+            Some(class) if in_library => library_overloads(class, heap, name, args),
+            _ => Some(Vec::new()),
+        };
+        let functions = methods.iter().map(|&(_, _, function)| function);
+        let chosen = self.choose_variant(functions, start, library.as_deref().unwrap_or(&[]))?;
+        let Some((number, used)) = chosen else {
             return Ok(None);
         };
-        self.run_added(receiver, closures[number], start).map(Some)
+        let Some(&(_, Some(closure), function)) = methods.get(number) else {
+            return Ok(None);
+        };
+        let is_unknown = match receiver {
+            Value::Class(class) if static_method(class, name, args.len()) => true,
+            _ => library.is_none() && has_method(heap, receiver, name, args),
+        };
+        let is_exact = || {
+            used.len() == args.len()
+                && used.iter().zip(args).all(|(&param, arg)| {
+                    Some(function.params[param].class.boxed()) == arg.class(heap)
+                })
+        };
+        if is_unknown && !is_exact() {
+            return self.refuse(
+                "a method that metaClass added and that Groovy also has with other parameter types",
+            );
+        }
+        Ok(Some(closure))
     }
 
     /// Calls a method that was added for an object with the items of a single
-    /// list as the arguments, if it fits them better than its `own` methods.
+    /// list as the arguments, if it fits them better than its own methods.
     /// Unlike for those, Groovy converts the items.
     pub(crate) fn call_added_unpacked(
         &mut self,
         receiver: Value,
-        own: &[MethodRef],
         name: &str,
         start: usize,
     ) -> Result<Option<Value>> {
@@ -354,25 +428,14 @@ impl Interpreter<'_> {
         }
         let items = items_of(self, list)?;
         self.with_args(&items, |this, start| {
-            let (program, heap) = (this.program, &this.state.heap);
-            let added = closures.iter().map(|&closure| code(heap, program, closure));
-            let own = own
-                .iter()
-                .map(|&(class, method)| &program.classes[class].methods[method].function)
-                .filter(|own| !added.clone().any(|added| same_params(added, own)));
-            let chosen = this.choose_variant(added.clone().chain(own), start, &[])?;
-            let Some(&closure) = chosen.and_then(|(number, _)| closures.get(number)) else {
+            let chosen = this.choose_added(receiver, &closures, name, start)?;
+            let Some(closure) = chosen else {
                 return Ok(None);
             };
             if is_above {
                 // Groovy only finds it if it did not use the class before.
                 return this.refuse(
                     "a list as the arguments of a method that metaClass added to a superclass",
-                );
-            }
-            if has_method(heap, receiver, name, &items) {
-                return this.refuse(
-                    "a list as the arguments of a method that metaClass added and Groovy also has",
                 );
             }
             this.run_added(receiver, closure, start).map(Some)
@@ -583,12 +646,14 @@ impl Interpreter<'_> {
             if let Some(closures) = closures {
                 let top = self.stack.len();
                 self.stack.push(value);
-                let set = self.call_first(receiver, &closures, top);
-                self.stack.truncate(top);
-                return match set? {
-                    Some(_) => Ok(true),
-                    None => self.refuse("converting a value for a setter that metaClass added"),
+                // Groovy prefers it to a declared setter that fits better.
+                let set = match self.choose_closure(&closures, top) {
+                    Ok(Some(closure)) => self.run_added(receiver, closure, top).map(|_| true),
+                    Ok(None) => self.refuse("converting a value for a setter that metaClass added"),
+                    Err(fault) => Err(fault),
                 };
+                self.stack.truncate(top);
+                return set;
             }
         }
         let found = self.find_added(receiver, false, has_own, |added, _| {
