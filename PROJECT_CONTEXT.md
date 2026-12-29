@@ -106,7 +106,7 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `aa76ec9` is pushed. The first
+Groovy. Everything up to `320bc39` is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
 Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
 as a value, records and annotations such as `@CompileStatic` came after it; they are
@@ -140,6 +140,8 @@ also take the items of a list.
 So did `v0.1.24` (`0eab669`), in which the same is true for methods of categories.
 So did `v0.1.25` (`b93271f`), in which the methods that categories have for closures are found.
 So did `v0.1.26` (`bc8e577`), in which methods of the script compete with those of categories.
+Version `0.1.27`, in which classes use their own private methods first, and private methods and
+closures in maps give way to categories, is prepared but not tagged or published.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -221,7 +223,7 @@ threads, Gradle and Jenkins.
 Last verified on 2026-12-29 on Linux: fmt and clippy clean; `cargo test
 --workspace` 129 passed, 0 failed; `cargo conformance check` (also with
 `--always-collect`, and with the release build) 233 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 233 verified, 0 stale. Everything up to `aa76ec9` also
+`cargo conformance verify` 233 verified, 0 stale. Everything up to `320bc39` also
 passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -526,12 +528,21 @@ licenses and the name (0006), move to register bytecode in parts
 - Release `0.1.24` — done
 - Release `0.1.25` — done
 - Release `0.1.26` — done
+- Release `0.1.27` — prepared. Commit, tag `v0.1.27`, try the files of the draft, and publish
+  on GitHub and on crates.io are left. Then set `version` in `web/src/data/site.ts`.
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-29** — Prepared version `0.1.27`: the version number, also of the ten parts, and the
+  release notes, whose examples were tried with `0.1.26`, this version and Groovy. No code
+  changed. On Linux: fmt, clippy and `cargo doc` clean, 129 tests passed, 233 of 233 cases passed
+  with the debug and the release build, also with `--always-collect` and with Java 17, `cargo
+  conformance verify` found no stale record, and `cargo publish --workspace --dry-run` built all
+  eleven crates.
 
 - **2026-12-29** — The code of a class uses its own private methods before those of a subclass
   with the same name, if they accept the arguments: `f(1)`, `this.f(1)`, `other.f(1)`, `p` for a
@@ -543,7 +554,7 @@ Newest first. Dates and hashes are from `git log`.
   and `cargo doc` clean, 129 tests passed, 233 of 233 cases passed with the debug and the release
   build, also with `--always-collect` and with Java 17. The benchmarks are within 2 % of
   `aa76ec9`; library calls in the code of a class take about 4 % longer in a loop that does
-  nothing else. Not yet run in CI.
+  nothing else. Passed on Linux and Windows in CI (`320bc39`).
 
 - **2026-12-29** — Private methods and closures in maps give way to categories, as in Groovy. A
   private method of a class or script loses to one of a category with the same parameters, and a

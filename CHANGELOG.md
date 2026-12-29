@@ -1,5 +1,23 @@
 # Changes
 
+## 0.1.27 (2026-12-29)
+
+Corrected to match Groovy. The result of scripts with private methods, categories or closures in
+maps can change:
+
+- The code of a class uses its own private methods before those of a subclass. If `Base` has
+  `private f(int x)` and calls `f(1)`, that method runs even if a subclass has a public
+  `f(int x)`. Before, the one of the subclass ran. The same is true for `name` with a private
+  `getName()`, and for operators such as `this + 1` and `this[1]`. `f(1)` and `name` in a closure
+  still find those of the subclass.
+- A method of a category is used before a private one of a class or script with the same
+  parameters.
+- A closure in a map, as in `[f: { ... }].f(1)`, is only called if no method of a category and none
+  that `metaClass` added accepts the arguments.
+
+Now works: calling a static method on the class that declares it (`A.f(1)`) while a category in use
+has a method with the same name. It was refused before, and still is for a class that inherits it.
+
 ## 0.1.26 (2026-12-29)
 
 Corrected to match Groovy. The result of scripts that use categories can change:
