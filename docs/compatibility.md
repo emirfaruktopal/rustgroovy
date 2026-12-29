@@ -210,8 +210,13 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
   private method of a trait if the class that implements it has one with the same name.
 - Private methods are also found in a few places where Apache Groovy does not find them, such as
   `super.f(1)`, and `[this]*.f(1)` for an object of a subclass.
-- A method that `metaClass` added to a class replaces a private one with the same parameters.
-  Apache Groovy keeps using the private one.
+- A closure in the code of a class does not find a private method that a subclass has with the same
+  name, but the one of the class. Apache Groovy uses the one of the subclass for objects of it.
+- The code of a class uses a method that `metaClass` added to a subclass, or to an object of one,
+  instead of its own with the same parameters. Apache Groovy only does so in closures.
+- If an object has a `metaClass` of its own, methods added to its class before replace private static
+  ones with the same parameters also in the code of the class. The code of a class that implements a
+  trait uses a private method of that instead of an added one. Apache Groovy does neither.
 - The closures that `withDefault` makes for a map are not called as methods, as in `map.f(1)`.
   Apache Groovy calls them.
 - If `metaClass` added methods with the same name to a class and to its superclass or interface,

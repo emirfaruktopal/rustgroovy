@@ -63,7 +63,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`, and `statics.txt`, the
   static members for static imports, by `statics.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 233 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 234 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `jvm`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -222,8 +222,8 @@ threads, Gradle and Jenkins.
 
 Last verified on 2026-12-29 on Linux: fmt and clippy clean; `cargo test
 --workspace` 129 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 233 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 233 verified, 0 stale. Everything up to `8e5dcba` also
+`--always-collect`, and with the release build) 234 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 234 verified, 0 stale. Everything up to `8e5dcba` also
 passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -289,10 +289,16 @@ Verified on 2026-12-22:
   by other code, inner classes, `++`, `--`, `for` and conditions use that instead of the private
   one, and so does the code of a trait if the class that implements it has one. `super.f(1)` and
   `[this]*.f(1)` find private methods that Groovy does not, and closures prefer one that fits
-  better to a wider one of a subclass. One that `metaClass` added replaces a private one with the
-  same parameters. After an unrelated addition to the class or in `use`, `[this]*.p` reads the
+  better to a wider one of a subclass, and do not find private ones of a subclass. After an unrelated addition to the class or in `use`, `[this]*.p` reads the
   public getter. A script may have private and public methods with the same name, which Groovy's
   compiler rejects. Found on 2026-12-29, not fixed.
+- **Methods added to a subclass:** `f(1)` in the code of a class uses one that `metaClass` added to
+  a subclass or to an object of one, if the class has a method with the same parameters. Groovy
+  uses that of the class, except in closures. Once an object has a `metaClass` of its own, added
+  methods also replace private static ones in the code of the class. The code of a class that
+  implements a trait calls its private method instead of an added one. A call of a private method
+  of a superclass is refused if one that `metaClass` added to that fits better. Found on
+  2026-12-29, not fixed.
 - **Closures from `withDefault`:** `map.f(1)` does not call a closure that `withDefault` makes for
   the key `f`. Groovy does. Found on 2026-12-29, not fixed.
 - **Lists as arguments:** the items of a single list are not tried for methods that Groovy
@@ -535,6 +541,18 @@ licenses and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-29** — Methods that `metaClass` adds no longer replace private ones of the class with
+  the same parameters, as in Groovy. This is so for calls inside and outside the class, static
+  methods, enums and single objects; an added `getP()` still reads the property `p`. Before, the
+  added one ran without an error. `Meta` now keeps each closure once for every number of
+  arguments that it accepts (`Variant`) and marks those that a private method hides, because
+  `{ "x" }` can be hidden for `f()` but not for `f(1)`. So added closures also replace each other,
+  and methods of the class, for single numbers of arguments; such calls were refused before.
+  Traits use their own private methods too. New case `objects/meta_class_private`. On Linux: fmt,
+  clippy and `cargo doc` clean, 129 tests passed, 234 of 234 cases passed with the debug and the
+  release build, also with `--always-collect` and with Java 17, and `cargo conformance verify`
+  found no stale record. Loops of method calls are as fast as in `0.1.27`. Not yet run in CI.
 
 - **2026-12-29** — Published `0.1.27` on GitHub and, from the same tag `v0.1.27`, on crates.io.
   The files of the draft were tried first: both programs passed 233 of 233 cases, the one for

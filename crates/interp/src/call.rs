@@ -16,7 +16,7 @@ use crate::object::{MethodRef, hook_variant};
 use crate::{Interpreter, LINE_END, at};
 
 /// A method or closure and the parameters that receive the arguments.
-type Target<'a> = (&'a hir::Function, &'a [usize]);
+pub(crate) type Target<'a> = (&'a hir::Function, &'a [usize]);
 
 impl<'a> Interpreter<'a> {
     /// Calls something with these arguments and cleans up.
@@ -712,11 +712,15 @@ impl<'a> Interpreter<'a> {
         name: &str,
         start: usize,
     ) -> Result<Option<Value>> {
-        let call = |this: &mut Self, start, unpacked| match this
-            .call_category_beside(receiver, own, name, start, unpacked)?
-        {
-            None => this.call_candidates(receiver, own, false, name, start, unpacked),
-            found => Ok(found),
+        let call = |this: &mut Self, start, unpacked| {
+            if let Some(value) = this.call_category_beside(receiver, own, name, start, unpacked)? {
+                return Ok(Some(value));
+            }
+            if !unpacked && !this.state.meta.is_empty() {
+                let class = this.program.classes[own[0].0].class;
+                this.check_added_beside_private(receiver, class, name, start)?;
+            }
+            this.call_candidates(receiver, own, false, name, start, unpacked)
         };
         if let Some(value) = call(self, start, false)? {
             return Ok(Some(value));

@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use rustgroovy_ast::Visibility;
 use rustgroovy_runtime::{
     Class, ClosureKind, Handle, Heap, Object, Result, Value, capitalized, cast, decapitalized,
     has_method, is_library_name, items_of, library_overloads, other_spelling, static_method,
@@ -11,7 +12,7 @@ use rustgroovy_runtime::{
 use rustgroovy_sema::hir;
 
 use crate::Interpreter;
-use crate::call::{param_classes, sorted_by};
+use crate::call::{Target, param_classes, sorted_by};
 use crate::object::superclasses;
 
 /// Methods that this implementation calls on its own, or that Groovy finds
@@ -88,10 +89,10 @@ pub(crate) struct Meta {
 #[derive(Debug, Default, Clone)]
 struct Added {
     /// Closures by name. One with the same parameters replaces another.
-    methods: HashMap<String, Vec<Value>>,
-    statics: HashMap<String, Vec<Value>>,
+    methods: HashMap<String, Vec<Variant>>,
+    statics: HashMap<String, Vec<Variant>>,
     /// Those of both kinds, which objects can call.
-    callable: HashMap<String, Vec<Value>>,
+    callable: HashMap<String, Vec<Variant>>,
     /// Properties and the values that objects start with.
     properties: HashMap<String, Value>,
     /// The closures that read properties, by the names of the properties. Of a
@@ -105,18 +106,43 @@ struct Added {
     static_setters: HashMap<String, Value>,
 }
 
+/// An added closure for one of the numbers of arguments that it accepts.
+#[derive(Debug, Clone, Copy)]
+struct Variant {
+    closure: Value,
+    /// Its number among the overloads of the closure.
+    number: usize,
+    /// Whether the class has a private method with the same parameters. Calls
+    /// use that, but properties are still set with this one.
+    is_hidden: bool,
+}
+
+/// The added closures that calls of `name` can use.
+fn visible(methods: &HashMap<String, Vec<Variant>>, name: &str) -> Option<Vec<Variant>> {
+    let variants = methods.get(name)?.iter().copied();
+    let visible: Vec<_> = variants.filter(|variant| !variant.is_hidden).collect();
+    (!visible.is_empty()).then_some(visible)
+}
+
 impl Added {
     /// What an object of the class gets for a metaclass of its own. There,
     /// static methods are like any others, but a static `isName` reads no
-    /// property.
+    /// property, and private methods hide nothing that was added before.
     fn for_object(&self) -> Self {
         let mut added = Self {
             methods: self.callable.clone(),
             ..self.clone()
         };
+        let lists = added
+            .methods
+            .values_mut()
+            .chain(added.callable.values_mut());
+        for variant in lists.flatten() {
+            variant.is_hidden = false;
+        }
         for (property, getter) in &self.inherited_getters {
             let statics = self.statics.get(&format!("get{}", capitalized(property)));
-            if statics.is_some_and(|closures| closures.contains(getter)) {
+            if statics.is_some_and(|variants| variants.iter().any(|v| v.closure == *getter)) {
                 added.getters.insert(property.clone(), *getter);
             }
         }
@@ -140,6 +166,7 @@ impl Meta {
             let accessors = accessors.chain(added.static_setters.values());
             closures
                 .flatten()
+                .map(|variant| &variant.closure)
                 .chain(added.properties.values())
                 .chain(accessors)
         });
@@ -223,6 +250,7 @@ impl Interpreter<'_> {
         if let Some((index, true)) = self.own_class(target) {
             self.initialize(index)?;
         }
+        let private = self.private_params(target, name);
         let state = &mut *self.state;
         let added = match target {
             Value::Class(class) => state.meta.classes.entry(class).or_default(),
@@ -268,12 +296,43 @@ impl Interpreter<'_> {
             &mut added.methods
         };
         let heap = &state.heap;
-        for methods in [methods, &mut added.callable] {
-            let closures = methods.entry(name.to_owned()).or_default();
-            closures.retain(|&old| !same_params(code(heap, program, old), function));
-            closures.push(value);
+        for (methods, only_static) in [(methods, is_static), (&mut added.callable, false)] {
+            let variants = methods.entry(name.to_owned()).or_default();
+            for (number, used) in function.overloads.iter().enumerate() {
+                let params = param_classes(&(function, used));
+                variants.retain(|&old| param_classes(&target_of(heap, program, old)) != params);
+                let is_hidden = private
+                    .iter()
+                    .any(|(is_static, own)| *own == params && (*is_static || !only_static));
+                variants.push(Variant {
+                    closure: value,
+                    number,
+                    is_hidden,
+                });
+            }
         }
         Ok(())
+    }
+
+    /// The parameter types of the private methods with this name that the class
+    /// of a value declares, and whether they are static.
+    fn private_params(&self, value: Value, name: &str) -> Vec<(bool, Vec<Class>)> {
+        let Some((index, _)) = self.own_class(value) else {
+            return Vec::new();
+        };
+        let methods = self.program.classes[index].methods.iter();
+        methods
+            .filter(|method| {
+                method.function.name == name
+                    && method.visibility == Visibility::Private
+                    && !method.is_from_trait
+            })
+            .flat_map(|method| {
+                let function = &method.function;
+                let overloads = function.overloads.iter();
+                overloads.map(|used| (method.is_static, param_classes(&(function, used))))
+            })
+            .collect()
     }
 
     /// Calls a method that was added for the receiver. Returns `None` if
@@ -293,14 +352,13 @@ impl Interpreter<'_> {
         let is_static = matches!(receiver, Value::Class(_));
         let closures = self.find_added(receiver, is_static, has_own, |added, is_above| {
             if is_static {
-                return added.statics.get(name).cloned();
+                return visible(&added.statics, name);
             }
-            let found = added.callable.get(name)?;
             // The own method comes before a static one of a superclass.
             if is_above && has_own(self) {
-                added.methods.get(name).cloned()
+                visible(&added.methods, name)
             } else {
-                Some(found.clone())
+                visible(&added.callable, name)
             }
         })?;
         let Some(closures) = closures else {
@@ -312,18 +370,47 @@ impl Interpreter<'_> {
         }
     }
 
+    /// Refuses calls of private methods of a superclass if one that was added
+    /// to that class fits better.
+    pub(crate) fn check_added_beside_private(
+        &self,
+        receiver: Value,
+        class: Class,
+        name: &str,
+        start: usize,
+    ) -> Result<()> {
+        let added = self.state.meta.classes.get(&class);
+        if let Some(added) = added.and_then(|added| visible(&added.callable, name))
+            && self.choose_added(receiver, &added, name, start)?.is_some()
+        {
+            return self.refuse_added_above();
+        }
+        Ok(())
+    }
+
+    /// Groovy's result depends on whether it used the class before.
+    fn refuse_added_above<T>(&self) -> Result<T> {
+        self.refuse("a member that metaClass added to a superclass and that the class has itself")
+    }
+
     /// Whether a method was added to this very class.
     pub(crate) fn is_added_to(&self, class: Class, name: &str) -> bool {
         let added = self.state.meta.classes.get(&class);
-        added.is_some_and(|added| added.callable.contains_key(name))
+        added.is_some_and(|added| visible(&added.callable, name).is_some())
     }
 
     /// The closure that fits the arguments best.
-    fn choose_closure(&self, closures: &[Value], start: usize) -> Result<Option<Value>> {
+    fn choose_closure(&self, variants: &[Variant], start: usize) -> Result<Option<Value>> {
         let (program, heap) = (self.program, &self.state.heap);
-        let functions = closures.iter().map(|&closure| code(heap, program, closure));
-        let chosen = self.choose_variant(functions, start, &[])?;
-        Ok(chosen.map(|(number, _)| closures[number]))
+        if let &[variant] = variants
+            && let (function, _) = target_of(heap, program, variant)
+            && self.only_variant(function, start).is_some()
+        {
+            return Ok(Some(variant.closure));
+        }
+        let targets = variants.iter().map(|&v| target_of(heap, program, v));
+        let chosen = self.choose_target(targets, start, &[])?;
+        Ok(chosen.map(|number| variants[number].closure))
     }
 
     /// The added method that fits the arguments best, unless the receiver has
@@ -331,7 +418,7 @@ impl Interpreter<'_> {
     fn choose_added(
         &self,
         receiver: Value,
-        closures: &[Value],
+        added: &[Variant],
         name: &str,
         start: usize,
     ) -> Result<Option<Value>> {
@@ -340,30 +427,45 @@ impl Interpreter<'_> {
         let class = self.own_class(receiver);
         let own = class.map(|(index, is_class)| self.look_up(index, name, is_class, true));
         let own = own.as_ref().map_or(&[][..], |methods| &methods.own);
-        if own.is_empty() && !in_library && closures.len() == 1 {
-            return self.choose_closure(closures, start);
+        if own.is_empty() && !in_library {
+            return self.choose_closure(added, start);
+        }
+        // Traits call their own private methods whenever they accept the
+        // arguments.
+        let of_trait = own.iter().filter_map(|&(index, method)| {
+            let method = &program.classes[index].methods[method];
+            let is_hidden = method.visibility == Visibility::Private
+                && method.is_from_trait
+                && self.class == Some(index);
+            is_hidden.then_some(&method.function)
+        });
+        if of_trait.clone().next().is_some() && self.choose_variant(of_trait, start, &[])?.is_some()
+        {
+            return Ok(None);
         }
         let args = &self.stack[start..];
-        let mut methods: Vec<_> = closures
+        let mut methods: Vec<_> = added
             .iter()
-            .map(|&closure| (0, Some(closure), code(heap, program, closure)))
+            .map(|&variant| (0, Some(variant.closure), target_of(heap, program, variant)))
+            .collect();
+        let replaced: Vec<_> = methods
+            .iter()
+            .map(|(.., target)| param_classes(target))
             .collect();
         for (at, &(index, method)) in own.iter().enumerate() {
             let function = &program.classes[index].methods[method].function;
-            let is_replaced =
-                |&closure: &Value| same_params(code(heap, program, closure), function);
-            if !closures.iter().any(is_replaced) {
-                let level = if class.is_some_and(|(own, _)| own == index) {
-                    0
-                } else {
-                    at + 1
-                };
-                methods.push((level, None, function));
-            }
+            let level = if class.is_some_and(|(own, _)| own == index) {
+                0
+            } else {
+                at + 1
+            };
+            let targets = function.overloads.iter().map(|used| (function, &used[..]));
+            let kept = targets.filter(|target| !replaced.contains(&param_classes(target)));
+            methods.extend(kept.map(|target| (level, None, target)));
         }
         // The order only matters for null. The methods of superclasses are first.
         if methods.len() > 1 && args.contains(&Value::Null) {
-            methods.sort_by_cached_key(|&(level, _, function)| {
+            methods.sort_by_cached_key(|&(level, _, (function, _))| {
                 let used = function.overloads.last().map_or(&[][..], |used| used);
                 (std::cmp::Reverse(level), sorted_by(&(function, used)))
             });
@@ -372,12 +474,12 @@ impl Interpreter<'_> {
             Some(class) if in_library => library_overloads(class, heap, name, args),
             _ => Some(Vec::new()),
         };
-        let functions = methods.iter().map(|&(_, _, function)| function);
-        let chosen = self.choose_variant(functions, start, library.as_deref().unwrap_or(&[]))?;
-        let Some((number, used)) = chosen else {
+        let targets = methods.iter().map(|&(.., target)| target);
+        let chosen = self.choose_target(targets, start, library.as_deref().unwrap_or(&[]))?;
+        let Some(number) = chosen else {
             return Ok(None);
         };
-        let Some(&(_, Some(closure), function)) = methods.get(number) else {
+        let Some(&(_, Some(closure), (function, used))) = methods.get(number) else {
             return Ok(None);
         };
         let is_unknown = match receiver {
@@ -410,9 +512,9 @@ impl Interpreter<'_> {
             return Ok(Vec::new());
         }
         let found = self.find_added(receiver, false, &|_| false, |added, is_above| {
-            Some((added.callable.get(name)?.clone(), is_above))
+            Some((visible(&added.callable, name)?, is_above))
         })?;
-        let Some((closures, is_above)) = found else {
+        let Some((added, is_above)) = found else {
             return Ok(Vec::new());
         };
         let class = receiver.class(heap).unwrap_or(Class::Object);
@@ -422,15 +524,11 @@ impl Interpreter<'_> {
         } else {
             Some(class)
         };
-        let functions = closures
+        Ok(added
             .iter()
-            .map(|&closure| code(heap, self.program, closure));
-        Ok(functions
-            .flat_map(|function| {
-                function.overloads.iter().map(move |used| {
-                    let params = param_classes(&(function, used));
-                    (class.unwrap_or(Class::Object), params)
-                })
+            .map(|&variant| {
+                let params = param_classes(&target_of(heap, self.program, variant));
+                (class.unwrap_or(Class::Object), params)
             })
             .collect())
     }
@@ -455,7 +553,7 @@ impl Interpreter<'_> {
             return Ok(None);
         }
         let found = self.find_added(receiver, false, &|_| false, |added, is_above| {
-            Some((added.callable.get(name)?.clone(), is_above))
+            Some((visible(&added.callable, name)?, is_above))
         })?;
         let Some((closures, is_above)) = found else {
             return Ok(None);
@@ -765,10 +863,7 @@ impl Interpreter<'_> {
         match found.next() {
             None => Ok(None),
             Some((above, value)) if above == class || !has_own(self) => Ok(Some(value)),
-            // Groovy's result depends on whether it used the class before.
-            Some(_) => self.refuse(
-                "a member that metaClass added to a superclass and that the class has itself",
-            ),
+            Some(_) => self.refuse_added_above(),
         }
     }
 }
@@ -793,9 +888,7 @@ fn code<'p>(heap: &Heap, program: &'p hir::Program, closure: Value) -> &'p hir::
     }
 }
 
-fn same_params(a: &hir::Function, b: &hir::Function) -> bool {
-    let classes = |function: &hir::Function| -> Vec<Class> {
-        function.params.iter().map(|param| param.class).collect()
-    };
-    classes(a) == classes(b)
+fn target_of<'p>(heap: &Heap, program: &'p hir::Program, variant: Variant) -> Target<'p> {
+    let function = code(heap, program, variant.closure);
+    (function, &function.overloads[variant.number])
 }

@@ -15,7 +15,7 @@ use rustgroovy_sema::hir::{self, Action, OUTER_FIELD};
 use rustgroovy_stdlib::{call_method, get_property};
 
 use crate::bytecode::{Member, takes_registers};
-use crate::call::{signatures, sorted_by};
+use crate::call::{Target, param_classes, signatures, sorted_by};
 use crate::names::{is_missing_property, is_not_writable};
 use crate::{Interpreter, default_value};
 
@@ -320,26 +320,41 @@ impl<'a> Interpreter<'a> {
         {
             return Ok(Some((0, used)));
         }
-        let mut variants = Vec::new();
+        let targets = functions.clone().flat_map(|function| {
+            let overloads = function.overloads.iter();
+            overloads.map(move |used| (function, &used[..]))
+        });
+        let Some(mut chosen) = self.choose_target(targets, start, library)? else {
+            return Ok(None);
+        };
         let mut count = 0;
-        for (number, function) in functions.enumerate() {
-            count = number + 1;
-            for used in &function.overloads {
-                let params: Vec<_> = used.iter().map(|&p| function.params[p].class).collect();
-                variants.push((number, &used[..], params));
+        for function in functions {
+            if let Some(used) = function.overloads.get(chosen) {
+                return Ok(Some((count, used)));
+            }
+            chosen -= function.overloads.len();
+            count += 1;
+        }
+        Ok(Some((count + chosen, &[])))
+    }
+
+    /// Chooses among targets and methods of a library, which are numbered after
+    /// them.
+    pub(crate) fn choose_target<'f>(
+        &self,
+        targets: impl Iterator<Item = Target<'f>>,
+        start: usize,
+        library: &[Vec<Class>],
+    ) -> Result<Option<usize>> {
+        let mut variants: Vec<_> = targets.map(|target| param_classes(&target)).collect();
+        for params in library {
+            if !variants.contains(params) {
+                variants.push(params.clone());
             }
         }
-        for (number, params) in library.iter().enumerate() {
-            if !variants.iter().any(|(_, _, own)| own == params) {
-                variants.push((count + number, &[], params.clone()));
-            }
-        }
-        let params: Vec<&[Class]> = variants.iter().map(|(_, _, params)| &params[..]).collect();
+        let params: Vec<&[Class]> = variants.iter().map(|params| &params[..]).collect();
         match self.choose(&params, start)? {
-            Choice::Method(chosen) => {
-                let (number, used, _) = variants.swap_remove(chosen);
-                Ok(Some((number, used)))
-            }
+            Choice::Method(chosen) => Ok(Some(chosen)),
             Choice::None => Ok(None),
             Choice::Ambiguous => self.refuse("calls that several methods accept equally well"),
         }
