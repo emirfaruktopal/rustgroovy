@@ -891,12 +891,14 @@ impl Parser<'_> {
 
         let mut is_final = false;
         let mut has_visibility = false;
+        let mut is_private = false;
         loop {
             match self.token().kind {
                 TokenKind::Keyword(Keyword::Final) => is_final = true,
-                // In a script these change nothing for a method.
+                // In a script only `private` matters for a method, beside categories.
                 TokenKind::Keyword(Keyword::Public | Keyword::Protected | Keyword::Private) => {
                     has_visibility = true;
+                    is_private = self.is_keyword(Keyword::Private);
                 }
                 _ => break,
             }
@@ -940,10 +942,11 @@ impl Parser<'_> {
         }
         let (name, name_span) = self.expect_name()?;
         if self.is_symbol(Symbol::ParenOpen) && !self.token().newline_before {
-            let function = self.function(name, name_span, ty, type_params)?;
+            let mut function = self.function(name, name_span, ty, type_params)?;
             if function.body.is_none() {
                 return Err(Diagnostic::invalid("this method has no body", name_span));
             }
+            function.is_private = is_private;
             return Ok(Some(Declared::Function(function)));
         }
         if !type_params.is_empty() {

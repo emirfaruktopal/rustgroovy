@@ -155,7 +155,10 @@ impl Session {
         let mut functions = Vec::new();
         for (index, function) in script.functions.iter().enumerate() {
             resolver.current = Parent::Function(old.len() + index);
-            functions.push(resolver.function(function)?);
+            functions.push(hir::Function {
+                is_private: function.is_private,
+                ..resolver.function(function)?
+            });
         }
         resolver.current = Parent::Main;
         resolver.scope = std::mem::take(&mut self.scope);
@@ -389,6 +392,7 @@ impl Resolver<'_> {
         }
         Ok(hir::Function {
             class: self.context.class,
+            is_private: false,
             name: name.to_owned(),
             params,
             overloads: overloads(declared),
@@ -411,6 +415,7 @@ impl Resolver<'_> {
             captures: Vec::new(),
             function: hir::Function {
                 class: self.context.class,
+                is_private: false,
                 name: "doCall".into(),
                 params: Vec::new(),
                 overloads: Vec::new(),

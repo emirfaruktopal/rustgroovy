@@ -128,6 +128,9 @@ pub enum Member {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Function {
+    /// Whether a method of the script is private. Those of classes have
+    /// [`Modifiers`].
+    pub is_private: bool,
     pub name: String,
     pub name_span: Span,
     pub params: Vec<Param>,

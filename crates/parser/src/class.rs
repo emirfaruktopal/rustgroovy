@@ -540,6 +540,7 @@ impl Parser<'_> {
             None
         };
         Ok(Function {
+            is_private: false,
             name,
             name_span,
             params,

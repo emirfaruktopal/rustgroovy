@@ -1,6 +1,7 @@
 //! Categories: while the closure of `use` runs, the static methods of the
 //! given classes act as methods of the values their first parameter takes.
 
+use rustgroovy_ast::Visibility;
 use rustgroovy_runtime::{
     Choice, Class, Fault, Host, Result, Value, capitalized, has_library_method, has_method,
     has_method_without_params, items_of, library_overloads,
@@ -233,14 +234,40 @@ impl<'a> Interpreter<'a> {
 
         if let Some((index, is_class)) = self.own_class(receiver) {
             let methods = self.methods(index, name, is_class);
-            if is_class && !methods.own.is_empty() {
-                return self.refuse("a method of a category that a class has itself");
+            // Static methods that a class declares, and private ones of traits
+            // in their own code, are used whenever they accept the arguments.
+            let mut first = Vec::new();
+            for &(owner, method) in &methods.own {
+                let code = &program.classes[owner];
+                let method = &code.methods[method];
+                if is_class && owner != index {
+                    return self.refuse("a method of a category that a class inherits");
+                }
+                let is_hidden = method.visibility == Visibility::Private
+                    && method.is_from_trait
+                    && self.class == Some(owner);
+                if is_class || is_hidden {
+                    let function = &method.function;
+                    let overloads = function.overloads.iter();
+                    first.extend(overloads.map(|used| param_classes(&(function, &used[..]))));
+                }
+            }
+            let first: Vec<&[Class]> = first.iter().map(|params| &params[..]).collect();
+            if !first.is_empty() && self.choose(&first, start)? != Choice::None {
+                return Ok(None);
             }
             for &(index, method) in &methods.own {
                 let code = &program.classes[index];
-                let function = &code.methods[method].function;
+                let method = &code.methods[method];
+                let function = &method.function;
+                let is_private = method.visibility == Visibility::Private;
                 for used in &function.overloads {
                     let params = param_classes(&(function, used));
+                    // Groovy replaces private methods whatever the category
+                    // is for.
+                    if is_private && rivals.iter().any(|rival| rival.params == params) {
+                        continue;
+                    }
                     self.add_rival(&mut rivals, None, code.class, params)?;
                 }
             }
@@ -250,6 +277,9 @@ impl<'a> Interpreter<'a> {
                 let function = &program.functions[index];
                 for used in &function.overloads {
                     let params = param_classes(&(function, used));
+                    if function.is_private && rivals.iter().any(|rival| rival.params == params) {
+                        continue;
+                    }
                     // The class of the script is more special than all that a
                     // category can name.
                     rivals.retain(|rival| rival.params != params);
@@ -420,6 +450,19 @@ impl<'a> Interpreter<'a> {
             let mut methods = self.code(index).methods.iter();
             methods.any(|method| method.is_static && method.function.name == name)
         })
+    }
+
+    /// The class whose code runs if it only has static methods with this name
+    /// and a category in use has one too. Groovy calls them without the object.
+    pub(crate) fn static_beside_category(&self, class: usize, name: &str) -> Option<Value> {
+        if !self.is_in_category(name) {
+            return None;
+        }
+        let code = self.code(class);
+        let named = code.methods.iter().filter(|m| m.function.name == name);
+        let mut named = named.peekable();
+        (named.peek().is_some() && named.all(|method| method.is_static))
+            .then_some(Value::Class(code.class))
     }
 
     /// Notes which methods of a category read properties. `isName` only does if

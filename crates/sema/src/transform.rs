@@ -1004,6 +1004,7 @@ impl<'c> Writer<'c> {
         body: Vec<Stmt>,
     ) -> Function {
         Function {
+            is_private: false,
             name: name.to_owned(),
             name_span: self.span,
             params,

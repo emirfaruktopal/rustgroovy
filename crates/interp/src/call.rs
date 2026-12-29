@@ -49,8 +49,13 @@ impl<'a> Interpreter<'a> {
         start: usize,
     ) -> Result<Value> {
         let closure = self.closure;
-        if closure == Value::Null && self.class.is_some() {
-            return self.call_value(self.this, name, start);
+        if closure == Value::Null
+            && let Some(class) = self.class
+        {
+            let target = self
+                .static_beside_category(class, name)
+                .unwrap_or(self.this);
+            return self.call_value(target, name, start);
         }
         if let Some(value) = self.call_category_in_closure(closure, name, start)? {
             return Ok(value);
@@ -86,6 +91,9 @@ impl<'a> Interpreter<'a> {
             && let Some(value) = self.call_category(self.closure, name, start)?
         {
             return Ok(value);
+        }
+        if self.closure == Value::Null && self.class.is_some() {
+            return self.call_value(self.this, name, start);
         }
         let functions = match self.class {
             Some(_) => Vec::new(),
@@ -734,6 +742,9 @@ impl<'a> Interpreter<'a> {
                 };
             }
             Some(Object::Map(_) | Object::MapWithDefault { .. }) => {
+                if let Some(value) = self.call_library_added(receiver, name, start)? {
+                    return Ok(value);
+                }
                 if let Some(closure) = self.closure_in_map(receiver, name, start)? {
                     return self.call_closure(closure, start, "doCall");
                 }

@@ -556,6 +556,7 @@ impl Resolver<'_> {
         self.type_params.truncate(known);
         Ok(hir::Function {
             class: self.context.class,
+            is_private: false,
             name: function.name.clone(),
             params,
             overloads: overloads(&function.params),
@@ -623,6 +624,7 @@ impl Resolver<'_> {
             visibility: modifiers.visibility.unwrap_or(Visibility::Public),
             is_static: modifiers.is_static,
             is_final: modifiers.is_final,
+            is_from_trait: self.trait_fields.contains_key(&function.name_span),
             action: if is_abstract {
                 Action::Abstract
             } else {
@@ -1045,6 +1047,7 @@ impl Resolver<'_> {
         statements.extend(self.statements(body)?);
         Ok(hir::Function {
             class: Some(index),
+            is_private: false,
             name: function.name.clone(),
             params,
             overloads: overloads(&function.params),
@@ -1434,6 +1437,7 @@ fn add_accessors(
     let method = |name: String, returns, params: Vec<hir::Param>, action| hir::Method {
         function: hir::Function {
             class: Some(index),
+            is_private: false,
             name,
             overloads: vec![(0..params.len()).collect()],
             params,
@@ -1443,6 +1447,7 @@ fn add_accessors(
         visibility: Visibility::Public,
         is_static,
         is_final: false,
+        is_from_trait: false,
         action,
     };
     let (get, is, set) = (

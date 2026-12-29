@@ -204,8 +204,10 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
   `3.parseInt('5')`. Apache Groovy calls the one that fits the arguments best.
 - A method that a category has for a `Class` is used before one that `metaClass.static` added to
   the class. Apache Groovy calls the added one.
-- A closure in a map (`map.f(1)`) is used before a method of a category, and a private method
-  before one with the same parameters. Apache Groovy calls the one of the category.
+- If a class calls its own private method and a subclass has a public one with the same name and
+  parameters, the one of the subclass is used. Apache Groovy uses the private one.
+- The closures that `withDefault` makes for a map are not called as methods, as in `map.f(1)`.
+  Apache Groovy calls them.
 - If `metaClass` added methods with the same name to a class and to its superclass or interface,
   those of the superclass are not used for arguments that only they accept.
 - After `metaClass.static` added `getX` for a static property `x`, `Name.@x` still reads the
@@ -308,8 +310,8 @@ until they behave the same:
   arguments: after adding `parseInt = { Object x -> }`, `Integer.parseInt('5')`
 - a method of a category if Groovy or Java has one with the same name and parameter types for a
   subclass of what the category takes, as `static size(Collection self)` for an `ArrayList`, or
-  one whose parameter types are not known here; also one for a `Class` that has a method with
-  this name itself, and methods with the same parameters for two unrelated interfaces
+  one whose parameter types are not known here; also one for a `Class` that inherits a static
+  method with this name, and methods with the same parameters for two unrelated interfaces
 - computed names in `obj.&"$name"`, `obj.@"$name"` and `super."$name"`, null as a
   name, compound assignment with `?.`, and the values that a failed `assert`
   shows if its condition has a computed name

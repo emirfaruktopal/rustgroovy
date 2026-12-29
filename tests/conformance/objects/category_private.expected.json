@@ -1,0 +1,7 @@
+{
+  "script_hash": "8bebf079f96a75ea",
+  "stdout": "private: [category same, category same, category wide, box closer, category none, box visible]\nnested: [[category same, box closer, category fixed]]\noptional: [category optional, box optional 1 3]\ngetter: [category hidden, category hidden]\ncomputed name: [category same, category same]\nstatic: [box fixed, category fixed, category text]\nfrom static: [box fixed, category text, [box fixed]]\non the class: [box fixed, category text, box text]\nsubclass: [category same, [category same, category same, category wide, box closer, category none, box visible]]\ntrait: [[trait, trait, [trait]], category trait]\nscript: [category script, [category script, category script]]\nmap: [category same, category none, category pair 1 2]\nmap with other arguments: [closure 1, closure 1, closure 1]\nmap and lists: [category same, category pair 1 2, closure 1]\nmap without a method: [closure 1, closure 1]\nmap in with: [category same, closure 1, closure 1]\nmaps: [category same, category same]\nafter: [[box same, box same, box wide, box closer, box none, box visible], [own script, own script], closure 1]\nadded: [added same, closure 1, added pair, added pair, closure 1]\n",
+  "ending": {
+    "status": "completed"
+  }
+}

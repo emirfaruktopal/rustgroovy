@@ -136,6 +136,7 @@ pub struct Method {
     pub is_static: bool,
     /// Whether subclasses cannot replace it.
     pub is_final: bool,
+    pub is_from_trait: bool,
     pub action: Action,
 }
 
@@ -159,6 +160,9 @@ pub struct Constructor {
 pub struct Function {
     /// The class whose code this is, or `None` for the script.
     pub class: Option<usize>,
+    /// Whether this is a private method of the script. Those of classes have
+    /// a [`Method::visibility`].
+    pub is_private: bool,
     pub name: String,
     pub params: Vec<Param>,
     /// The parameters that receive the arguments, for each number of arguments
