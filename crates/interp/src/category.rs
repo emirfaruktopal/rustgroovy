@@ -3,7 +3,7 @@
 
 use rustgroovy_runtime::{
     Choice, Class, Fault, Host, Result, Value, capitalized, has_library_method, has_method,
-    items_of, library_overloads,
+    has_method_without_params, items_of, library_overloads,
 };
 use rustgroovy_sema::hir::Returns;
 
@@ -106,24 +106,40 @@ impl<'a> Interpreter<'a> {
     }
 
     /// Calls the method of a category in use that the closure whose code calls
-    /// `name(args)` has. One for any object is left to its owner and delegate.
+    /// `name(args)` has. One for any object is left to its owner and delegate,
+    /// unless it competes with `print` or `println`, which closures also have.
     pub(crate) fn call_category_in_closure(
         &mut self,
         closure: Value,
         name: &str,
         start: usize,
     ) -> Result<Option<Value>> {
-        if self.categories.is_empty() {
+        if !self.is_in_category(name) {
             return Ok(None);
         }
         let Some(class) = closure.class(&self.state.heap) else {
             return Ok(None);
         };
+        let has_own = matches!(name, "print" | "println")
+            && has_method(&self.state.heap, closure, name, &self.stack[start..]);
         match self.choose_category(closure, class, name, start, true)? {
             Some((index, method, _))
-                if self.code(index).methods[method].function.params[0].class != Class::Object =>
+                if has_own
+                    || self.code(index).methods[method].function.params[0].class
+                        != Class::Object =>
             {
                 self.call_category(closure, name, start)
+            }
+            _ if has_own => {
+                // Those of closures call the one of the owner and return nothing.
+                let mut owner = closure;
+                while let Some(code) = owner.as_closure(&self.state.heap) {
+                    owner = code.owner;
+                }
+                if self.try_call(owner, name, start, false)?.is_none() {
+                    self.print_call(name, start)?;
+                }
+                Ok(Some(Value::Null))
             }
             _ => Ok(None),
         }
@@ -229,6 +245,22 @@ impl<'a> Interpreter<'a> {
                 }
             }
         }
+        if receiver == Value::Script {
+            for index in self.functions_named(name) {
+                let function = &program.functions[index];
+                for used in &function.overloads {
+                    let params = param_classes(&(function, used));
+                    // The class of the script is more special than all that a
+                    // category can name.
+                    rivals.retain(|rival| rival.params != params);
+                    rivals.push(Rival {
+                        category: None,
+                        class,
+                        params,
+                    });
+                }
+            }
+        }
         for (above, params) in self.added_params(receiver, name)? {
             self.add_rival(&mut rivals, None, above, params)?;
         }
@@ -271,6 +303,9 @@ impl<'a> Interpreter<'a> {
             && has_method(&self.state.heap, receiver, name, args)
             && !is_exact(&chosen.params)
         {
+            if args.is_empty() && has_method_without_params(class, name) {
+                return Ok(None);
+            }
             return self
                 .refuse("a method of a category that Groovy also has with other parameter types");
         }
@@ -375,6 +410,16 @@ impl<'a> Interpreter<'a> {
             }
         }
         Ok(false)
+    }
+
+    /// Whether a category in use has a method with this name for any class.
+    /// Apart from the loop that runs the code, so that this stays fast.
+    #[inline(never)]
+    pub(crate) fn is_in_category(&self, name: &str) -> bool {
+        self.categories.iter().any(|&index| {
+            let mut methods = self.code(index).methods.iter();
+            methods.any(|method| method.is_static && method.function.name == name)
+        })
     }
 
     /// Notes which methods of a category read properties. `isName` only does if

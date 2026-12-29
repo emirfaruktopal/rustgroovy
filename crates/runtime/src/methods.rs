@@ -432,6 +432,13 @@ pub fn has_library_method(class: Class, name: &str) -> bool {
     members.any(|members| !members.named(name).is_empty())
 }
 
+/// Whether a library class has a method with this name and no parameters.
+pub fn has_method_without_params(class: Class, name: &str) -> bool {
+    let members = all_members(class);
+    let mut methods = members.into_iter().flat_map(|members| members.named(name));
+    methods.any(|method| method.params.is_empty())
+}
+
 /// The parameter types of the methods of a library class that accept a call,
 /// or `None` if one of them is not known here.
 pub fn library_overloads(

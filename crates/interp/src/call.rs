@@ -102,6 +102,9 @@ impl<'a> Interpreter<'a> {
         functions: &[usize],
         start: usize,
     ) -> Result<Option<Value>> {
+        if let Some(value) = self.call_category(Value::Script, name, start)? {
+            return Ok(Some(value));
+        }
         if !functions.is_empty()
             && let Some((function, used)) = self.choose_function(functions, start)?
         {
@@ -156,9 +159,6 @@ impl<'a> Interpreter<'a> {
                 return self.use_categories(start).map(Some);
             }
             return Ok(None);
-        }
-        if let Some(value) = self.call_category(Value::Script, name, start)? {
-            return Ok(Some(value));
         }
         if let Some(value) = self.call_added(Value::Script, name, start, &|_| false)? {
             return Ok(Some(value));
@@ -822,7 +822,7 @@ impl<'a> Interpreter<'a> {
         Ok(value.filter(|value| value.is(&self.state.heap, Class::Closure)))
     }
 
-    fn functions_named(&self, name: &str) -> Vec<usize> {
+    pub(crate) fn functions_named(&self, name: &str) -> Vec<usize> {
         let functions = self.program.functions.iter().enumerate();
         let named = functions.filter(|(_, function)| function.name == name);
         named.map(|(index, _)| index).collect()

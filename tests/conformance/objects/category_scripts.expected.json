@@ -1,0 +1,7 @@
+{
+  "script_hash": "4ca8f9daf6245e1f",
+  "stdout": "\ncloser: [category closer, category closer, script closer, script closer]\nwider: [script wider, category wider]\nsame: [script same, script same, script none, script same]\nfor scripts: [category for scripts, script for scripts]\nnumber: [script number, category number]\nlists: [category pair 1 2, script pair, script list, category list]\nmany: [script many, category many 2]\nvariable: [category variable, category variable]\nself: [true, script self]\noptional: [script optional 1 2, script optional 1 3]\nthrough methods: [category closer, category closer, [category closer]]\nthis: [category closer, script closer]\ncomputed name: [category closer, category closer]\nreference: [category closer, script closer]\nnested: [[category closer]]\ndelegate: [category closer, category closer]\nobject: [category closer, category closer, box closer]\nrecursion: category closer\nmissing: missing\nprinting: [null, category print]\nprinting in methods: [category println, category print]\nprinting nothing: null\ntwo categories: [other closer, other wider, script wider, category wider]\none again: category closer\nother order: category closer\nafter: [script closer, script variable]\n",
+  "ending": {
+    "status": "completed"
+  }
+}

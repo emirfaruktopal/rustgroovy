@@ -204,10 +204,8 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
   `3.parseInt('5')`. Apache Groovy calls the one that fits the arguments best.
 - A method that a category has for a `Class` is used before one that `metaClass.static` added to
   the class. Apache Groovy calls the added one.
-- A method of the script, a private method of a class, and a closure in a map (`map.f(1)`) are used
-  before a method that a category has for any object, also if that one fits the arguments better.
-  Apache Groovy calls the one of the category for the map and instead of the private method, and
-  the one that fits best for the script.
+- A closure in a map (`map.f(1)`) is used before a method of a category, and a private method
+  before one with the same parameters. Apache Groovy calls the one of the category.
 - If `metaClass` added methods with the same name to a class and to its superclass or interface,
   those of the superclass are not used for arguments that only they accept.
 - After `metaClass.static` added `getX` for a static property `x`, `Name.@x` still reads the

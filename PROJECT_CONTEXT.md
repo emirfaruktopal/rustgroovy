@@ -63,7 +63,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`, and `statics.txt`, the
   static members for static imports, by `statics.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 230 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 231 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `jvm`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -106,7 +106,7 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `b93271f` is pushed. The first
+Groovy. Everything up to `b7b1813` is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
 Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
 as a value, records and annotations such as `@CompileStatic` came after it; they are
@@ -219,8 +219,8 @@ threads, Gradle and Jenkins.
 
 Last verified on 2026-12-28 on Linux: fmt and clippy clean; `cargo test
 --workspace` 129 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 230 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 230 verified, 0 stale. Everything up to `b93271f` also
+`--always-collect`, and with the release build) 231 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 231 verified, 0 stale. Everything up to `b7b1813` also
 passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -278,8 +278,9 @@ Verified on 2026-12-22:
 - **`metaClass`, categories and other methods with the same name:** an added method and one of a
   category are used before those of Java classes from `--classpath`, and before static methods of
   Java that an object calls. One of a category for a `Class` is used before one that
-  `metaClass.static` added. Methods of the script, private methods and closures in maps are used
-  before those of categories, where Groovy often uses the category.
+  `metaClass.static` added. Closures in maps are used before methods of categories, and
+  private methods, also of the script, before those with the same parameters. Groovy uses the
+  ones of the category.
   Added methods of a superclass or interface are not tried if the class itself has added ones
   with this name that do not fit. Found on 2026-12-28, not fixed.
 - **Lists as arguments:** the items of a single list are not tried for methods that Groovy
@@ -520,6 +521,20 @@ licenses and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-29** — Methods of the script compete with those of categories: with `def f(Object x)`
+  in the script and `static f(Object self, String x)` in a category, `f('a')` calls the one of the
+  category. As in Groovy, the one that fits best wins, and the one of the script if both have the
+  same parameters. A method of a category also goes before a closure in a variable of the script.
+  `print` and `println` in a closure call those of its owner, which can be of a category, and
+  return `null`. Known cost: `f((Object) 'a')` is refused if a category has an `f` too, as for
+  other casts that choose between methods. New case `objects/category_scripts`; `0.1.25` gives
+  another result in 17 of its 27 lines. On Linux: fmt, clippy and `cargo doc` clean, 129 tests
+  passed, 231 of 231 cases passed with the debug and the release build, also with
+  `--always-collect` and with Java 17. The benchmarks are within 4 % of `0.1.25`, which is within
+  the noise. In `use`, a call takes about 0.15 µs longer if a category has a method with the same
+  name. The check for that is a function of its own (`is_in_category`), because it slowed
+  the loop that runs the code by about 10 % inside it. Not yet run in CI.
 
 - **2026-12-28** — Published `0.1.25` on GitHub and, from the same tag `v0.1.25`, on crates.io.
   The files of the draft were tried first: both programs passed 230 of 230 cases, the one for
