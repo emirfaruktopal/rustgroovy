@@ -106,7 +106,7 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `320bc39` is pushed. The first
+Groovy. Everything up to `8e5dcba` is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
 Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
 as a value, records and annotations such as `@CompileStatic` came after it; they are
@@ -140,8 +140,8 @@ also take the items of a list.
 So did `v0.1.24` (`0eab669`), in which the same is true for methods of categories.
 So did `v0.1.25` (`b93271f`), in which the methods that categories have for closures are found.
 So did `v0.1.26` (`bc8e577`), in which methods of the script compete with those of categories.
-Version `0.1.27`, in which classes use their own private methods first, and private methods and
-closures in maps give way to categories, is prepared but not tagged or published.
+So did `v0.1.27` (`8e5dcba`), in which classes use their own private methods first, and private
+methods and closures in maps give way to categories.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -223,7 +223,7 @@ threads, Gradle and Jenkins.
 Last verified on 2026-12-29 on Linux: fmt and clippy clean; `cargo test
 --workspace` 129 passed, 0 failed; `cargo conformance check` (also with
 `--always-collect`, and with the release build) 233 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 233 verified, 0 stale. Everything up to `320bc39` also
+`cargo conformance verify` 233 verified, 0 stale. Everything up to `8e5dcba` also
 passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -528,14 +528,19 @@ licenses and the name (0006), move to register bytecode in parts
 - Release `0.1.24` — done
 - Release `0.1.25` — done
 - Release `0.1.26` — done
-- Release `0.1.27` — prepared. Commit, tag `v0.1.27`, try the files of the draft, and publish
-  on GitHub and on crates.io are left. Then set `version` in `web/src/data/site.ts`.
+- Release `0.1.27` — done
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-29** — Published `0.1.27` on GitHub and, from the same tag `v0.1.27`, on crates.io.
+  The files of the draft were tried first: both programs passed 233 of 233 cases, the one for
+  Windows only in the workflow. The program installed from crates.io passed 233 of 233 cases,
+  and a small program that uses the library works. The website is set to offer `0.1.27` too.
+  Only documentation changed.
 
 - **2026-12-29** — Prepared version `0.1.27`: the version number, also of the ten parts, and the
   release notes, whose examples were tried with `0.1.26`, this version and Groovy. No code
