@@ -1,5 +1,27 @@
 # Changes
 
+## 0.1.28 (2026-12-29)
+
+Corrected to match Groovy. The result of scripts that add methods through `metaClass` to classes
+with private methods can change:
+
+- A method that `metaClass` adds does not replace a private one of the class with the same
+  parameters. If `A` has `private f(int x)`, then after `A.metaClass.f = { int x -> ... }` the
+  private one still runs, in the class and outside. Before, the added one ran. This is also so for
+  `metaClass.static`, enums, single objects and the private methods of a trait in its own code. An
+  added `getP()` is still used for the property `p`.
+- `{ 'added' }` accepts no argument or one. If the class has `private f()`, only `f(1)` calls the
+  added closure.
+
+Now refused: calling a private method of a superclass if `metaClass` added one to that class that
+fits the arguments better. In Groovy the result depends on whether the class was used before.
+Before, the private one ran.
+
+Now works: adding closures with the same name of which one has default values, as in
+`A.metaClass.f = { int x, int y = 2 -> ... }` and then `A.metaClass.f = { int x -> ... }`. As in
+Groovy, `f(1)` calls the second one and `f(1, 2)` the first. The same is true beside a method of the
+class with default values. Such calls were refused before.
+
 ## 0.1.27 (2026-12-29)
 
 Corrected to match Groovy. The result of scripts with private methods, categories or closures in
