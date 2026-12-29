@@ -106,7 +106,7 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `b7b1813` is pushed. The first
+Groovy. Everything up to `7167b71` is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
 Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
 as a value, records and annotations such as `@CompileStatic` came after it; they are
@@ -139,6 +139,8 @@ So did `v0.1.23` (`dacaa02`), in which methods that `metaClass` added compete wi
 also take the items of a list.
 So did `v0.1.24` (`0eab669`), in which the same is true for methods of categories.
 So did `v0.1.25` (`b93271f`), in which the methods that categories have for closures are found.
+Version `0.1.26`, in which methods of the script compete with those of categories, is prepared but
+not tagged or published.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -220,7 +222,7 @@ threads, Gradle and Jenkins.
 Last verified on 2026-12-28 on Linux: fmt and clippy clean; `cargo test
 --workspace` 129 passed, 0 failed; `cargo conformance check` (also with
 `--always-collect`, and with the release build) 231 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 231 verified, 0 stale. Everything up to `b7b1813` also
+`cargo conformance verify` 231 verified, 0 stale. Everything up to `7167b71` also
 passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -515,12 +517,21 @@ licenses and the name (0006), move to register bytecode in parts
 - Release `0.1.23` — done
 - Release `0.1.24` — done
 - Release `0.1.25` — done
+- Release `0.1.26` — prepared. Commit, tag `v0.1.26`, try the files of the draft, and publish
+  on GitHub and on crates.io are left. Then set `version` in `web/src/data/site.ts`.
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-29** — Prepared version `0.1.26`: the version number, also of the ten parts, and the
+  release notes, whose examples were tried with `0.1.25`, this version and Groovy. No code
+  changed. On Linux: fmt, clippy and `cargo doc` clean, 129 tests passed, 231 of 231 cases passed
+  with the debug and the release build, also with `--always-collect` and with Java 17, `cargo
+  conformance verify` found no stale record, and `cargo publish --workspace --dry-run` built all
+  eleven crates.
 
 - **2026-12-29** — Methods of the script compete with those of categories: with `def f(Object x)`
   in the script and `static f(Object self, String x)` in a category, `f('a')` calls the one of the
@@ -534,7 +545,7 @@ Newest first. Dates and hashes are from `git log`.
   `--always-collect` and with Java 17. The benchmarks are within 4 % of `0.1.25`, which is within
   the noise. In `use`, a call takes about 0.15 µs longer if a category has a method with the same
   name. The check for that is a function of its own (`is_in_category`), because it slowed
-  the loop that runs the code by about 10 % inside it. Not yet run in CI.
+  the loop that runs the code by about 10 % inside it. Passed on Linux and Windows in CI (`7167b71`).
 
 - **2026-12-28** — Published `0.1.25` on GitHub and, from the same tag `v0.1.25`, on crates.io.
   The files of the draft were tried first: both programs passed 230 of 230 cases, the one for

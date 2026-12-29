@@ -1,5 +1,20 @@
 # Changes
 
+## 0.1.26 (2026-12-29)
+
+Corrected to match Groovy. The result of scripts that use categories can change:
+
+- Methods of the script compete with those of categories, and the one that fits the arguments best
+  is called. With `def f(Object x)` in the script and `static f(Object self, String x)` in a
+  category, `f('a')` called the one of the script before. If both have the same parameters, the
+  one of the script is still called.
+- A method of a category is used before a closure in a variable of the script with the same name.
+- `print` and `println` find the methods of a category too. In a closure they return `null`, also
+  if the method of the category returns something.
+
+Now refused: `f((Object) 'a')` if the script and a category in use both have an `f`. It worked
+before, but a cast to `Object`, `Number` or an interface cannot choose between methods yet.
+
 ## 0.1.25 (2026-12-28)
 
 Corrected to match Groovy. The result of scripts that use categories can change:
