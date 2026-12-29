@@ -63,7 +63,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`, and `statics.txt`, the
   static members for static imports, by `statics.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 232 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 233 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `jvm`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -106,7 +106,7 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `7eb313c` is pushed. The first
+Groovy. Everything up to `aa76ec9` is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
 Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
 as a value, records and annotations such as `@CompileStatic` came after it; they are
@@ -220,8 +220,8 @@ threads, Gradle and Jenkins.
 
 Last verified on 2026-12-29 on Linux: fmt and clippy clean; `cargo test
 --workspace` 129 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 232 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 232 verified, 0 stale. Everything up to `7eb313c` also
+`--always-collect`, and with the release build) 233 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 233 verified, 0 stale. Everything up to `aa76ec9` also
 passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -283,9 +283,13 @@ Verified on 2026-12-22:
   same name are refused if the class is called, as in `B.f(1)`.
   Added methods of a superclass or interface are not tried if the class itself has added ones
   with this name that do not fit. Found on 2026-12-28, not fixed.
-- **Private methods:** if a class calls its own private method and a subclass has a public one
-  with the same name and parameters, that of the subclass runs. Groovy runs the private one. A
-  script may also have private and public methods with the same name, which Groovy's
+- **Private methods:** if a subclass has a public one with the same name, method closures called
+  by other code, inner classes, `++`, `--`, `for` and conditions use that instead of the private
+  one, and so does the code of a trait if the class that implements it has one. `super.f(1)` and
+  `[this]*.f(1)` find private methods that Groovy does not, and closures prefer one that fits
+  better to a wider one of a subclass. One that `metaClass` added replaces a private one with the
+  same parameters. After an unrelated addition to the class or in `use`, `[this]*.p` reads the
+  public getter. A script may have private and public methods with the same name, which Groovy's
   compiler rejects. Found on 2026-12-29, not fixed.
 - **Closures from `withDefault`:** `map.f(1)` does not call a closure that `withDefault` makes for
   the key `f`. Groovy does. Found on 2026-12-29, not fixed.
@@ -529,6 +533,18 @@ licenses and the name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-29** — The code of a class uses its own private methods before those of a subclass
+  with the same name, if they accept the arguments: `f(1)`, `this.f(1)`, `other.f(1)`, `p` for a
+  private `getP()`, operators and `this[1]`. Before, the public one of the subclass ran without
+  an error. As in Groovy, `f(1)` and `p` in a closure and `*.f(1)` still find that of the subclass,
+  and methods of categories compete with the private ones only. `call_direct` and `read_direct`
+  are for calls and reads that the code itself makes; `call_value` and `read_property` stay for
+  those of closures and the library. New case `objects/private_calls`. On Linux: fmt, clippy
+  and `cargo doc` clean, 129 tests passed, 233 of 233 cases passed with the debug and the release
+  build, also with `--always-collect` and with Java 17. The benchmarks are within 2 % of
+  `aa76ec9`; library calls in the code of a class take about 4 % longer in a loop that does
+  nothing else. Not yet run in CI.
+
 - **2026-12-29** — Private methods and closures in maps give way to categories, as in Groovy. A
   private method of a class or script loses to one of a category with the same parameters, and a
   closure in a map to every method of a category or of `metaClass` that accepts the arguments.
@@ -542,7 +558,7 @@ Newest first. Dates and hashes are from `git log`.
   benchmarks are within 4 % of `0.1.26`, which is within the noise. Closures in maps and methods
   of maps take about 8 % longer in loops that do nothing else. In `call_value`, maps look for
   added methods in their own arm: other orders of the same steps slowed all calls of closures by
-  about 10 %. Not yet run in CI.
+  about 10 %. Passed on Linux and Windows in CI (`aa76ec9`).
 
 - **2026-12-29** — Published `0.1.26` on GitHub and, from the same tag `v0.1.26`, on crates.io.
   The files of the draft were tried first: both programs passed 231 of 231 cases, the one for

@@ -152,6 +152,25 @@ impl Interpreter<'_> {
         }
     }
 
+    /// Reads `receiver.name` as the code that runs does it, with the private
+    /// getter of its class before that of a subclass. Groovy forgets this in
+    /// `use`, and for objects whose own metaclass changed.
+    pub(crate) fn read_direct(&mut self, receiver: Value, name: &str) -> Result<Value> {
+        let index = receiver
+            .as_instance(&self.state.heap)
+            .and_then(|object| object.class.index());
+        if let Some(index) = index
+            && let Some((class, method)) = self.private_getter(index, name)
+            && self.categories.is_empty()
+            && !self.has_own_additions(receiver)
+            && !self.has_added_getter(receiver, name)?
+        {
+            let top = self.stack.len();
+            return self.run_method(receiver, class, method, &[], top);
+        }
+        self.read_property(receiver, name)
+    }
+
     pub(crate) fn read_property(&mut self, receiver: Value, name: &str) -> Result<Value> {
         if receiver == Value::Script {
             return self.read_script_property(name);

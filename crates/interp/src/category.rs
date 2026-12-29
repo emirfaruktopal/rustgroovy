@@ -11,6 +11,7 @@ use rustgroovy_sema::hir::Returns;
 use crate::Interpreter;
 use crate::call::param_classes;
 use crate::meta::FIXED;
+use crate::object::MethodRef;
 
 /// A method that takes part in the choice while categories are in use.
 struct Rival<'a> {
@@ -78,7 +79,19 @@ impl<'a> Interpreter<'a> {
         name: &str,
         start: usize,
     ) -> Result<Option<Value>> {
-        self.call_category_in_order(receiver, name, start, true, false)
+        self.call_category_in_order(receiver, None, name, start, true, false)
+    }
+
+    /// Like `call_category`, but only these methods of the receiver compete.
+    pub(crate) fn call_category_beside(
+        &mut self,
+        receiver: Value,
+        own: &[MethodRef],
+        name: &str,
+        start: usize,
+        unpacked: bool,
+    ) -> Result<Option<Value>> {
+        self.call_category_in_order(receiver, Some(own), name, start, true, unpacked)
     }
 
     /// Like `call_category`, but with the items of a single list as the
@@ -102,7 +115,7 @@ impl<'a> Interpreter<'a> {
         }
         let items = items_of(self, list)?;
         self.with_args(&items, |this, start| {
-            this.call_category_in_order(receiver, name, start, true, true)
+            this.call_category_in_order(receiver, None, name, start, true, true)
         })
     }
 
@@ -123,7 +136,7 @@ impl<'a> Interpreter<'a> {
         };
         let has_own = matches!(name, "print" | "println")
             && has_method(&self.state.heap, closure, name, &self.stack[start..]);
-        match self.choose_category(closure, class, name, start, true)? {
+        match self.choose_category(closure, class, None, name, start, true)? {
             Some((index, method, _))
                 if has_own
                     || self.code(index).methods[method].function.params[0].class
@@ -149,6 +162,7 @@ impl<'a> Interpreter<'a> {
     fn call_category_in_order(
         &mut self,
         receiver: Value,
+        own: Option<&[MethodRef]>,
         name: &str,
         start: usize,
         last_wins: bool,
@@ -166,7 +180,7 @@ impl<'a> Interpreter<'a> {
             return Ok(None);
         };
         let Some((index, method, used)) =
-            self.choose_category(receiver, class, name, start, last_wins)?
+            self.choose_category(receiver, class, own, name, start, last_wins)?
         else {
             return Ok(None);
         };
@@ -195,6 +209,7 @@ impl<'a> Interpreter<'a> {
         &self,
         receiver: Value,
         class: Class,
+        own: Option<&[MethodRef]>,
         name: &str,
         start: usize,
         last_wins: bool,
@@ -234,10 +249,11 @@ impl<'a> Interpreter<'a> {
 
         if let Some((index, is_class)) = self.own_class(receiver) {
             let methods = self.methods(index, name, is_class);
+            let own = own.unwrap_or(&methods.own);
             // Static methods that a class declares, and private ones of traits
             // in their own code, are used whenever they accept the arguments.
             let mut first = Vec::new();
-            for &(owner, method) in &methods.own {
+            for &(owner, method) in own {
                 let code = &program.classes[owner];
                 let method = &code.methods[method];
                 if is_class && owner != index {
@@ -256,7 +272,7 @@ impl<'a> Interpreter<'a> {
             if !first.is_empty() && self.choose(&first, start)? != Choice::None {
                 return Ok(None);
             }
-            for &(index, method) in &methods.own {
+            for &(index, method) in own {
                 let code = &program.classes[index];
                 let method = &code.methods[method];
                 let function = &method.function;
@@ -391,7 +407,7 @@ impl<'a> Interpreter<'a> {
         if self.reads_from_text(receiver, name, &getter)? {
             return Err(Fault::illegal_argument("argument type mismatch"));
         }
-        self.call_category_in_order(receiver, &getter, self.stack.len(), false, false)
+        self.call_category_in_order(receiver, None, &getter, self.stack.len(), false, false)
     }
 
     /// Reads a property of a GString through a getter of a category that takes
@@ -413,7 +429,7 @@ impl<'a> Interpreter<'a> {
         }
         let text = self.text_of(receiver, false)?;
         self.kept.push(text);
-        self.call_category_in_order(text, &getter, self.stack.len(), false, false)
+        self.call_category_in_order(text, None, &getter, self.stack.len(), false, false)
     }
 
     /// Whether only the text of a GString has a property that this getter of a
@@ -500,7 +516,7 @@ impl<'a> Interpreter<'a> {
         let setter = format!("set{}", capitalized(name));
         let top = self.stack.len();
         self.stack.push(value);
-        let set = self.call_category_in_order(receiver, &setter, top, false, false);
+        let set = self.call_category_in_order(receiver, None, &setter, top, false, false);
         self.stack.truncate(top);
         let is_set = set?.is_some();
         let class = receiver.class(&self.state.heap);

@@ -204,8 +204,14 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
   `3.parseInt('5')`. Apache Groovy calls the one that fits the arguments best.
 - A method that a category has for a `Class` is used before one that `metaClass.static` added to
   the class. Apache Groovy calls the added one.
-- If a class calls its own private method and a subclass has a public one with the same name and
-  parameters, the one of the subclass is used. Apache Groovy uses the private one.
+- If a class has a private method and a subclass a public one with the same name, a method closure
+  (`this.&f`) that other code calls, an inner class, `++`, `--`, `for` and conditions use the one
+  of the subclass for objects of it. Apache Groovy uses the private one. This is also so for a
+  private method of a trait if the class that implements it has one with the same name.
+- Private methods are also found in a few places where Apache Groovy does not find them, such as
+  `super.f(1)`, and `[this]*.f(1)` for an object of a subclass.
+- A method that `metaClass` added to a class replaces a private one with the same parameters.
+  Apache Groovy keeps using the private one.
 - The closures that `withDefault` makes for a map are not called as methods, as in `map.f(1)`.
   Apache Groovy calls them.
 - If `metaClass` added methods with the same name to a class and to its superclass or interface,

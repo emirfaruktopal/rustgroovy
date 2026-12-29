@@ -12,7 +12,7 @@ use rustgroovy_sema::hir;
 use rustgroovy_sema::is_closure_method;
 use rustgroovy_stdlib::{call_method, sprintf};
 
-use crate::object::hook_variant;
+use crate::object::{MethodRef, hook_variant};
 use crate::{Interpreter, LINE_END, at};
 
 /// A method or closure and the parameters that receive the arguments.
@@ -55,7 +55,7 @@ impl<'a> Interpreter<'a> {
             let target = self
                 .static_beside_category(class, name)
                 .unwrap_or(self.this);
-            return self.call_value(target, name, start);
+            return self.call_direct(target, name, start);
         }
         if let Some(value) = self.call_category_in_closure(closure, name, start)? {
             return Ok(value);
@@ -93,7 +93,7 @@ impl<'a> Interpreter<'a> {
             return Ok(value);
         }
         if self.closure == Value::Null && self.class.is_some() {
-            return self.call_value(self.this, name, start);
+            return self.call_direct(self.this, name, start);
         }
         let functions = match self.class {
             Some(_) => Vec::new(),
@@ -553,7 +553,7 @@ impl<'a> Interpreter<'a> {
                         result => result,
                     };
                 }
-                this.call_value(owner, &method, start)
+                this.call_direct(owner, &method, start)
             }),
         }
     }
@@ -682,6 +682,53 @@ impl<'a> Interpreter<'a> {
             Choice::None => Ok(None),
             Choice::Ambiguous => self.refuse("calls that several closures accept equally well"),
         }
+    }
+
+    /// Calls `receiver.name(args)` as the code that runs does it. Private
+    /// methods of its class are used before those of a subclass, and only
+    /// compete with those of categories.
+    pub(crate) fn call_direct(
+        &mut self,
+        receiver: Value,
+        name: &str,
+        start: usize,
+    ) -> Result<Value> {
+        let own = receiver
+            .as_instance(&self.state.heap)
+            .and_then(|object| object.class.index())
+            .map_or(Vec::new(), |index| self.replaced_private(index, name));
+        if !own.is_empty()
+            && let Some(value) = self.call_private(receiver, &own, name, start)?
+        {
+            return Ok(value);
+        }
+        self.call_value(receiver, name, start)
+    }
+
+    fn call_private(
+        &mut self,
+        receiver: Value,
+        own: &[MethodRef],
+        name: &str,
+        start: usize,
+    ) -> Result<Option<Value>> {
+        let call = |this: &mut Self, start, unpacked| match this
+            .call_category_beside(receiver, own, name, start, unpacked)?
+        {
+            None => this.call_candidates(receiver, own, false, name, start, unpacked),
+            found => Ok(found),
+        };
+        if let Some(value) = call(self, start, false)? {
+            return Ok(Some(value));
+        }
+        let &[list] = &self.stack[start..] else {
+            return Ok(None);
+        };
+        if !list.is(&self.state.heap, Class::List) {
+            return Ok(None);
+        }
+        let items = rustgroovy_runtime::items_of(self, list)?;
+        self.with_args(&items, |this, start| call(this, start, true))
     }
 
     /// Calls `receiver.name(args)`.

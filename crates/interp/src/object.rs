@@ -20,7 +20,7 @@ use crate::names::{is_missing_property, is_not_writable};
 use crate::{Interpreter, default_value};
 
 /// A method as the number of its class and its own number there.
-type MethodRef = (usize, usize);
+pub(crate) type MethodRef = (usize, usize);
 
 /// A chosen constructor or method variant: its number and the parameters that
 /// get the arguments.
@@ -432,6 +432,24 @@ impl<'a> Interpreter<'a> {
             lookups.push((asked, methods.clone()));
         }
         methods
+    }
+
+    /// The private methods with this name of the class whose code runs, if the
+    /// class is a subclass of it that can have others with the name.
+    pub(crate) fn replaced_private(&self, index: usize, name: &str) -> Vec<MethodRef> {
+        let Some(sender) = self.class.filter(|&sender| sender != index) else {
+            return Vec::new();
+        };
+        let code = self.code(sender);
+        let methods = code.methods.iter().enumerate();
+        let private = methods.filter(|(_, method)| {
+            method.function.name == name && method.visibility == Visibility::Private
+        });
+        let found: Vec<_> = private.map(|(number, _)| (sender, number)).collect();
+        if found.is_empty() || !self.code(index).class.extends(code.class) {
+            return Vec::new();
+        }
+        found
     }
 
     fn find_methods(&self, index: usize, name: &str, only_static: bool) -> Vec<MethodRef> {
@@ -937,19 +955,41 @@ impl<'a> Interpreter<'a> {
 
     fn getter(&self, index: usize, name: &str, only_static: bool) -> Option<MethodRef> {
         let name = capitalized(name);
+        let get = self.methods(index, &format!("get{name}"), only_static);
+        // Most properties have no `isName()`, and there are only so many getters.
+        let is = self.look_up(
+            index,
+            &format!("is{name}"),
+            only_static,
+            !get.own.is_empty(),
+        );
+        self.choose_getter(&get.own, &is.own)
+    }
+
+    /// The private getter of the class whose code runs, before that of the
+    /// class, which is a subclass of it.
+    pub(crate) fn private_getter(&self, index: usize, name: &str) -> Option<MethodRef> {
+        if self.class.is_none_or(|sender| sender == index)
+            || self.declares(self.code(index).class, "getProperty")
+        {
+            return None;
+        }
+        let name = capitalized(name);
+        let get = self.replaced_private(index, &format!("get{name}"));
+        let is = self.replaced_private(index, &format!("is{name}"));
+        self.choose_getter(&get, &is)
+    }
+
+    fn choose_getter(&self, get: &[MethodRef], is: &[MethodRef]) -> Option<MethodRef> {
         let no_params = |&(c, m): &MethodRef| {
             let function = &self.code(c).methods[m].function;
             function.overloads.iter().any(Vec::is_empty)
         };
-        let get = self.methods(index, &format!("get{name}"), only_static);
-        let get = get.own.iter().copied().find(no_params);
-        // Most properties have no `isName()`, and there are only so many getters.
-        let is = self.look_up(index, &format!("is{name}"), only_static, get.is_some());
-        let is = is.own.iter().copied().filter(no_params).find(|&(c, m)| {
+        let is = is.iter().copied().filter(no_params).find(|&(c, m)| {
             let returns = self.code(c).methods[m].function.returns;
             returns == hir::Returns::Value(Class::PrimitiveBoolean)
         });
-        is.or(get)
+        is.or_else(|| get.iter().copied().find(no_params))
     }
 
     /// What reading a property of an object does, in the order of
@@ -960,7 +1000,8 @@ impl<'a> Interpreter<'a> {
         if name == "metaClass" || self.declares(own, "getProperty") {
             return Member::Other;
         }
-        if let Some((class, number)) = self.getter(index, name, false) {
+        let getter = self.private_getter(index, name);
+        if let Some((class, number)) = getter.or_else(|| self.getter(index, name, false)) {
             let class = self.code(class);
             let method = &class.methods[number];
             return match method.action {

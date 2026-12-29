@@ -182,7 +182,7 @@ impl Interpreter<'_> {
         start: usize,
     ) -> Result<Value> {
         if access != Access::Spread {
-            return self.call_value(object, name, start);
+            return self.call_direct(object, name, start);
         }
         let args = self.args(start);
         // Groovy forgets the casts after the first call.
@@ -328,7 +328,7 @@ impl Interpreter<'_> {
         }
         if self.own_class(left).is_some() || self.java_class(left).is_some() {
             return self.with_args(&[left, right], |this, start| {
-                this.call_value(left, op.method(), start + 1)
+                this.call_direct(left, op.method(), start + 1)
             });
         }
         self.with_args(&[left, right], |this, _| {
@@ -364,7 +364,9 @@ impl Interpreter<'_> {
     /// `object[index]`
     pub(crate) fn get_index(&mut self, object: Value, index: Value) -> Result<Value> {
         if self.own_class(object).is_some() || self.java_class(object).is_some() {
-            return self.invoke(object, "getAt", &[index]);
+            return self.with_args(&[index], |this, start| {
+                this.call_direct(object, "getAt", start)
+            });
         }
         get_at(self, object, index)
     }
@@ -372,7 +374,9 @@ impl Interpreter<'_> {
     /// `object[index] = value`
     pub(crate) fn put_index(&mut self, object: Value, index: Value, value: Value) -> Result<()> {
         if self.own_class(object).is_some() || self.java_class(object).is_some() {
-            return self.invoke(object, "putAt", &[index, value]).map(drop);
+            return self.with_args(&[index, value], |this, start| {
+                this.call_direct(object, "putAt", start).map(drop)
+            });
         }
         put_at(self, object, index, value)
     }

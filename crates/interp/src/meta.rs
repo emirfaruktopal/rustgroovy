@@ -719,6 +719,15 @@ impl Interpreter<'_> {
                 .any(|class| meta.classes.contains_key(class))
     }
 
+    /// Like `has_added`, but not for what was added above its class.
+    pub(crate) fn has_own_additions(&self, object: Value) -> bool {
+        let meta = &self.state.meta;
+        matches!(object, Value::Object(handle) if meta.objects.contains_key(&handle))
+            || object
+                .class(&self.state.heap)
+                .is_some_and(|class| meta.classes.contains_key(&class))
+    }
+
     /// Finds what `get` takes from what was added for the receiver: to the
     /// object itself, to its class, or to a class or interface above it, which
     /// `get` is told.

@@ -424,7 +424,7 @@ impl<'a> Interpreter<'a> {
                     let top = self.stack.len();
                     self.stack.extend_from_within(from..from + count);
                     let result = self.with_casts(&site.casts, top, |this| {
-                        this.call_value(receiver, site.name, top)
+                        this.call_direct(receiver, site.name, top)
                     });
                     let value = check!(result);
                     clean!();
@@ -514,7 +514,7 @@ impl<'a> Interpreter<'a> {
                     }
                     let value = match check!(self.read_text_category(receiver, property.name)) {
                         Some(value) => value,
-                        None => check!(self.read_property(receiver, property.name)),
+                        None => check!(self.read_direct(receiver, property.name)),
                     };
                     clean!();
                     register!(dst) = value;
@@ -525,7 +525,7 @@ impl<'a> Interpreter<'a> {
                     object,
                 } => {
                     let name = code.properties[property as usize].name;
-                    let read = |this: &mut Self, item| this.read_property(item, name);
+                    let read = |this: &mut Self, item| this.read_direct(item, name);
                     let value = check!(self.spread(register!(object), read));
                     clean!();
                     register!(dst) = value;
@@ -934,7 +934,13 @@ impl<'a> Interpreter<'a> {
     #[inline(never)]
     fn find_method(&self, index: usize, name: &str, args: usize) -> Option<&'a Function> {
         let methods = self.methods(index, name, false);
-        let [(class, number)] = methods.own[..] else {
+        let private = self.replaced_private(index, name);
+        let own = if private.is_empty() {
+            &methods.own
+        } else {
+            &private
+        };
+        let [(class, number)] = own[..] else {
             return None;
         };
         let class = self.code(class);
