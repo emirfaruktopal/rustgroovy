@@ -1,0 +1,7 @@
+{
+  "script_hash": "54fda7ddfd83d8c6",
+  "stdout": "MissingMethodException No signature of method: first for class: groovy.lang.MapWithDefault is applicable for argument types: (Integer, Integer) values: [1, 2]\ncall 1\ncall 2\ndynamic 3\nsafe [4, 5]\nnone null\n[spread 6]\nsize 7\n7\n[first, call, dynamic, safe, none, spread, size]\n[first, call, dynamic, safe, none, spread, size]\n-- other defaults\nMissingMethodException No signature of method: f for class: groovy.lang.MapWithDefault is applicable for argument types: (Integer) values: [1]\n[f:5]\nIllegalStateException no f\n[:]\na.b 1\ntree f 1\n-- closures\n[script 1, made other 2]\n[other]\n[made helper 1, made other 2]\n[helper, other]\nscript 3\nscript 4\n-- arguments\nMissingMethodException No signature of method: two for class: java.util.LinkedHashMap is applicable for argument types: (Integer) values: [1]\ntwo 1 2\ntwo 3 4\nNullPointerException null\nMissingMethodException No signature of method: text for class: java.util.LinkedHashMap is applicable for argument types: (Integer) values: [5]\ntext null\nMissingMethodException No signature of method: none for class: java.util.LinkedHashMap is applicable for argument types: (Integer) values: [6]\nMissingMethodException No signature of method: missing for class: java.lang.Integer is applicable for argument types: () values: []\nMissingMethodException No signature of method: two for class: java.util.LinkedHashMap is applicable for argument types: (Integer) values: [8]\nscript 9\nmap 9 10\n",
+  "ending": {
+    "status": "completed"
+  }
+}

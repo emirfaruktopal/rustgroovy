@@ -467,14 +467,7 @@ impl<'a> Interpreter<'a> {
             return Err(missing_method(self, value, name, &args));
         };
         if let ClosureKind::Code { index, .. } = closure.kind {
-            let args = self.stack.len() - start;
-            if !self.has_casts(start)
-                && let Some((function, shared)) = self.closure_at(value, start, args)
-            {
-                return self.run_closure(value, function, start, shared);
-            }
-            let function = &self.program.closures[index].function;
-            return self.call_code(value, function, start, name);
+            return self.call_code(value, index, start, name);
         }
         self.check_stack()?;
         self.stack.push(value);
@@ -591,11 +584,27 @@ impl<'a> Interpreter<'a> {
     fn call_code(
         &mut self,
         closure: Value,
-        function: &'a hir::Function,
+        index: usize,
         start: usize,
         name: &str,
     ) -> Result<Value> {
+        if let Some(value) = self.try_code(closure, index, start)? {
+            return Ok(value);
+        }
+        let own: Vec<_> = signatures(&self.program.closures[index].function).collect();
+        let args = self.args(start);
+        Err(missing_call(self, closure, &own, name, &args))
+    }
+
+    /// Runs the code of a closure if it takes the arguments.
+    fn try_code(&mut self, closure: Value, index: usize, start: usize) -> Result<Option<Value>> {
         let args = self.stack.len() - start;
+        if !self.has_casts(start)
+            && let Some((function, shared)) = self.closure_at(closure, start, args)
+        {
+            return self.run_closure(closure, function, start, shared).map(Some);
+        }
+        let function = &self.program.closures[index].function;
         let used = &function.overloads[0];
         let mut params = function.params.iter();
         if (args == used.len() || (args == 0 && used.len() == 1))
@@ -611,10 +620,14 @@ impl<'a> Interpreter<'a> {
                 }
                 _ => used,
             };
-            return self.run(function, used, start, closure, Value::Null);
+            return self
+                .run(function, used, start, closure, Value::Null)
+                .map(Some);
         }
         if let Some(used) = self.choose_params(function, start)? {
-            return self.run(function, used, start, closure, Value::Null);
+            return self
+                .run(function, used, start, closure, Value::Null)
+                .map(Some);
         }
         if let [list] = self.stack[start..]
             && list.is(&self.state.heap, Class::List)
@@ -625,16 +638,16 @@ impl<'a> Interpreter<'a> {
             self.stack.extend(items);
             if let Some(used) = self.choose_params(function, start)? {
                 self.check_unpacked(function, used, start)?;
-                return self.run(function, used, start, closure, Value::Null);
+                return self
+                    .run(function, used, start, closure, Value::Null)
+                    .map(Some);
             }
             self.stack.truncate(start);
         }
         if self.stack[start..] == [Value::Null] && !self.has_casts(start) {
             return Err(Fault::bare("java.lang.NullPointerException"));
         }
-        let own: Vec<_> = signatures(function).collect();
-        let args = self.args(start);
-        Err(missing_call(self, closure, &own, name, &args))
+        Ok(None)
     }
 
     /// Fails unless Java itself accepts the items of a list as the arguments.
@@ -829,8 +842,8 @@ impl<'a> Interpreter<'a> {
                 if let Some(value) = self.call_library_added(receiver, name, start)? {
                     return Ok(value);
                 }
-                if let Some(closure) = self.closure_in_map(receiver, name, start)? {
-                    return self.call_closure(closure, start, "doCall");
+                if let Some(value) = self.call_in_map(receiver, name, start)? {
+                    return Ok(value);
                 }
             }
             _ => {}
@@ -907,14 +920,22 @@ impl<'a> Interpreter<'a> {
             || self.has_category_method(name, Class::String)?)
     }
 
-    /// The closure in a map that acts as a method.
-    fn closure_in_map(&mut self, map: Value, name: &str, start: usize) -> Result<Option<Value>> {
+    /// Calls the closure in a map that acts as a method, if it takes the
+    /// arguments.
+    fn call_in_map(&mut self, map: Value, name: &str, start: usize) -> Result<Option<Value>> {
         if has_method(&self.state.heap, map, name, &self.stack[start..]) {
             return Ok(None);
         }
         let key = self.state.heap.string(name);
-        let value = map_get(self, map, key)?;
-        Ok(value.filter(|value| value.is(&self.state.heap, Class::Closure)))
+        let value = match map_get(self, map, key)? {
+            Some(value) => value,
+            None => self.with_args(&[key], |this, _| call_method(this, map, "get", &[key]))?,
+        };
+        match value.as_closure(&self.state.heap).map(|code| &code.kind) {
+            Some(&ClosureKind::Code { index, .. }) => self.try_code(value, index, start),
+            Some(_) => self.call_closure(value, start, "doCall").map(Some),
+            None => Ok(None),
+        }
     }
 
     pub(crate) fn functions_named(&self, name: &str) -> Vec<usize> {
@@ -1001,11 +1022,8 @@ impl<'a> Interpreter<'a> {
         if has_method(&self.state.heap, target, name, &self.stack[start..]) {
             return self.call_value(target, name, start).map(Some);
         }
-        if !only_delegate
-            && target.is(&self.state.heap, Class::Map)
-            && let Some(closure) = self.closure_in_map(target, name, start)?
-        {
-            return self.call_closure(closure, start, "doCall").map(Some);
+        if !only_delegate && target.is(&self.state.heap, Class::Map) {
+            return self.call_in_map(target, name, start);
         }
         Ok(None)
     }

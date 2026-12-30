@@ -63,7 +63,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`, and `statics.txt`, the
   static members for static imports, by `statics.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 235 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 236 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `jvm`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -226,8 +226,8 @@ threads, Gradle and Jenkins.
 
 Last verified on 2026-12-30 on Linux: fmt and clippy clean; `cargo test
 --workspace` 129 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 235 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 235 verified, 0 stale. Everything up to `739dabc` also
+`--always-collect`, and with the release build) 236 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 236 verified, 0 stale. Everything up to `739dabc` also
 passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -306,8 +306,11 @@ Verified on 2026-12-22:
   implements a trait calls its private method instead of an added one. A call of a private method
   of a superclass is refused if one that `metaClass` added to that fits better. Found on
   2026-12-29 and 2026-12-30, not fixed.
-- **Closures from `withDefault`:** `map.f(1)` does not call a closure that `withDefault` makes for
-  the key `f`. Groovy does. Found on 2026-12-29, not fixed.
+- **Closures in maps:** `map.f(1)` uses a method that `metaClass` added to the interface `Map`
+  before the closure under the key `f`; Groovy calls the closure. Curried closures and method
+  closures in a map are called without checking that they take the arguments, so the exception
+  names them instead of the map, and `map.with { f(1) }` does not go on to a function `f` of the
+  script. Found on 2026-12-30, not fixed.
 - **Lists as arguments:** the items of a single list are not tried for methods that Groovy
   itself has, such as `x.hashCode([])`. Groovy calls them. So a category that has
   `replace(String self, String a, String b)` is used for `"$x".replace(['a', 'b'])`, but not in
@@ -550,6 +553,17 @@ licenses and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-30** — `map.f(1)` calls the closure that `withDefault` makes for the key `f`, which is
+  also stored in the map, as in Groovy. This is so in closures whose delegate or owner is such a
+  map, too. A closure in any map only counts as a method if it takes the arguments: otherwise
+  `map.with { f(1) }` goes on to a function `f` of the script, and the exception names `f` and the
+  class of the map instead of `doCall` and the closure. `closure_in_map` became `call_in_map`, and
+  `try_code` is the part of `call_code` that runs a closure or finds that it does not fit. New case
+  `objects/map_closures`. On Linux: fmt, clippy and `cargo doc` clean, 129 tests passed, 236 of
+  236 cases passed with the debug and the release build, also with `--always-collect` and with
+  Java 17, and `cargo conformance verify` found no stale record. Loops of calls of closures, also
+  of those in maps, are as fast as in `0.1.29`. Not yet run in CI.
 
 - **2026-12-30** — Published `0.1.29` on GitHub and, from the same tag `v0.1.29`, on crates.io.
   The files of the draft were tried first: both programs passed 235 of 235 cases, the one for
