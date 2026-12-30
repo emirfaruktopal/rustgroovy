@@ -1,5 +1,24 @@
 # Changes
 
+## 0.1.31 (2026-12-30)
+
+Corrected to match Groovy. The result of scripts with traits that have fields, or with several
+traits, can change without an error:
+
+- The fields of a trait get their first values after the fields and the initializers of the class.
+  With `trait T { static size = 5 }`, `class A implements T { static { size = 9 } }` leaves
+  `A.size` at `5`, and the block sees `null` if it reads `size`. Before, the result was `9`. The
+  same is true for fields that are not static and `{ }` blocks. A constructor still runs last, so
+  set such fields there.
+- Static final fields of a trait have their values before the `static { }` blocks of the class,
+  but after its static fields. In an enum, they have them before the constants are made.
+- With several traits, the fields of the last one get their values first, and those of a trait
+  before the ones of the trait that it extends. The final fields of a trait come before its
+  others, ordered by name.
+- The same order decides which method a class gets. With `trait C extends A`, a class that
+  `implements C, A` has the method of `A` if both have one. Before, it had the one of `C`. A trait
+  that `extends A implements B` prefers the method of `A`; before, it preferred the one of `B`.
+
 ## 0.1.30 (2026-12-30)
 
 Corrected to match Groovy:

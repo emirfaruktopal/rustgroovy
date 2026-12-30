@@ -106,7 +106,7 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `1a0f9f7` is pushed. The first
+Groovy. Everything up to `2b8eda6` is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
 Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
 as a value, records and annotations such as `@CompileStatic` came after it; they are
@@ -148,6 +148,8 @@ So did `v0.1.29` (`739dabc`), in which the code of a class uses declared methods
 `metaClass` added to a subclass.
 So did `v0.1.30` (`1a0f9f7`), in which the closures that `withDefault` makes can be called as
 methods.
+Version `0.1.31`, in which the fields of traits get their values when they do in Groovy, is
+prepared but not tagged or published.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -229,7 +231,7 @@ threads, Gradle and Jenkins.
 Last verified on 2026-12-30 on Linux: fmt and clippy clean; `cargo test
 --workspace` 129 passed, 0 failed; `cargo conformance check` (also with
 `--always-collect`, and with the release build) 237 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 237 verified, 0 stale. Everything up to `1a0f9f7` also
+`cargo conformance verify` 237 verified, 0 stale. Everything up to `2b8eda6` also
 passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -557,12 +559,21 @@ licenses and the name (0006), move to register bytecode in parts
 - Release `0.1.28` — done
 - Release `0.1.29` — done
 - Release `0.1.30` — done
+- Release `0.1.31` — prepared. Commit, tag `v0.1.31`, try the files of the draft, and publish
+  on GitHub and on crates.io are left. Then set `version` in `web/src/data/site.ts`.
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-30** — Prepared version `0.1.31`: the version number, also of the ten parts, and the
+  release notes, whose examples were tried with `0.1.30`, this version and Groovy. No code
+  changed. On Linux: fmt, clippy and `cargo doc` clean, 129 tests passed, 237 of 237 cases passed
+  with the debug and the release build, also with `--always-collect` and with Java 17, `cargo
+  conformance verify` found no stale record, and `cargo publish --workspace --dry-run` built all
+  eleven crates.
 
 - **2026-12-30** — The fields of traits get their first values when they do in Groovy, for static
   and other fields: after the fields and the initializers of the class, so that an initializer
@@ -576,7 +587,7 @@ Newest first. Dates and hashes are from `git log`.
   `objects/trait_order`. On Linux: fmt, clippy and `cargo doc` clean, 129 tests passed, 237 of
   237 cases passed with the debug and the release build, also with `--always-collect` and with
   Java 17, and `cargo conformance verify` found no stale record. The speed was not measured,
-  because only the order of code changed. Not yet run in CI.
+  because only the order of code changed. Passed on Linux and Windows in CI (`2b8eda6`).
 
 - **2026-12-30** — Published `0.1.30` on GitHub and, from the same tag `v0.1.30`, on crates.io.
   The files of the draft were tried first: both programs passed 236 of 236 cases, the one for
