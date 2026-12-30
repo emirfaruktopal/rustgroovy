@@ -35,6 +35,9 @@ pub(crate) struct Info {
     captured: Vec<(String, Class, bool)>,
 }
 
+/// Whether a field is final, its declaration and its first value.
+type FirstValue<'d> = (bool, &'d ast::Variable, &'d ast::Expr);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum State {
     New,
@@ -902,21 +905,10 @@ impl Resolver<'_> {
         self.context.initializes = true;
         self.scope = self.new_scope(&blocks_captured(decl, false));
         let mut statements = Vec::new();
-        for member in &decl.members {
-            if let Member::Field {
-                modifiers,
-                variable,
-                ..
-            } = member
-                && !modifiers.is_static
-                && decl.kind != ClassKind::Interface
-                && let Some(value) = &variable.value
-            {
-                let field = self.own_field(index, &variable.name);
-                statements.push(self.field_value(field, value, variable.span)?);
-            }
-        }
+        let (copied, own) = self.fields_with_values(decl, false);
+        self.field_values(index, own, &mut statements)?;
         self.blocks(decl, false, &mut statements)?;
+        self.field_values(index, copied, &mut statements)?;
         self.classes[index].initializer = hir::Body {
             number: 0,
             slots: self.scope.slots(),
@@ -931,6 +923,15 @@ impl Resolver<'_> {
         self.context.initializes = true;
         self.scope = self.new_scope(&blocks_captured(decl, true));
         let mut statements = Vec::new();
+        // In Groovy, the final fields of traits come between the fields and the
+        // blocks of a class, in reverse, but before everything in an enum.
+        let (copied, own) = self.fields_with_values(decl, true);
+        let (mut finals, others): (Vec<_>, Vec<_>) =
+            copied.into_iter().partition(|(is_final, ..)| *is_final);
+        finals.reverse();
+        if decl.kind == ClassKind::Enum {
+            self.field_values(index, std::mem::take(&mut finals), &mut statements)?;
+        }
         for (number, constant) in decl.constants.iter().enumerate() {
             let span = constant.span;
             let args = self.expressions(&constant.args)?;
@@ -955,20 +956,10 @@ impl Resolver<'_> {
                 span,
             }));
         }
-        for member in &decl.members {
-            if let Member::Field {
-                modifiers,
-                variable,
-                ..
-            } = member
-                && (modifiers.is_static || decl.kind == ClassKind::Interface)
-                && let Some(value) = &variable.value
-            {
-                let field = self.own_field(index, &variable.name);
-                statements.push(self.field_value(field, value, variable.span)?);
-            }
-        }
+        self.field_values(index, own, &mut statements)?;
+        self.field_values(index, finals, &mut statements)?;
         self.blocks(decl, true, &mut statements)?;
+        self.field_values(index, others, &mut statements)?;
         self.classes[index].static_initializer = hir::Body {
             number: 0,
             slots: self.scope.slots(),
@@ -977,20 +968,45 @@ impl Resolver<'_> {
         Ok(())
     }
 
-    /// Gives a field its first value.
-    fn field_value(
+    /// The fields that are declared with a value: those that come from traits,
+    /// and the others.
+    fn fields_with_values<'d>(
+        &self,
+        decl: &'d ast::Class,
+        of_class: bool,
+    ) -> (Vec<FirstValue<'d>>, Vec<FirstValue<'d>>) {
+        let fields = decl.members.iter().filter_map(|member| match member {
+            Member::Field {
+                modifiers,
+                variable,
+                ..
+            } => {
+                let is_static = modifiers.is_static || decl.kind == ClassKind::Interface;
+                let value = variable.value.as_ref()?;
+                (is_static == of_class).then_some((modifiers.is_final, variable, value))
+            }
+            _ => None,
+        });
+        fields.partition(|(_, variable, _)| self.trait_fields.contains_key(&variable.span))
+    }
+
+    /// Gives fields their first values.
+    fn field_values(
         &mut self,
-        field: Option<(Variable, bool)>,
-        value: &ast::Expr,
-        span: Span,
-    ) -> Result<Stmt> {
-        let Some((field, _)) = field else {
-            return invalid("this field does not exist", span);
-        };
-        let value = self.expression(value)?;
-        let span = span.to(value.span);
-        let kind = ExprKind::Assign(field, Box::new(value));
-        Ok(Stmt::Expr(Expr { kind, span }))
+        index: usize,
+        fields: Vec<FirstValue<'_>>,
+        out: &mut Vec<Stmt>,
+    ) -> Result<()> {
+        for (_, variable, value) in fields {
+            let Some((field, _)) = self.own_field(index, &variable.name) else {
+                return invalid("this field does not exist", variable.span);
+            };
+            let value = self.expression(value)?;
+            let span = variable.span.to(value.span);
+            let kind = ExprKind::Assign(field, Box::new(value));
+            out.push(Stmt::Expr(Expr { kind, span }));
+        }
+        Ok(())
     }
 
     /// Resolves the initializer blocks.

@@ -236,6 +236,8 @@ impl Parser<'_> {
         let mut superclass = None;
         let mut interfaces = Vec::new();
         loop {
+            // Like Groovy, a trait has the one after `extends` last.
+            let mut at = interfaces.len();
             let list = if self.eat_keyword(Keyword::Extends) {
                 if kind == ClassKind::Class && superclass.is_none() {
                     superclass = Some(self.type_ref()?);
@@ -243,6 +245,7 @@ impl Parser<'_> {
                 }
                 matches!(kind, ClassKind::Interface | ClassKind::Trait)
             } else if self.eat_keyword(Keyword::Implements) {
+                at = 0;
                 kind != ClassKind::Interface
             } else {
                 break;
@@ -252,9 +255,10 @@ impl Parser<'_> {
             if !list || (!interfaces.is_empty() && kind != ClassKind::Trait) {
                 return Err(self.unexpected());
             }
-            interfaces.push(self.type_ref()?);
+            interfaces.insert(at, self.type_ref()?);
             while self.eat(Symbol::Comma) {
-                interfaces.push(self.type_ref()?);
+                at += 1;
+                interfaces.insert(at, self.type_ref()?);
             }
         }
         if self.name_ahead(0) == Some("permits") {

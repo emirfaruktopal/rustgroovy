@@ -63,7 +63,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`, and `statics.txt`, the
   static members for static imports, by `statics.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 236 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 237 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `jvm`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -228,8 +228,8 @@ threads, Gradle and Jenkins.
 
 Last verified on 2026-12-30 on Linux: fmt and clippy clean; `cargo test
 --workspace` 129 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 236 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 236 verified, 0 stale. Everything up to `1a0f9f7` also
+`--always-collect`, and with the release build) 237 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 237 verified, 0 stale. Everything up to `1a0f9f7` also
 passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -278,8 +278,11 @@ Verified on 2026-12-22:
   (found on 2026-12-25), and the "Possible solutions" of a missing property do not name added
   ones (found on 2026-12-26). Not fixed.
 - **Static initializers:** if they throw while `metaClass` is changed, the exception is thrown
-  here, while Groovy goes on. Those of a trait run before the ones of the class that implements
-  it, but after them in Groovy. Found on 2026-12-26, not fixed.
+  here, while Groovy goes on. Found on 2026-12-26, not fixed. A trait with a `static { }` block
+  is refused.
+- **Fields of traits:** if a trait has fields whose names only differ in the case of the first
+  letter, such as `q` and `Q`, a string such as `"Q$q"` in the value of one has the text `Qnull`
+  here, but the field is null in Groovy. Found on 2026-12-30, not fixed.
 - **Properties of a class:** `package`, `record`, `modifiers`, `enumConstants`, `properties`,
   `methods` and other parts of reflection are refused. So are `superclass` and `interfaces` of
   library classes and arrays, whose classes above are only known in part here, and
@@ -560,6 +563,20 @@ licenses and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-30** — The fields of traits get their first values when they do in Groovy, for static
+  and other fields: after the fields and the initializers of the class, so that an initializer
+  sees null and what it assigns is replaced. Traits come in reverse, and each before those that it
+  extends. The final fields of a trait come first, ordered by name; static ones are in reverse,
+  between the static fields and the blocks of the class, or before the constants of an enum. The
+  same order of traits decides which method a class gets: with `trait C extends A`, a class that
+  `implements C, A` now has the method of `A`, and a trait that `extends A implements B` prefers
+  `A`. Before, these scripts gave other results without an error. The parser puts the trait after
+  `extends` last, `traits.rs` orders the copies, and `class.rs` the values. New case
+  `objects/trait_order`. On Linux: fmt, clippy and `cargo doc` clean, 129 tests passed, 237 of
+  237 cases passed with the debug and the release build, also with `--always-collect` and with
+  Java 17, and `cargo conformance verify` found no stale record. The speed was not measured,
+  because only the order of code changed. Not yet run in CI.
 
 - **2026-12-30** — Published `0.1.30` on GitHub and, from the same tag `v0.1.30`, on crates.io.
   The files of the draft were tried first: both programs passed 236 of 236 cases, the one for

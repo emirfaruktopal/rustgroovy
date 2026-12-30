@@ -2,7 +2,7 @@
 //! implements it, and the trait itself is an interface with its abstract
 //! methods.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use rustgroovy_ast::{self as ast, ClassKind, Member};
 use rustgroovy_diagnostics::{Diagnostic, Span};
@@ -72,8 +72,8 @@ fn as_interface(class: &ast::Class) -> Result<ast::Class> {
 }
 
 /// A class with the fields and methods of the traits that it implements,
-/// after its own. A later trait replaces the methods of an earlier one, and
-/// the class's own methods replace those of its traits.
+/// after its own. The methods of a later trait come before those of an earlier
+/// one, and the class's own methods before those of its traits.
 fn with_traits(
     class: &ast::Class,
     traits: &HashMap<&str, &ast::Class>,
@@ -86,16 +86,12 @@ fn with_traits(
         }
     }
     let mut applied = Vec::new();
-    for ty in &class.interfaces {
-        if let Some(&found) = traits.get(ty.name.as_str()) {
-            add_trait(found, traits, &mut applied, &mut Vec::new())?;
-        }
-    }
+    add_traits(&class.interfaces, traits, &mut applied, &mut Vec::new())?;
     if applied.is_empty() {
         return Ok(class);
     }
 
-    let own_methods: HashSet<Signature> = class
+    let mut methods: HashSet<Signature> = class
         .members
         .iter()
         .filter_map(|member| match member {
@@ -111,9 +107,13 @@ fn with_traits(
             _ => None,
         })
         .collect();
+    // Groovy gives the final fields of each trait their values first, in the
+    // order of their names.
     let mut copied_fields = Vec::new();
-    let mut copied_methods: Vec<(Signature, Member)> = Vec::new();
+    let mut copied_methods = Vec::new();
     for found in applied {
+        let mut final_fields = BTreeMap::new();
+        let mut other_fields = Vec::new();
         let names: Vec<String> = found
             .members
             .iter()
@@ -124,58 +124,66 @@ fn with_traits(
             .collect();
         for member in &found.members {
             match member {
-                Member::Field { variable, .. } => {
+                Member::Field {
+                    modifiers,
+                    variable,
+                    ..
+                } => {
                     if field_names.contains(&variable.name.as_str()) {
                         let feature = "a field of a trait that the class or another trait also has";
                         return unsupported(feature, variable.span);
                     }
                     field_names.push(&variable.name);
                     fields.insert(variable.span, names.clone());
-                    copied_fields.push(member.clone());
+                    if modifiers.is_final {
+                        final_fields.insert(&variable.name, member.clone());
+                    } else {
+                        other_fields.push(member.clone());
+                    }
                 }
                 Member::Method(_, function) if function.body.is_some() => {
                     let key = signature(function);
-                    if own_methods.contains(&key) {
-                        continue;
+                    if methods.insert(key) {
+                        fields.insert(function.name_span, names.clone());
+                        copied_methods.push(member.clone());
                     }
-                    fields.insert(function.name_span, names.clone());
-                    copied_methods.retain(|(other, _)| *other != key);
-                    copied_methods.push((key, member.clone()));
                 }
                 _ => {}
             }
         }
+        copied_fields.extend(final_fields.into_values());
+        copied_fields.extend(other_fields);
         class.names.extend(found.names.iter().cloned());
     }
     class.members.extend(copied_fields);
-    class
-        .members
-        .extend(copied_methods.into_iter().map(|(_, member)| member));
+    class.members.extend(copied_methods);
     Ok(class)
 }
 
-/// Adds a trait after the traits that it extends.
-fn add_trait<'a>(
-    found: &'a ast::Class,
+/// Adds the traits among these interfaces, the last one first, and after each
+/// the traits that it extends.
+fn add_traits<'a>(
+    interfaces: &[ast::TypeRef],
     traits: &HashMap<&str, &'a ast::Class>,
     applied: &mut Vec<&'a ast::Class>,
     path: &mut Vec<&'a str>,
 ) -> Result<()> {
-    if path.contains(&found.name.as_str()) {
-        let message = format!("the trait {} extends itself", found.name);
-        return Err(Diagnostic::invalid(message, found.name_span));
-    }
-    if applied.iter().any(|other| std::ptr::eq(*other, found)) {
-        return Ok(());
-    }
-    path.push(&found.name);
-    for ty in &found.interfaces {
-        if let Some(&above) = traits.get(ty.name.as_str()) {
-            add_trait(above, traits, applied, path)?;
+    for ty in interfaces.iter().rev() {
+        let Some(&found) = traits.get(ty.name.as_str()) else {
+            continue;
+        };
+        if path.contains(&found.name.as_str()) {
+            let message = format!("the trait {} extends itself", found.name);
+            return Err(Diagnostic::invalid(message, found.name_span));
         }
+        if applied.iter().any(|other| std::ptr::eq(*other, found)) {
+            continue;
+        }
+        applied.push(found);
+        path.push(&found.name);
+        add_traits(&found.interfaces, traits, applied, path)?;
+        path.pop();
     }
-    path.pop();
-    applied.push(found);
     Ok(())
 }
 
