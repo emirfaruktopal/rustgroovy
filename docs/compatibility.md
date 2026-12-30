@@ -219,10 +219,12 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
 - If an object has a `metaClass` of its own, methods added to its class before replace private static
   ones with the same parameters also in the code of the class. The code of a class that implements a
   trait uses a private method of that instead of an added one. Apache Groovy does neither.
-- `map.f(1)` uses a method that `metaClass` added to `Map` before a closure in the map. Apache
-  Groovy calls the closure. If a curried closure or a method closure in a map does not take the
-  arguments, the exception names that closure instead of the map, and a method of the script with
-  this name is not tried in `map.with { f(1) }`.
+- `map.f(1)` uses a method that `metaClass` added to `Map` or `Object` before a closure in the map.
+  Apache Groovy does the same if the script used no map of this class before the addition, and
+  calls the closure otherwise. A method added to `Cloneable` is not found for maps. If a curried
+  closure or a method closure in a map does not take the arguments, the exception names that
+  closure instead of the map, and a method of the script with this name is not tried in
+  `map.with { f(1) }`.
 - If `metaClass` added methods with the same name to a class and to its superclass or interface,
   those of the superclass are not used for arguments that only they accept.
 - After `metaClass.static` added `getX` for a static property `x`, `Name.@x` still reads the

@@ -308,11 +308,15 @@ Verified on 2026-12-22:
   implements a trait calls its private method instead of an added one. A call of a private method
   of a superclass is refused if one that `metaClass` added to that fits better. Found on
   2026-12-29 and 2026-12-30, not fixed.
-- **Closures in maps:** `map.f(1)` uses a method that `metaClass` added to the interface `Map`
-  before the closure under the key `f`; Groovy calls the closure. Curried closures and method
-  closures in a map are called without checking that they take the arguments, so the exception
-  names them instead of the map, and `map.with { f(1) }` does not go on to a function `f` of the
-  script. Found on 2026-12-30, not fixed.
+- **Closures in maps:** `map.f(1)` uses a method that `metaClass` added to a class or interface
+  above that of the map, such as `Map` or `Object`, before the closure under the key `f`. Groovy
+  does so too, unless the script used a map of the same class before the addition, for example in
+  `[a: 1].size()`: then it calls the closure. Which classes were used is not known here, and
+  calling the closure first would break scripts that add methods at the start, so this stays as
+  it is. Measured on 2026-12-30. A method added to `Cloneable` is not found for maps. Curried
+  closures and method closures in a map are called without checking that they take the arguments,
+  so the exception names them instead of the map, and `map.with { f(1) }` does not go on to a
+  function `f` of the script. Found on 2026-12-30, not fixed.
 - **Lists as arguments:** the items of a single list are not tried for methods that Groovy
   itself has, such as `x.hashCode([])`. Groovy calls them. So a category that has
   `replace(String self, String a, String b)` is used for `"$x".replace(['a', 'b'])`, but not in
