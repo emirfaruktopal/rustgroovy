@@ -212,8 +212,10 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
   `super.f(1)`, and `[this]*.f(1)` for an object of a subclass.
 - A closure in the code of a class does not find a private method that a subclass has with the same
   name, but the one of the class. Apache Groovy uses the one of the subclass for objects of it.
-- The code of a class uses a method that `metaClass` added to a subclass, or to an object of one,
-  instead of its own with the same parameters. Apache Groovy only does so in closures.
+- The code of a class that implements a trait, and of inner classes, uses a method that `metaClass`
+  added to a subclass of the class instead of the declared one. Apache Groovy uses the declared one.
+- If a class has a `methodMissing` and a method whose parameters do not fit, the code of its
+  superclass calls a fitting one that `metaClass` added. Apache Groovy calls `methodMissing`.
 - If an object has a `metaClass` of its own, methods added to its class before replace private static
   ones with the same parameters also in the code of the class. The code of a class that implements a
   trait uses a private method of that instead of an added one. Apache Groovy does neither.

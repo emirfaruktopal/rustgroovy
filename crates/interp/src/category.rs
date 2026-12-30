@@ -307,8 +307,10 @@ impl<'a> Interpreter<'a> {
                 }
             }
         }
-        for (above, params) in self.added_params(receiver, name)? {
-            self.add_rival(&mut rivals, None, above, params)?;
+        if own.is_none() {
+            for (above, params) in self.added_params(receiver, name)? {
+                self.add_rival(&mut rivals, None, above, params)?;
+            }
         }
         let is_alone = rivals.iter().all(|rival| rival.category.is_some());
         if is_alone && !has_library_method(class, name) {

@@ -644,7 +644,7 @@ impl<'a> Interpreter<'a> {
 
     /// Whether a class or a class or interface above it declares this method of
     /// `GroovyObject`, which records are not. This is cheaper than finding it.
-    fn declares(&self, class: Class, name: &str) -> bool {
+    pub(crate) fn declares(&self, class: Class, name: &str) -> bool {
         if is_record(class) {
             return false;
         }
@@ -745,7 +745,12 @@ impl<'a> Interpreter<'a> {
     }
 
     /// Calls a method that Groovy has for every object or class.
-    fn call_library(&mut self, receiver: Value, name: &str, start: usize) -> Result<Value> {
+    pub(crate) fn call_library(
+        &mut self,
+        receiver: Value,
+        name: &str,
+        start: usize,
+    ) -> Result<Value> {
         if let Some(value) = self.print_call(name, start)? {
             return Ok(value);
         }
@@ -1252,6 +1257,18 @@ impl<'a> Interpreter<'a> {
         if self.write_added(receiver, name, value, &has_own)? {
             return Ok(true);
         }
+        self.write_declared(receiver, index, is_class, name, value)
+    }
+
+    /// Like `write_member`, but without what `metaClass` added.
+    pub(crate) fn write_declared(
+        &mut self,
+        receiver: Value,
+        index: usize,
+        is_class: bool,
+        name: &str,
+        value: Value,
+    ) -> Result<bool> {
         if self.is_only_read(index, name, is_class) {
             return self.write_missing(receiver, index, is_class, name, value);
         }

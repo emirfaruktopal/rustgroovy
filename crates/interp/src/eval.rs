@@ -257,7 +257,7 @@ impl Interpreter<'_> {
     pub(crate) fn set_named(&mut self, object: Value, name: Value, value: Value) -> Result<()> {
         let name = self.name_of(name);
         self.check_receiver(object)?;
-        self.write_property(object, &name, value)
+        self.write_direct(object, &name, value)
     }
 
     /// The items of `*value`.

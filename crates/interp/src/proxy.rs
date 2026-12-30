@@ -54,12 +54,20 @@ impl Interpreter<'_> {
         .collect()
     }
 
+    /// Refuses casts whose class `arguments` does not tell.
+    pub(crate) fn check_casts(&self, start: usize) -> Result<()> {
+        let mut casts = self.casts.iter().filter(|(at, _)| *at >= start);
+        if casts.any(|(_, class)| class.is_abstract()) {
+            return self.refuse("a cast that chooses between several methods");
+        }
+        Ok(())
+    }
+
     /// Chooses among methods with these parameters for the arguments from
     /// `start` on.
     pub(crate) fn choose(&self, params: &[&[Class]], start: usize) -> Result<Choice> {
-        let mut casts = self.casts.iter().filter(|(at, _)| *at >= start);
-        if params.len() > 1 && casts.any(|(_, class)| class.is_abstract()) {
-            return self.refuse("a cast that chooses between several methods");
+        if params.len() > 1 {
+            self.check_casts(start)?;
         }
         let choice = self.choose_for(params, &self.arguments(start))?;
         if let Choice::Method(index) = choice

@@ -685,30 +685,64 @@ impl<'a> Interpreter<'a> {
     }
 
     /// Calls `receiver.name(args)` as the code that runs does it. Private
-    /// methods of its class are used before those of a subclass, and only
-    /// compete with those of categories.
+    /// methods of its class are used before those of a subclass, and for
+    /// objects of a subclass all methods before those that `metaClass` added.
+    /// They only compete with those of categories.
     pub(crate) fn call_direct(
         &mut self,
         receiver: Value,
         name: &str,
         start: usize,
     ) -> Result<Value> {
-        let own = receiver
+        let index = receiver
             .as_instance(&self.state.heap)
-            .and_then(|object| object.class.index())
-            .map_or(Vec::new(), |index| self.replaced_private(index, name));
-        if !own.is_empty()
-            && let Some(value) = self.call_private(receiver, &own, name, start)?
-        {
-            return Ok(value);
+            .and_then(|object| object.class.index());
+        if let Some(index) = index {
+            let own = self.replaced_private(index, name);
+            if !own.is_empty()
+                && let Some(value) = self.call_own(receiver, &own, false, name, start)?
+            {
+                return Ok(value);
+            }
+            if !self.state.meta.is_empty() && self.passes_over_added(receiver, index, name)? {
+                self.check_casts(start)?;
+                if let Some(value) = self.call_declared(receiver, index, name, start)? {
+                    return Ok(value);
+                }
+                self.drop_casts(start);
+            }
         }
         self.call_value(receiver, name, start)
     }
 
-    fn call_private(
+    /// Calls a method that a class of the script or the library declares, if
+    /// one accepts the arguments.
+    fn call_declared(
+        &mut self,
+        receiver: Value,
+        index: usize,
+        name: &str,
+        start: usize,
+    ) -> Result<Option<Value>> {
+        let methods = self.methods(index, name, false);
+        if methods.own.is_empty() {
+            if !has_method(&self.state.heap, receiver, name, &self.stack[start..]) {
+                return Ok(None);
+            }
+            return match self.call_category_beside(receiver, &[], name, start, false)? {
+                None => self.call_library(receiver, name, start).map(Some),
+                found => Ok(found),
+            };
+        }
+        self.call_own(receiver, &methods.own, methods.in_library, name, start)
+    }
+
+    /// Calls one of these methods of the receiver or one of a category.
+    fn call_own(
         &mut self,
         receiver: Value,
         own: &[MethodRef],
+        in_library: bool,
         name: &str,
         start: usize,
     ) -> Result<Option<Value>> {
@@ -717,10 +751,9 @@ impl<'a> Interpreter<'a> {
                 return Ok(Some(value));
             }
             if !unpacked && !this.state.meta.is_empty() {
-                let class = this.program.classes[own[0].0].class;
-                this.check_added_beside_private(receiver, class, name, start)?;
+                this.check_added_beside_private(receiver, name, start)?;
             }
-            this.call_candidates(receiver, own, false, name, start, unpacked)
+            this.call_candidates(receiver, own, in_library, name, start, unpacked)
         };
         if let Some(value) = call(self, start, false)? {
             return Ok(Some(value));

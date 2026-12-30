@@ -1,0 +1,7 @@
+{
+  "script_hash": "1dde0c4d2935d1e4",
+  "stdout": "-- class\n<shape> shape shape\n[[added, shape]]\n[added]\n[shape, shape, added]\n[declared wide, declared narrow, added narrow, declared 1 2, declared 1 3, declared pair 4 5]\n[circle replaced, declared fixed 1, only added, circle only]\n[added code, declared code]\n[true, 5]\n[shape, declared wide, circle replaced]\n[declared size 1, declared size 2, added size 3, declared size 4, declared size 5]\n[added, added wide, added replaced, added code, added]\n-- object\n<shape> shape shape\n[[added, shape]]\n[added]\n[shape, shape, added]\n[declared wide, declared narrow, added narrow, declared 1 2, declared 1 3, declared pair 4 5]\n[circle replaced, declared fixed 1, only added, circle only]\n[added code, declared code]\n[true, 5]\n[added, added wide, added replaced]\n[declared size 1, declared size 2, added size 3, declared size 4, declared size 5]\n[added, added wide, added replaced, added code, added]\n<shape> shape shape\n-- category\n<category> category category\n[declared wide, declared narrow, category narrow, declared 1 2, declared 1 3, declared pair 4 5]\ntitle added book\n",
+  "ending": {
+    "status": "completed"
+  }
+}

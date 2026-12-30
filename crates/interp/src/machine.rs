@@ -544,7 +544,7 @@ impl<'a> Interpreter<'a> {
                         self.set_field(receiver, slot, value);
                         continue;
                     }
-                    check!(self.write_property(receiver, property.name, value));
+                    check!(self.write_direct(receiver, property.name, value));
                     clean!();
                 }
                 Op::GetIndex { dst, object, index } => {

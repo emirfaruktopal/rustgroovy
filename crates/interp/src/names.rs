@@ -291,6 +291,27 @@ impl Interpreter<'_> {
         closure.map_or(0, |closure| closure.strategy)
     }
 
+    /// Writes `receiver.name` as the code that runs does it, with a declared
+    /// setter before one that `metaClass` added to a subclass.
+    pub(crate) fn write_direct(&mut self, receiver: Value, name: &str, value: Value) -> Result<()> {
+        if !self.state.meta.is_empty()
+            && let Some(object) = receiver.as_instance(&self.state.heap)
+            && let Some(index) = object.class.index()
+        {
+            let setter = format!("set{}", capitalized(name));
+            if self.passes_over_added(receiver, index, &setter)?
+                && !self.methods(index, &setter, false).own.is_empty()
+                && !self.declares(self.code(index).class, "setProperty")
+            {
+                if !self.write_category(receiver, name, value)? {
+                    self.write_declared(receiver, index, false, name, value)?;
+                }
+                return Ok(());
+            }
+        }
+        self.write_property(receiver, name, value)
+    }
+
     pub(crate) fn write_property(
         &mut self,
         receiver: Value,

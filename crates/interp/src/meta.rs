@@ -81,6 +81,8 @@ pub(crate) struct Meta {
     /// The objects of a class that existed when its metaclass first changed.
     /// Groovy keeps their old metaclass, so they do not see what was added.
     older: HashMap<Class, HashSet<Handle>>,
+    /// The names of all added methods.
+    names: HashSet<String>,
     /// The names of added methods that some class of a library has too.
     in_library: HashSet<String>,
 }
@@ -287,6 +289,7 @@ impl Interpreter<'_> {
         {
             added.static_setters.insert(property, value);
         }
+        state.meta.names.insert(name.to_owned());
         if is_library_name(name) {
             state.meta.in_library.insert(name.to_owned());
         }
@@ -370,16 +373,52 @@ impl Interpreter<'_> {
         }
     }
 
+    /// Whether the code that runs only uses an added method with this name for
+    /// an object of class `index` if no declared one fits. So it is for objects
+    /// of subclasses, but not in the code of interfaces and traits.
+    pub(crate) fn passes_over_added(
+        &self,
+        receiver: Value,
+        index: usize,
+        name: &str,
+    ) -> Result<bool> {
+        if !self.state.meta.names.contains(name) {
+            return Ok(false);
+        }
+        let Some(sender) = self.class.filter(|&sender| sender != index) else {
+            return Ok(false);
+        };
+        let (sender, class) = (self.code(sender), self.code(index).class);
+        if sender.class.is_interface()
+            || !class.extends(sender.class)
+            || sender.methods.iter().any(|method| method.is_from_trait)
+        {
+            return Ok(false);
+        }
+        let found = self.find_added(receiver, false, &|_| false, |added, is_above| {
+            let visible = visible(&added.callable, name)?;
+            (!is_above).then_some(visible)
+        })?;
+        if found.is_none() {
+            return Ok(false);
+        }
+        let mut above = superclasses(class).into_iter().skip(1);
+        if above.any(|class| self.is_added_to(class, name)) {
+            return self.refuse_added_above();
+        }
+        Ok(true)
+    }
+
     /// Refuses calls of private methods of a superclass if one that was added
     /// to that class fits better.
     pub(crate) fn check_added_beside_private(
         &self,
         receiver: Value,
-        class: Class,
         name: &str,
         start: usize,
     ) -> Result<()> {
-        let added = self.state.meta.classes.get(&class);
+        let class = self.class.map(|sender| self.code(sender).class);
+        let added = class.and_then(|class| self.state.meta.classes.get(&class));
         if let Some(added) = added.and_then(|added| visible(&added.callable, name))
             && self.choose_added(receiver, &added, name, start)?.is_some()
         {
