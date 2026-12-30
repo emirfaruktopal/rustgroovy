@@ -1,5 +1,22 @@
 # Changes
 
+## 0.1.30 (2026-12-30)
+
+Corrected to match Groovy:
+
+- The closures that `withDefault` makes for a map can be called as methods. After
+  `def map = [:].withDefault { name -> { x -> "$name $x" } }`, `map.f(1)` gives `f 1` and stores
+  the closure under the key `f`. The same is true for `f(1)` in `map.with { }`. Before, both threw
+  a `MissingMethodException`.
+- A closure in a map only acts as a method if it takes the arguments. If it does not,
+  `map.with { f(1) }` calls the method `f` of the script. Before, this threw a
+  `MissingMethodException`.
+- The message for such a call of `map.f(1)` names `f` and the class of the map, not `doCall` and
+  the closure.
+
+If the closure of `withDefault` makes something else than a closure, `map.f(1)` still throws a
+`MissingMethodException`, but the map now has the key `f`, as in Groovy.
+
 ## 0.1.29 (2026-12-30)
 
 Corrected to match Groovy. The result of scripts that add methods through `metaClass` to a class
