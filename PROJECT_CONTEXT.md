@@ -106,7 +106,7 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `a38e93a` is pushed. The first
+Groovy. Everything up to `8eacce3` is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
 Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
 as a value, records and annotations such as `@CompileStatic` came after it; they are
@@ -144,6 +144,8 @@ So did `v0.1.27` (`8e5dcba`), in which classes use their own private methods fir
 methods and closures in maps give way to categories.
 So did `v0.1.28` (`a38e93a`), in which methods that `metaClass` adds no longer replace private
 ones.
+Version `0.1.29`, in which the code of a class uses declared methods before those that `metaClass`
+added to a subclass, is prepared but not tagged or published.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -225,7 +227,7 @@ threads, Gradle and Jenkins.
 Last verified on 2026-12-30 on Linux: fmt and clippy clean; `cargo test
 --workspace` 129 passed, 0 failed; `cargo conformance check` (also with
 `--always-collect`, and with the release build) 235 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 235 verified, 0 stale. Everything up to `a38e93a` also
+`cargo conformance verify` 235 verified, 0 stale. Everything up to `8eacce3` also
 passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -541,12 +543,21 @@ licenses and the name (0006), move to register bytecode in parts
 - Release `0.1.26` — done
 - Release `0.1.27` — done
 - Release `0.1.28` — done
+- Release `0.1.29` — prepared. Commit, tag `v0.1.29`, try the files of the draft, and publish
+  on GitHub and on crates.io are left. Then set `version` in `web/src/data/site.ts`.
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-30** — Prepared version `0.1.29`: the version number, also of the ten parts, and the
+  release notes, whose examples were tried with `0.1.28`, this version and Groovy. No code
+  changed. On Linux: fmt, clippy and `cargo doc` clean, 129 tests passed, 235 of 235 cases passed
+  with the debug and the release build, also with `--always-collect` and with Java 17, `cargo
+  conformance verify` found no stale record, and `cargo publish --workspace --dry-run` built all
+  eleven crates.
 
 - **2026-12-30** — The code of a class uses declared methods before those that `metaClass` added to
   a subclass or to an object of one, as in Groovy: `f(1)`, `this.f(1)` and `other.f(1)`, also if
@@ -558,7 +569,8 @@ Newest first. Dates and hashes are from `git log`.
   `cargo doc` clean, 129 tests passed, 235 of 235 cases passed with the debug and the release
   build, also with `--always-collect` and with Java 17, and `cargo conformance verify` found no
   stale record. Loops of calls are as fast as in `0.1.28`; if a script uses `metaClass`, a loop
-  that only makes such calls takes about 5 % longer. Not yet run in CI.
+  that only makes such calls takes about 5 % longer. Passed on Linux and Windows in CI
+  (`8eacce3`).
 
 - **2026-12-29** — Published `0.1.28` on GitHub and, from the same tag `v0.1.28`, on crates.io.
   The files of the draft were tried first: both programs passed 234 of 234 cases, the one for

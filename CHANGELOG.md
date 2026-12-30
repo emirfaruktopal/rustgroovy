@@ -1,5 +1,24 @@
 # Changes
 
+## 0.1.29 (2026-12-30)
+
+Corrected to match Groovy. The result of scripts that add methods through `metaClass` to a class
+that extends another one of the script, or to an object of it, can change:
+
+- The code of the superclass uses the declared methods first. If `Shape` has `name()` and calls it
+  in `label()`, then after `Circle.metaClass.name = { -> 'circle' }` the call
+  `new Circle().label()` still uses the one of `Shape`. Before, it used the added one. This is so
+  for `name()`, `this.name()` and `other.name()`, also if the added method fits the arguments
+  better. If no declared one accepts them, the added one is called.
+- The same is true for setters: `x = 1` and `this.x = 1` in the code of the superclass call the
+  declared `setX`.
+
+As before, `new Circle().name()`, `name()` in a closure and `*.name()` call the added one.
+
+Now refused in the code of the superclass: calling a method that `metaClass` added both to the
+subclass and to a class above it, and calling an added or declared one with a cast to `Object`, as
+in `f((Object) 1)`. Before, the one added to the subclass ran, but Groovy can call another one.
+
 ## 0.1.28 (2026-12-29)
 
 Corrected to match Groovy. The result of scripts that add methods through `metaClass` to classes
