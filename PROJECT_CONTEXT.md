@@ -577,6 +577,19 @@ licenses and the name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-31** — Website, in its own repository in `web/`: the home page and the docs are also in
+  Turkish, German and Spanish, below `/tr/`, `/de/` and `/es/`; the English addresses stay the
+  same. The texts of the home page, the menu and the footer are in `web/src/i18n`, one file for
+  each language, and the docs in `web/src/content/docs/<language>`. A change of an English page
+  needs the same change in the other three: the build fails if a page is missing or its code
+  differs, but does not notice other text that is out of date. The blog, the feed, `llms.txt` and
+  `llms-full.txt` are only in English. Search engines find the languages through `hreflang` and
+  the sitemap. An AI agent wrote the translations; no native speaker has checked them. `npm run
+  build` reports no errors, no internal link or anchor is broken, and 38 of the 40 pages were
+  tried in Chromium and fit widths of 320 to 1280 pixels, with the language menu open. It is live
+  (`a1a8d10` in that repository), and all 40 pages of the sitemap load. No code of the project
+  changed, so its checks were not run for this.
+
 - **2026-12-31** — The macOS job of CI ran again, for the first time since `36ac39f`: `cargo test`
   and 238 of 238 cases passed at `4d9c92e` (`0.1.32`) and `3a87044`, also with
   `--always-collect`. The README says so now. Only documentation changed.
