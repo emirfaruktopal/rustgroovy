@@ -1,5 +1,30 @@
 # Changes
 
+## 0.1.32 (2026-12-31)
+
+Corrected to match Groovy:
+
+- Method closures of objects and classes of the script, such as `shop.&price`, know how many
+  parameters the method has. `shop.&price.curry(3)(5)` calls `price(3, 5)`; before, `curry`,
+  `rcurry` and `ncurry` threw an `IllegalArgumentException`. `maximumNumberOfParameters` is no
+  longer `0`.
+- A method with two parameters gets the key and the value of map entries, as in
+  `[tea: 2].collect(shop.&line)`, and one with a single parameter can be the key for `sort`, `max`
+  and `min`. Before, both threw a `MissingMethodException`.
+- A curried closure or a method closure in a map only acts as a method if it takes the arguments.
+  If it does not, `map.with { f('a') }` calls the method `f` of the script. Before, this threw a
+  `MissingMethodException`.
+- The message for a call that such a closure in a map or a property does not take names the method
+  that was called, and no longer lists values that were not arguments.
+
+The result can change without an error if a class has methods with the same name for one and for
+two arguments: `[a: 1].collect(shop.&show)` now calls `show(key, value)`. Before, it called
+`show(entry)`.
+
+Now refused: `rcurry`, `ncurry`, and `curry` with more arguments than parameters, for a method with
+a variable number of parameters. Before, `this.&f.rcurry(1)(2)` passed the arguments in the wrong
+order.
+
 ## 0.1.31 (2026-12-30)
 
 Corrected to match Groovy. The result of scripts with traits that have fields, or with several

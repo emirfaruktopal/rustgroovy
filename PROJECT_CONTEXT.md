@@ -106,7 +106,7 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `55971db` is pushed. The first
+Groovy. Everything up to `1cb5bf4` is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
 Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
 as a value, records and annotations such as `@CompileStatic` came after it; they are
@@ -150,6 +150,8 @@ So did `v0.1.30` (`1a0f9f7`), in which the closures that `withDefault` makes can
 methods.
 So did `v0.1.31` (`b31dca5`), in which the fields of traits get their values when they do in
 Groovy.
+Version `0.1.32`, in which method closures know how many parameters their methods have, is
+prepared but not tagged or published.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -231,7 +233,7 @@ threads, Gradle and Jenkins.
 Last verified on 2026-12-31 on Linux: fmt and clippy clean; `cargo test
 --workspace` 129 passed, 0 failed; `cargo conformance check` (also with
 `--always-collect`, and with the release build) 238 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 238 verified, 0 stale. Everything up to `55971db` also
+`cargo conformance verify` 238 verified, 0 stale. Everything up to `1cb5bf4` also
 passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -566,12 +568,21 @@ licenses and the name (0006), move to register bytecode in parts
 - Release `0.1.29` — done
 - Release `0.1.30` — done
 - Release `0.1.31` — done
+- Release `0.1.32` — prepared. Commit, tag `v0.1.32`, try the files of the draft, and publish
+  on GitHub and on crates.io are left. Then set `version` in `web/src/data/site.ts`.
 - Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-31** — Prepared version `0.1.32`: the version number, also of the ten parts, and the
+  release notes, whose examples were tried with `0.1.31`, this version and Groovy. No code
+  changed. On Linux: fmt, clippy and `cargo doc` clean, 129 tests passed, 238 of 238 cases passed
+  with the debug and the release build, also with `--always-collect` and with Java 17, `cargo
+  conformance verify` found no stale record, and `cargo publish --workspace --dry-run` built all
+  eleven crates.
 
 - **2026-12-31** — Method closures of objects and classes of the script, such as `object.&f` and
   `Name.&f`, know how many parameters the method has; the count was always 0. So
@@ -585,7 +596,7 @@ Newest first. Dates and hashes are from `git log`.
   passed, 238 of 238 cases passed with the debug and the release build, also with
   `--always-collect` and with Java 17, and `cargo conformance verify` found no stale record.
   Making 200,000 such closures takes 6 to 12 ms longer than in `0.1.31`, and 20 ms if `metaClass`
-  added a method to the class. Not yet run in CI.
+  added a method to the class. Passed on Linux and Windows in CI (`1cb5bf4`).
 
 - **2026-12-31** — Curried closures and method closures in a map only count as methods if they take
   the arguments, as other closures already did. Otherwise the exception names the map, and
