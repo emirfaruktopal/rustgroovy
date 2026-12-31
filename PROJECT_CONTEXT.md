@@ -577,6 +577,16 @@ licenses and the name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-31** — Website, in its own repository in `web/`: the blog and its feed are also in
+  Turkish, German and Spanish, so every page has all four languages. The posts are in
+  `web/src/content/blog/<language>`, and a new post needs all four files: the build fails if one
+  is missing or its code differs. Only `llms.txt` and `llms-full.txt` stay in English. The
+  English addresses and the English feed are the same as before. An AI agent wrote the
+  translations; no native speaker has checked them. `npm run build` reports no errors, no
+  internal link is broken, and all 52 pages of the sitemap fit widths of 320 to 1280 pixels in
+  Chromium. It is live (`b05dd83` in that repository), and all 52 pages load in the right
+  language. No code of the project changed, so its checks were not run for this.
+
 - **2026-12-31** — Website, in its own repository in `web/`: the home page and the docs are also in
   Turkish, German and Spanish, below `/tr/`, `/de/` and `/es/`; the English addresses stay the
   same. The texts of the home page, the menu and the footer are in `web/src/i18n`, one file for
