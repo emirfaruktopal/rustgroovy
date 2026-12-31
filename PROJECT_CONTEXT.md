@@ -107,7 +107,7 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `c7334c0` is pushed. The first
+Groovy. Everything up to `60f392d` is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
 Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
 as a value, records and annotations such as `@CompileStatic` came after it; they are
@@ -153,8 +153,7 @@ So did `v0.1.31` (`b31dca5`), in which the fields of traits get their values whe
 Groovy.
 So did `v0.1.32` (`4d9c92e`), in which method closures know how many parameters their methods
 have.
-Version `0.1.33`, with time zones, `Date`, `Calendar` and dates in JSON, is prepared but not
-tagged or published.
+So did `v0.1.33` (`60f392d`), with time zones, `Date`, `Calendar` and dates in JSON.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -237,9 +236,8 @@ threads, Gradle and Jenkins.
 Last verified on 2026-12-31 on Linux: fmt and clippy clean; `cargo test
 --workspace` 132 passed, 0 failed; `cargo conformance check` (also with
 `--always-collect`, and with the release build) 252 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 252 verified, 0 stale. The dates with time zones after `d099187`
-were not tried on Windows or macOS before the push. Everything up to `4d9c92e` also
-passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
+`cargo conformance verify` 252 verified, 0 stale. Everything up to `60f392d` also
+passed on Windows in CI, except `ba3cbd6` and `c7334c0`, whose new tests were wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
 `errors/file_not_found` got the wording of Windows for a missing file. The CI
@@ -604,13 +602,19 @@ licenses and the name (0006), move to register bytecode in parts
 - Release `0.1.30` — done
 - Release `0.1.31` — done
 - Release `0.1.32` — done
-- Release `0.1.33` — prepared. Tag `v0.1.33`, try the files of the draft, and publish on GitHub
-  and on crates.io are left. Then set `version` in `web/src/data/site.ts`.
+- Release `0.1.33` — done. `version` in `web/src/data/site.ts` and the pages of the website that
+  name `0.1.32` are not changed yet.
 - Open issues listed under known limitations.
 
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-31** — Published `0.1.33` on GitHub and, from the same tag `v0.1.33`, on crates.io.
+  CI passed on Linux and Windows first (`60f392d`); its macOS job was still waiting for a runner.
+  The files of the draft were tried: both programs passed 252 of 252 cases, the one for Windows
+  only in the workflow. The program installed from crates.io passed 252 of 252 cases, also with
+  `--always-collect`, and a small program that uses the library works.
 
 - **2026-12-31** — CI of `c7334c0` failed on Windows, where 250 of 252 cases passed:
   `core/calendar_fields` and `core/zoned_date_times` printed the name of the system's time zone.
