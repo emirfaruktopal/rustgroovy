@@ -577,6 +577,14 @@ licenses and the name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-31** — Website, in its own repository in `web/`: `overrides` in `web/package.json` give
+  `svgo`, which Astro brings in, newer versions of `css-select`, `css-what` and `domutils`, because
+  GitHub reported 9 security problems in the last two and `svgo` 4.1.0, the newest version, still
+  asks for the old ones. Remove the overrides once `svgo` asks for `css-select` 7 itself. `npm
+  audit` finds nothing now, the built site is identical to the one before, and `svgo` gives the
+  same result for a test image; the site itself does not use `svgo`. No code of the project
+  changed, so its checks were not run for this.
+
 - **2026-12-31** — Being found by search engines. Search Console showed 2 impressions, no clicks
   and 5 indexed pages after five days, and no error on the site: 8 pages were not crawled yet, one
   was crawled but not indexed, and one was the `noindex` page at `/docs/` that the menu linked to.
