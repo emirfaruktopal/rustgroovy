@@ -221,10 +221,10 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
   trait uses a private method of that instead of an added one. Apache Groovy does neither.
 - `map.f(1)` uses a method that `metaClass` added to `Map` or `Object` before a closure in the map.
   Apache Groovy does the same if the script used no map of this class before the addition, and
-  calls the closure otherwise. A method added to `Cloneable` is not found for maps. If a curried
-  closure or a method closure in a map does not take the arguments, the exception names that
-  closure instead of the map, and a method of the script with this name is not tried in
-  `map.with { f(1) }`.
+  calls the closure otherwise. A method added to `Cloneable` is not found for maps.
+- A method closure of an object or class of the script, such as `object.&f` or `Name.&f`, has `0`
+  as its `maximumNumberOfParameters`, so its `curry` throws an `IllegalArgumentException`. One of
+  a static method, such as `Name.&f`, does not take its arguments from a single list.
 - If `metaClass` added methods with the same name to a class and to its superclass or interface,
   those of the superclass are not used for arguments that only they accept.
 - After `metaClass.static` added `getX` for a static property `x`, `Name.@x` still reads the

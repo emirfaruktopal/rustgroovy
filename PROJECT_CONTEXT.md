@@ -228,7 +228,7 @@ approves each step before it starts:
 Out of scope: `@Grab`, extending Java classes, closures called from other
 threads, Gradle and Jenkins.
 
-Last verified on 2026-12-30 on Linux: fmt and clippy clean; `cargo test
+Last verified on 2026-12-31 on Linux: fmt and clippy clean; `cargo test
 --workspace` 129 passed, 0 failed; `cargo conformance check` (also with
 `--always-collect`, and with the release build) 237 passed, 0 unsupported, 0 mismatched;
 `cargo conformance verify` 237 verified, 0 stale. Everything up to `b31dca5` also
@@ -318,10 +318,12 @@ Verified on 2026-12-22:
   does so too, unless the script used a map of the same class before the addition, for example in
   `[a: 1].size()`: then it calls the closure. Which classes were used is not known here, and
   calling the closure first would break scripts that add methods at the start, so this stays as
-  it is. Measured on 2026-12-30. A method added to `Cloneable` is not found for maps. Curried
-  closures and method closures in a map are called without checking that they take the arguments,
-  so the exception names them instead of the map, and `map.with { f(1) }` does not go on to a
-  function `f` of the script. Found on 2026-12-30, not fixed.
+  it is. Measured on 2026-12-30. A method added to `Cloneable` is not found for maps.
+- **Method closures:** those of objects and classes of the script, such as `object.&f` and
+  `Name.&f`, have a `maximumNumberOfParameters` of 0, so `object.&f.curry(1)` throws an
+  `IllegalArgumentException`. In Groovy it works. `Name.&f` of a static method does not take its
+  arguments from a single list, so `map.with { f([1]) }` can go on to a function of the script.
+  The message for `{ ... }.&call` names `call`, not `doCall`. Found on 2026-12-31, not fixed.
 - **Lists as arguments:** the items of a single list are not tried for methods that Groovy
   itself has, such as `x.hashCode([])`. Groovy calls them. So a category that has
   `replace(String self, String a, String b)` is used for `"$x".replace(['a', 'b'])`, but not in
@@ -566,6 +568,17 @@ licenses and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-31** — Curried closures and method closures in a map only count as methods if they take
+  the arguments, as other closures already did. Otherwise the exception names the map, and
+  `map.with { f('a') }` goes on to a function `f` of the script. Composed closures and those from
+  `memoize` and `trampoline` are not checked, as in Groovy. Closures in properties of objects now
+  use the same code (`try_closure` in `call.rs`): the message for `object.p('a')` with such a
+  closure listed values that were not arguments, and for a composed one it names the closure now.
+  Extended the case `objects/map_closures`. On Linux: fmt, clippy and `cargo doc` clean, 129 tests
+  passed, 237 of 237 cases passed with the debug and the release build, also with
+  `--always-collect` and with Java 17, and `cargo conformance verify` found no stale record.
+  Loops of such calls are as fast as in `0.1.31`. Not yet run in CI.
 
 - **2026-12-30** — Published `0.1.31` on GitHub and, from the same tag `v0.1.31`, on crates.io.
   The files of the draft were tried first: both programs passed 237 of 237 cases, the one for

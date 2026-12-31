@@ -72,3 +72,54 @@ attempt { plain.inner(7) }
 attempt { plain.with { two(8) } }
 attempt { plain.with { helper(9) } }
 attempt { plain.with { helper(9, 10) } }
+
+println '-- curried and method closures'
+class Counter {
+    def count(int x) { "count $x" }
+    def failing(x) { x.missing() }
+    def sum = { int a, int b -> "sum ${a + b}" }.curry(1)
+    def method = this.&count
+}
+
+def only(int x) { "only $x" }
+def pair = { int a, int b -> "pair $a $b" }
+def counter = new Counter()
+def bound = [
+    left: pair.curry(1),
+    right: pair.rcurry(1),
+    both: pair.curry(1).curry(2),
+    count: counter.&count,
+    failing: counter.&failing,
+    only: this.&only,
+    chars: 'abc'.&substring,
+    helper: pair.curry(1),
+]
+attempt { bound.left(2) }
+attempt { bound.left('a') }
+attempt { bound.left() }
+attempt { bound.right(2) }
+attempt { bound.right(2, 3) }
+attempt { bound.both() }
+attempt { bound.both(3) }
+attempt { bound.count(4) }
+attempt { bound.count([5]) }
+attempt { bound.count('b') }
+attempt { bound.failing(6) }
+attempt { bound.only(7) }
+attempt { bound.only('c') }
+attempt { bound.chars(1) }
+attempt { bound.chars('d') }
+attempt { bound.with { [helper(8), helper('e'), helper(9)] } }
+attempt { bound.with { count('f') } }
+attempt { [:].withDefault { pair.curry(1) }.with { helper('g') } }
+attempt { counter.sum(2) }
+attempt { counter.sum('h') }
+attempt { counter.method(3) }
+attempt { counter.method('i') }
+
+println '-- closures made of others'
+def composed = [twice: pair >> { it * 2 }, known: pair.memoize(), helper: pair.curry(1).memoize()]
+attempt { composed.twice(1, 2) }
+attempt { composed.twice(1) }
+attempt { composed.known('j') }
+attempt { composed.with { helper('k') } }

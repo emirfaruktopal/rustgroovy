@@ -479,25 +479,7 @@ impl<'a> Interpreter<'a> {
                 args: curried,
                 at,
             } => {
-                let inner = closure.as_closure(&self.state.heap);
-                let count = curried.len() + args.len();
-                let index = match usize::try_from(at) {
-                    Ok(index) if args.len() < index => {
-                        return Err(Fault::illegal_argument(format!(
-                            "When currying expected at least {index} argument(s) to be supplied \
-                             before known curried arguments but found {}",
-                            args.len()
-                        )));
-                    }
-                    Ok(index) => index,
-                    Err(_) => inner
-                        .map_or(0, |inner| inner.max_params)
-                        .saturating_sub(at.unsigned_abs() as usize),
-                };
-                let index = index.min(count.saturating_sub(1)).min(args.len());
-                let mut all = args[..index].to_vec();
-                all.extend(curried);
-                all.extend(&args[index..]);
+                let all = self.with_curried(closure, &curried, at, &args)?;
                 self.call(closure, &all)
             }
             ClosureKind::Composed(first, second) => {
@@ -931,11 +913,68 @@ impl<'a> Interpreter<'a> {
             Some(value) => value,
             None => self.with_args(&[key], |this, _| call_method(this, map, "get", &[key]))?,
         };
-        match value.as_closure(&self.state.heap).map(|code| &code.kind) {
-            Some(&ClosureKind::Code { index, .. }) => self.try_code(value, index, start),
-            Some(_) => self.call_closure(value, start, "doCall").map(Some),
-            None => Ok(None),
+        if value.as_closure(&self.state.heap).is_none() {
+            return Ok(None);
         }
+        self.try_closure(value, start)
+    }
+
+    /// Calls a closure that acts as a method, if it takes the arguments. Like
+    /// Groovy, this does not look into closures such as composed ones.
+    pub(crate) fn try_closure(&mut self, closure: Value, start: usize) -> Result<Option<Value>> {
+        let checks_args = match closure.as_closure(&self.state.heap).map(|code| &code.kind) {
+            Some(&ClosureKind::Code { index, .. }) => return self.try_code(closure, index, start),
+            Some(&ClosureKind::Curried {
+                closure,
+                args: ref curried,
+                at,
+            }) => {
+                let all = self.with_curried(closure, curried, at, &self.stack[start..])?;
+                return self.with_args(&all, |this, start| this.try_closure(closure, start));
+            }
+            Some(&ClosureKind::Method(owner, _)) => owner.as_closure(&self.state.heap).is_none(),
+            _ => false,
+        };
+        let (top, kept, casts) = (self.stack.len(), self.kept.len(), self.casts.len());
+        match self.call_closure(closure, start, "doCall") {
+            Err(fault) if checks_args && is_unplaced_missing_method(&fault) => {
+                self.stack.truncate(top);
+                self.kept.truncate(kept);
+                self.casts.truncate(casts);
+                Ok(None)
+            }
+            result => result.map(Some),
+        }
+    }
+
+    /// The arguments for a closure that was curried.
+    fn with_curried(
+        &self,
+        closure: Value,
+        curried: &[Value],
+        at: i32,
+        args: &[Value],
+    ) -> Result<Vec<Value>> {
+        let inner = closure.as_closure(&self.state.heap);
+        let count = curried.len() + args.len();
+        let index = match usize::try_from(at) {
+            Ok(index) if args.len() < index => {
+                return Err(Fault::illegal_argument(format!(
+                    "When currying expected at least {index} argument(s) to be supplied \
+                     before known curried arguments but found {}",
+                    args.len()
+                )));
+            }
+            Ok(index) => index,
+            Err(_) => inner
+                .map_or(0, |inner| inner.max_params)
+                .saturating_sub(at.unsigned_abs() as usize),
+        };
+        let index = index.min(count.saturating_sub(1)).min(args.len());
+        let mut all = args[..index].to_vec();
+        all.extend(curried);
+        all.extend(&args[index..]);
+        Ok(all)
     }
 
     pub(crate) fn functions_named(&self, name: &str) -> Vec<usize> {
@@ -1136,4 +1175,14 @@ fn null_text(class: Class) -> Option<Box<Fault>> {
          \"sun.invoke.util.ValueConversions.primitiveConversion(sun.invoke.util.Wrapper, \
          Object, boolean)\" is null"
     )))
+}
+
+fn is_unplaced_missing_method(fault: &Fault) -> bool {
+    matches!(
+        fault,
+        Fault::Exception {
+            class: "groovy.lang.MissingMethodException",
+            ..
+        }
+    )
 }

@@ -590,11 +590,7 @@ impl<'a> Interpreter<'a> {
             if value.is(&self.state.heap, Class::Closure) {
                 self.kept.push(value);
                 self.drop_casts(start);
-                // If the closure does not take the arguments, the method is missing.
-                return match self.call_closure(value, start, "doCall") {
-                    Err(fault) if is_unplaced_missing_method(&fault) => Ok(None),
-                    result => result.map(Some),
-                };
+                return self.try_closure(value, start);
             }
         }
         if !is_class {
@@ -1544,16 +1540,6 @@ pub(crate) fn hook_variant(function: &hir::Function, has_value: bool) -> Option<
         let classes = used.iter().map(|&param| function.params[param].class);
         classes.eq(params.iter().copied())
     })
-}
-
-fn is_unplaced_missing_method(fault: &Fault) -> bool {
-    matches!(
-        fault,
-        Fault::Exception {
-            class: "groovy.lang.MissingMethodException",
-            ..
-        }
-    )
 }
 
 fn is_enum(class: Class) -> bool {
