@@ -577,6 +577,24 @@ licenses and the name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-31** — Being found by search engines. Search Console showed 2 impressions, no clicks
+  and 5 indexed pages after five days, and no error on the site: 8 pages were not crawled yet, one
+  was crawled but not indexed, and one was the `noindex` page at `/docs/` that the menu linked to.
+  In `web/` (its own repository, live as `c580cea`): three docs pages in four languages answer
+  what people search for (`without-java`, `ci-and-docker`, `startup-time`); each docs page has a
+  long `title` for the heading and the browser and a short `label` for the menu; `web/vercel.json`
+  redirects `/docs/` and addresses without the last slash, and replaces the page that redirected.
+  The redirects only work on Vercel; they and all 64 pages were tried on the live site. In this
+  repository:
+  `homepage` in `crates/cli/Cargo.toml`, shown on crates.io from the next release on, and a link
+  to the docs at the end of the notes that `release.yml` writes. The times in `startup-time` are
+  medians of 21 runs with Groovy 6.0.1 on Java 27.0.1; they show that most of the start of a short
+  Groovy script is the compiler and the classes of Groovy, not the JVM. The Docker example and the
+  shell commands of the CI example ran in containers; the GitHub workflow itself did not run.
+  `npm run build` reports no errors, no internal link is broken, and all 64 pages of the sitemap
+  fit widths of 320 to 1280 pixels in Chromium. No native speaker has checked the translations.
+  No Rust code changed, so the tests were not run for this.
+
 - **2026-12-31** — Website, in its own repository in `web/`: the blog and its feed are also in
   Turkish, German and Spanish, so every page has all four languages. The posts are in
   `web/src/content/blog/<language>`, and a new post needs all four files: the build fails if one

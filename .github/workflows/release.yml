@@ -110,6 +110,7 @@ jobs:
           awk -v version="${GITHUB_REF_NAME#v}" \
             '/^## /{found = $2 == version; next} found' CHANGELOG.md > notes.md
           grep --quiet . notes.md
+          printf '\nDocumentation: https://rustgroovy.vercel.app/docs/getting-started/\n' >> notes.md
           cd dist
           sha256sum rustgroovy-* > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag \

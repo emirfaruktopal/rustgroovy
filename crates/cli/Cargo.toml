@@ -6,6 +6,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage = "https://rustgroovy.vercel.app"
 readme = "../../README.md"
 keywords = ["groovy", "interpreter", "scripting", "language"]
 categories = ["command-line-utilities", "compilers"]
