@@ -1,5 +1,32 @@
 # Changes
 
+## 0.1.33 (2026-12-31)
+
+New:
+
+- `Date`, `Calendar`, `TimeZone` and `SimpleDateFormat` with the methods that Groovy adds, such as
+  `date + 1`, `date.format('yyyy-MM-dd')`, `Date.parse(pattern, text)`, `calendar[Calendar.YEAR]`,
+  `copyWith` and `upto`.
+- `Instant`, `ZoneId`, `ZoneOffset`, `ZonedDateTime` and `OffsetDateTime`, `now(zone)` for all of
+  `java.time`, and the letters `V z O X x Z` in patterns of `DateTimeFormatter`.
+- The time zones are part of the program, so results do not depend on the system.
+- `Date`, `Calendar` and `Instant` in `JsonOutput.toJson`, and `dateFormat` and `timezone` in
+  `JsonGenerator.Options`.
+
+`docs/compatibility.md` lists what is still refused, for example the text of a `Calendar`.
+
+Corrected to match Groovy:
+
+- `now()` reads the variable `TZ` like Java does on Linux and macOS. The result can change without
+  an error: `TZ=GMT+3` is now three hours ahead of UTC instead of behind it, and an unknown name
+  means GMT instead of the time zone of the system. On Windows, `TZ` is still ignored.
+- Static fields can be read through an object, as in `date.MIN` for a `LocalDate`. Before, this
+  threw a `MissingPropertyException`.
+
+Now refused: `now()` with a `TZ` that Java hands to the C library, such as `CET-1CEST`. With
+`--classpath`, `localDateTime.atZone(zone)` and similar calls that mix the dates of the program with
+a time zone from Java; before, they threw a `MissingMethodException`.
+
 ## 0.1.32 (2026-12-31)
 
 Corrected to match Groovy:

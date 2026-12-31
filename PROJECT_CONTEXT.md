@@ -107,7 +107,7 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `4d9c92e` is pushed. The first
+Groovy. Everything up to `c7334c0` is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
 Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
 as a value, records and annotations such as `@CompileStatic` came after it; they are
@@ -153,6 +153,8 @@ So did `v0.1.31` (`b31dca5`), in which the fields of traits get their values whe
 Groovy.
 So did `v0.1.32` (`4d9c92e`), in which method closures know how many parameters their methods
 have.
+Version `0.1.33`, with time zones, `Date`, `Calendar` and dates in JSON, is prepared but not
+tagged or published.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -602,11 +604,20 @@ licenses and the name (0006), move to register bytecode in parts
 - Release `0.1.30` — done
 - Release `0.1.31` — done
 - Release `0.1.32` — done
+- Release `0.1.33` — prepared. Tag `v0.1.33`, try the files of the draft, and publish on GitHub
+  and on crates.io are left. Then set `version` in `web/src/data/site.ts`.
 - Open issues listed under known limitations.
 
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-31** — Prepared version `0.1.33`: the version number, also of the ten parts, and the
+  release notes, whose examples were tried with `0.1.32`, this version and Groovy. No code
+  changed. On Linux: fmt, clippy and `cargo doc` clean, 132 tests passed, 252 of 252 cases passed
+  with the debug and the release build, also with `--always-collect` and with Java 17, `cargo
+  conformance verify` found no stale record, and `cargo publish --workspace --dry-run` built all
+  eleven crates.
 
 - **2026-12-31** — Dates with time zones, step 4 of 4: `Calendar` and `GregorianCalendar` with
   the methods that Groovy adds (`calendar[YEAR]`, `set(year: 2024)`, `copyWith`, `clearTime`,
