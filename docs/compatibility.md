@@ -222,9 +222,13 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
 - `map.f(1)` uses a method that `metaClass` added to `Map` or `Object` before a closure in the map.
   Apache Groovy does the same if the script used no map of this class before the addition, and
   calls the closure otherwise. A method added to `Cloneable` is not found for maps.
-- A method closure of an object or class of the script, such as `object.&f` or `Name.&f`, has `0`
-  as its `maximumNumberOfParameters`, so its `curry` throws an `IllegalArgumentException`. One of
-  a static method, such as `Name.&f`, does not take its arguments from a single list.
+- `Name.&f` only calls static methods. Apache Groovy also calls a method of an object with the
+  first argument as the object, as in `list.sort(Shape.&area)`. `Name.&f` of a static method does
+  not take its arguments from a single list.
+- For a method with a variable number of parameters, `object.&f.rcurry(1)`, `ncurry` and `curry`
+  with more arguments than parameters are refused.
+- The `maximumNumberOfParameters` of a method closure can differ from Apache Groovy for static
+  library methods such as `Integer.&parseInt`, and after `metaClass` added methods with the name.
 - If `metaClass` added methods with the same name to a class and to its superclass or interface,
   those of the superclass are not used for arguments that only they accept.
 - After `metaClass.static` added `getX` for a static property `x`, `Name.@x` still reads the

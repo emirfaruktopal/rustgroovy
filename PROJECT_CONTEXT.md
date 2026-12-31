@@ -63,7 +63,7 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`, and `statics.txt`, the
   static members for static imports, by `statics.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 237 cases
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 238 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `jvm`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -106,7 +106,7 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `b31dca5` is pushed. The first
+Groovy. Everything up to `55971db` is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
 Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
 as a value, records and annotations such as `@CompileStatic` came after it; they are
@@ -230,8 +230,8 @@ threads, Gradle and Jenkins.
 
 Last verified on 2026-12-31 on Linux: fmt and clippy clean; `cargo test
 --workspace` 129 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 237 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 237 verified, 0 stale. Everything up to `b31dca5` also
+`--always-collect`, and with the release build) 238 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 238 verified, 0 stale. Everything up to `55971db` also
 passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -319,11 +319,15 @@ Verified on 2026-12-22:
   `[a: 1].size()`: then it calls the closure. Which classes were used is not known here, and
   calling the closure first would break scripts that add methods at the start, so this stays as
   it is. Measured on 2026-12-30. A method added to `Cloneable` is not found for maps.
-- **Method closures:** those of objects and classes of the script, such as `object.&f` and
-  `Name.&f`, have a `maximumNumberOfParameters` of 0, so `object.&f.curry(1)` throws an
-  `IllegalArgumentException`. In Groovy it works. `Name.&f` of a static method does not take its
+- **Method closures:** `Name.&f` only calls static methods. In Groovy it also calls a method of an
+  object, which is the first argument, as in `list.sort(Shape.&area)`; here that throws a
+  `MissingMethodException`. `Name.&f` of a static method does not take its
   arguments from a single list, so `map.with { f([1]) }` can go on to a function of the script.
-  The message for `{ ... }.&call` names `call`, not `doCall`. Found on 2026-12-31, not fixed.
+  The message for `{ ... }.&call` names `call`, not `doCall`. With a variable number of
+  parameters, `rcurry`, `ncurry` and `curry` with more arguments than parameters are refused.
+  `maximumNumberOfParameters` is too high by one for static library methods such as
+  `Integer.&parseInt`, 0 for `List.&size` and `Math.&max`, and can differ after `metaClass` added
+  methods with the name. Found on 2026-12-31, not fixed.
 - **Lists as arguments:** the items of a single list are not tried for methods that Groovy
   itself has, such as `x.hashCode([])`. Groovy calls them. So a category that has
   `replace(String self, String a, String b)` is used for `"$x".replace(['a', 'b'])`, but not in
@@ -569,6 +573,20 @@ licenses and the name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-31** — Method closures of objects and classes of the script, such as `object.&f` and
+  `Name.&f`, know how many parameters the method has; the count was always 0. So
+  `object.&f.curry(1)` works instead of throwing an `IllegalArgumentException`, a method with two
+  parameters gets the key and the value of map entries (`map.collect(object.&pair)`), and one with
+  a single parameter can be the key for `sort`, `max` and `min`. As in Groovy, the count is the
+  most that a method with the name has, also an inherited one or one that `metaClass` added
+  (`pointed_methods` in `object.rs`, `added_param_count` in `meta.rs`). Currying that is not
+  implemented for a variable number of parameters is refused instead of giving a wrong order.
+  Added the case `objects/method_closures`. On Linux: fmt, clippy and `cargo doc` clean, 129 tests
+  passed, 238 of 238 cases passed with the debug and the release build, also with
+  `--always-collect` and with Java 17, and `cargo conformance verify` found no stale record.
+  Making 200,000 such closures takes 6 to 12 ms longer than in `0.1.31`, and 20 ms if `metaClass`
+  added a method to the class. Not yet run in CI.
+
 - **2026-12-31** — Curried closures and method closures in a map only count as methods if they take
   the arguments, as other closures already did. Otherwise the exception names the map, and
   `map.with { f('a') }` goes on to a function `f` of the script. Composed closures and those from
@@ -578,7 +596,8 @@ Newest first. Dates and hashes are from `git log`.
   Extended the case `objects/map_closures`. On Linux: fmt, clippy and `cargo doc` clean, 129 tests
   passed, 237 of 237 cases passed with the debug and the release build, also with
   `--always-collect` and with Java 17, and `cargo conformance verify` found no stale record.
-  Loops of such calls are as fast as in `0.1.31`. Not yet run in CI.
+  Loops of such calls are as fast as in `0.1.31`. Passed on Linux and Windows in CI
+  (`55971db`).
 
 - **2026-12-30** — Published `0.1.31` on GitHub and, from the same tag `v0.1.31`, on crates.io.
   The files of the draft were tried first: both programs passed 237 of 237 cases, the one for

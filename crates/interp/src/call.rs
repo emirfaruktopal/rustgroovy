@@ -802,6 +802,20 @@ impl<'a> Interpreter<'a> {
             {
                 return self.refuse("currying a closure with a variable number of parameters");
             }
+            Some(Object::Closure(closure))
+                if (matches!(name, "rcurry" | "ncurry")
+                    || (name == "curry" && self.stack.len() - start > closure.max_params))
+                    && let ClosureKind::Method(owner, method) = &closure.kind
+                    && self
+                        .pointed_methods(*owner, method)
+                        .iter()
+                        .any(|(method, _)| {
+                            let last = method.params.last();
+                            last.is_some_and(|last| last.class.element().is_some())
+                        }) =>
+            {
+                return self.refuse("currying a method with a variable number of parameters");
+            }
             Some(Object::Closure(_)) if name == "run" && start == self.stack.len() => {
                 self.call_closure(receiver, start, "doCall")?;
                 return Ok(Value::Null);

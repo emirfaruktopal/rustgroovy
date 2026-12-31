@@ -104,11 +104,13 @@ impl Interpreter<'_> {
             let message = format!("Cannot access method pointer for '{name}' on null object");
             return Err(Fault::null_pointer(message));
         }
-        let functions = self.program.functions.iter();
-        let own = functions.filter(|function| object == Value::Script && function.name == name);
-        let own = own.map(|function| function.params.len()).max();
-        let params = own.unwrap_or(0);
-        let params = params.max(method_params(&self.state.heap, object, name));
+        let methods = self.pointed_methods(object, name).into_iter();
+        let own = methods.map(|(method, is_unbound)| method.params.len() + usize::from(is_unbound));
+        let params = own
+            .max()
+            .unwrap_or(0)
+            .max(self.added_param_count(object, name)?)
+            .max(method_params(&self.state.heap, object, name));
         Ok(method_closure(self, object, name, params))
     }
 

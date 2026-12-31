@@ -539,6 +539,27 @@ impl Interpreter<'_> {
         Ok(Some(closure))
     }
 
+    /// The most parameters that a method with this name has that was added for
+    /// an object or class.
+    pub(crate) fn added_param_count(&self, receiver: Value, name: &str) -> Result<usize> {
+        if self.state.meta.is_empty() {
+            return Ok(0);
+        }
+        let is_static = matches!(receiver, Value::Class(_));
+        let found = self.find_added(receiver, is_static, &|_| false, |added, _| {
+            let methods = if is_static {
+                &added.statics
+            } else {
+                &added.callable
+            };
+            visible(methods, name)
+        })?;
+        let variants = found.into_iter().flatten();
+        let counts =
+            variants.map(|variant| target_of(&self.state.heap, self.program, variant).1.len());
+        Ok(counts.max().unwrap_or(0))
+    }
+
     /// The parameter types of the methods with this name that were added for an
     /// object, and the classes that they were added to.
     pub(crate) fn added_params(

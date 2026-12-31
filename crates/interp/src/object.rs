@@ -467,6 +467,42 @@ impl<'a> Interpreter<'a> {
         found
     }
 
+    /// The code of the methods that `object.&name` can call, and whether the
+    /// object is an additional first argument.
+    pub(crate) fn pointed_methods(
+        &self,
+        object: Value,
+        name: &str,
+    ) -> Vec<(&'a hir::Function, bool)> {
+        if object == Value::Script {
+            let functions = self.program.functions.iter();
+            return functions
+                .filter(|function| function.name == name)
+                .map(|function| (function, false))
+                .collect();
+        }
+        let Some((index, is_class)) = self.own_class(object) else {
+            return Vec::new();
+        };
+        let private = self.replaced_private(index, name).into_iter();
+        let mut methods: Vec<_> = private
+            .map(|(class, number)| &self.code(class).methods[number])
+            .collect();
+        if methods.is_empty() {
+            let classes = superclasses(self.code(index).class).into_iter();
+            for class in classes.filter_map(Class::index) {
+                methods.extend(self.code(class).methods.iter().filter(|method| {
+                    method.function.name == name
+                        && (method.visibility != Visibility::Private || class == index)
+                }));
+            }
+        }
+        methods
+            .into_iter()
+            .map(|method| (&method.function, is_class && !method.is_static))
+            .collect()
+    }
+
     fn find_methods(&self, index: usize, name: &str, only_static: bool) -> Vec<MethodRef> {
         let chain = superclasses(self.code(index).class);
         let sender = self.class;

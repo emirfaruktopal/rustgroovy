@@ -1,0 +1,7 @@
+{
+  "script_hash": "fc814d6e59ff142f",
+  "stdout": "-- numbers of parameters\n[0, 2, 2, 2, 2, 0, 2, 0, 2, 3, 3, 2, 0, 2, 2, 2]\n-- currying\n1-2\n2-1\n4-3\n1-2\nIllegalArgumentException Can't curry 3 arguments for a closure with 2 parameters.\nMissingMethodException No signature of method: pair for class: Rules is applicable for argument types: (Integer) values: [1]\nsome 1 5\none 1\ntwo 1 2\nIllegalArgumentException Can't curry 1 arguments for a closure with 0 parameters.\n1+2\nMETER 1 2\nfunction 2 1\nhidden 1 2\nhidden 1 2\n1-2\nMissingMethodException No signature of method: f for class: java.util.LinkedHashMap is applicable for argument types: (Integer, Integer) values: [2, 3]\n-- maps and lists\n[a-1, b-3]\n[<a=1>, <b=3>]\n[a+1, b+3]\n[strict a 1, strict b 3]\n[b:3]\ntrue\n[1:a, 3:b]\n[hidden a 1, hidden b 3]\n[3, 2, 1]\n[3, 2, 1]\n1\n3\n-- added methods\nadded 1 2\n[added a 1, added b 3]\n[static a 1, static b 3]\n<text>\n",
+  "ending": {
+    "status": "completed"
+  }
+}
