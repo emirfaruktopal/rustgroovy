@@ -112,4 +112,5 @@ println date
 date.set(month: JANUARY, dayOfMonth: 5)
 println date
 println([date.updated(year: 1999), date.copyWith(hourOfDay: 0), date])
+c.timeZone = TimeZone.getTimeZone('Europe/Berlin')
 println([c.toLocalTime(), c.toLocalDateTime(), c.toZonedDateTime(), c.toInstant(), c.toMonth(), c.toDayOfWeek()])

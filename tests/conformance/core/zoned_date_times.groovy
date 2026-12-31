@@ -44,7 +44,7 @@ println([{ ZonedDateTime.ofStrict(LocalDateTime.of(2024, 7, 1, 0, 0), ZoneOffset
     { ZonedDateTime.of(2024, 2, 30, 0, 0, 0, 0, berlin) }, { value.plusYears(1_000_000_000) }, { value.plus(1, FOREVER) },
     { value.until(LocalDate.EPOCH, DAYS) }, { value >> Instant.EPOCH }].collect(failure).join('\n'))
 
-println([value.toDate().time, new Date(0).toInstant().atZone(berlin), new Date(0).toZonedDateTime()])
+println([value.toDate().time, new Date(0).toInstant().atZone(berlin), new Date(0).toZonedDateTime().toInstant()])
 at(10, 27, 0, 30).upto(at(10, 27, 3), HOURS) { println it }
 println ZonedDateTime.now(berlin).zone
 println LocalDateTime.now(ZoneOffset.ofHours(9)).isAfter(LocalDateTime.now(ZoneOffset.UTC))

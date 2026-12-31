@@ -612,6 +612,11 @@ licenses and the name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2026-12-31** — CI of `c7334c0` failed on Windows, where 250 of 252 cases passed:
+  `core/calendar_fields` and `core/zoned_date_times` printed the name of the system's time zone.
+  Windows ignores `TZ`, and there the name for UTC is `Etc/UTC` instead of `UTC`. The two cases no
+  longer print it. No code changed. Which name Java uses on such a Windows system was not checked.
+
 - **2026-12-31** — Prepared version `0.1.33`: the version number, also of the ten parts, and the
   release notes, whose examples were tried with `0.1.32`, this version and Groovy. No code
   changed. On Linux: fmt, clippy and `cargo doc` clean, 132 tests passed, 252 of 252 cases passed
