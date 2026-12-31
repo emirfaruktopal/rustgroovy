@@ -239,8 +239,9 @@ passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
 `errors/file_not_found` got the wording of Windows for a missing file. The CI
 runs since the fix (`7566a8c`, `d0b1434`, `b0673f6`, `439b187`, `8a7b2ff`, `141398d`,
-`9b114c8`, `38d3e53`, `2193d56`, `5261b08`, `9e55cd7`, `1276dde`, `aaf656b`, `6d57e98`, `3cf0f0a`, `dc87206`, `7e836e7`, `af08569`, `dfa41ac`, `669e1ed`, `925ac4d`, `e5e781e`, `6cf726f`, `0626850`, `7d68e1e`, `f7f79cb`, `a9257f9`) passed on Linux and Windows, also with `--always-collect`. macOS jobs have been cancelled since `36ac39f` because
-GitHub had no runner, so those runs count as failed.
+`9b114c8`, `38d3e53`, `2193d56`, `5261b08`, `9e55cd7`, `1276dde`, `aaf656b`, `6d57e98`, `3cf0f0a`, `dc87206`, `7e836e7`, `af08569`, `dfa41ac`, `669e1ed`, `925ac4d`, `e5e781e`, `6cf726f`, `0626850`, `7d68e1e`, `f7f79cb`, `a9257f9`) passed on Linux and Windows, also with `--always-collect`. macOS jobs were cancelled from `36ac39f` to `1cb5bf4` because
+GitHub had no runner, so those runs count as failed. Since `4d9c92e` (`0.1.32`) they run again
+and pass, also with `--always-collect`.
 
 ## Known limitations and issues
 
@@ -361,7 +362,8 @@ Verified on 2026-12-22:
   as they are, because their similarity comes mostly from behavior that must match.
 - Formatting always follows `en_US`; `File` follows Unix path rules, also on
   Windows (`docs/compatibility.md` lists all known differences).
-- `java.time` and everything after `b15fef1` has never run on macOS.
+- macOS is only tested in CI, and only when GitHub has a runner. There is no program for it to
+  download.
 
 ## Technical decisions
 
@@ -569,12 +571,15 @@ licenses and the name (0006), move to register bytecode in parts
 - Release `0.1.30` — done
 - Release `0.1.31` — done
 - Release `0.1.32` — done
-- Rerun the macOS job when GitHub has runners.
 - Open issues listed under known limitations.
 
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-31** — The macOS job of CI ran again, for the first time since `36ac39f`: `cargo test`
+  and 238 of 238 cases passed at `4d9c92e` (`0.1.32`) and `3a87044`, also with
+  `--always-collect`. The README says so now. Only documentation changed.
 
 - **2026-12-31** — Published `0.1.32` on GitHub and, from the same tag `v0.1.32`, on crates.io.
   The files of the draft were tried first: both programs passed 238 of 238 cases, the one for
