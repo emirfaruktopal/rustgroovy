@@ -602,8 +602,7 @@ licenses and the name (0006), move to register bytecode in parts
 - Release `0.1.30` — done
 - Release `0.1.31` — done
 - Release `0.1.32` — done
-- Release `0.1.33` — done. `version` in `web/src/data/site.ts` and the pages of the website that
-  name `0.1.32` are not changed yet.
+- Release `0.1.33` — done
 - Open issues listed under known limitations.
 
 ## Development history
@@ -614,7 +613,9 @@ Newest first. Dates and hashes are from `git log`.
   CI passed on Linux and Windows first (`60f392d`); its macOS job was still waiting for a runner.
   The files of the draft were tried: both programs passed 252 of 252 cases, the one for Windows
   only in the workflow. The program installed from crates.io passed 252 of 252 cases, also with
-  `--always-collect`, and a small program that uses the library works.
+  `--always-collect`, and a small program that uses the library works. The website offers
+  `0.1.33` and no longer lists `Date` and time zones as missing (`717245b` in its repository). It
+  still names `0.1.32` for the tests on macOS and the measured times, which were not repeated.
 
 - **2026-12-31** — CI of `c7334c0` failed on Windows, where 250 of 252 cases passed:
   `core/calendar_fields` and `core/zoned_date_times` printed the name of the system's time zone.
