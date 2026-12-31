@@ -526,6 +526,8 @@ fn accepts(params: &[&str], args: &[Option<Class>]) -> bool {
         return class_of(params[0]).is_none_or(|class| !class.is_primitive());
     }
     let matches = |param: &str, arg: &Option<Class>| match class_of(param) {
+        // With a class path, Java has more classes of `java.time` than exist here.
+        _ if param.starts_with("java.time.") && arg.is_some_and(Class::is_java) => true,
         Some(param) => is_assignable(param, *arg),
         None => match (param.strip_prefix("java.time."), arg) {
             (_, None) => true,
@@ -581,8 +583,8 @@ fn class_of(param: &str) -> Option<Class> {
 /// argument. Closures count as any interface with a single method.
 fn is_time_argument(param: &str, arg: Option<Class>) -> bool {
     use Class::{
-        ChronoUnit, Closure, DayOfWeek, Duration, LocalDate, LocalDateTime, LocalTime, Month,
-        Period,
+        ChronoUnit, Closure, DayOfWeek, Duration, Instant, LocalDate, LocalDateTime, LocalTime,
+        Month, OffsetDateTime, Period, ZoneOffset, ZonedDateTime,
     };
     let Some(arg) = arg else {
         return true;
@@ -590,18 +592,20 @@ fn is_time_argument(param: &str, arg: Option<Class>) -> bool {
     match param {
         "chrono.ChronoLocalDate" => arg == LocalDate,
         "chrono.ChronoLocalDateTime" => arg == LocalDateTime,
+        "chrono.ChronoZonedDateTime" => arg == ZonedDateTime,
         "chrono.ChronoPeriod" => arg == Period,
-        "temporal.Temporal" => matches!(arg, LocalDate | LocalTime | LocalDateTime),
-        "temporal.TemporalAccessor" => {
-            matches!(
-                arg,
-                LocalDate | LocalTime | LocalDateTime | DayOfWeek | Month
-            )
-        }
-        "temporal.TemporalAdjuster" => matches!(
+        "temporal.Temporal" => matches!(
             arg,
-            LocalDate | LocalTime | LocalDateTime | DayOfWeek | Month | Closure
+            LocalDate | LocalTime | LocalDateTime | Instant | ZonedDateTime | OffsetDateTime
         ),
+        "temporal.TemporalAccessor" => {
+            is_time_argument("temporal.Temporal", Some(arg))
+                || matches!(arg, DayOfWeek | Month | ZoneOffset)
+        }
+        "temporal.TemporalAdjuster" => {
+            arg == Closure
+                || arg != ZonedDateTime && is_time_argument("temporal.TemporalAccessor", Some(arg))
+        }
         "temporal.TemporalAmount" => matches!(arg, Duration | Period),
         "temporal.TemporalQuery" => arg == Closure,
         "temporal.TemporalUnit" => arg == ChronoUnit,
@@ -623,8 +627,6 @@ fn is_unrelated(param: &str) -> bool {
         "java.net.URL",
         "java.nio.charset.Charset",
         "java.nio.file.Path",
-        "java.util.Calendar",
-        "java.util.Date",
         "java.util.Random",
         "java.lang.reflect.Method",
         "java.lang.StackTraceElement",

@@ -8,6 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+iana-time-zone.workspace = true
 num-bigint.workspace = true
 rustgroovy-diagnostics.workspace = true
 rustgroovy-regex.workspace = true

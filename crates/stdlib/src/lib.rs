@@ -4,9 +4,12 @@
 //! call ends in [`missing_method`], which knows whether Groovy has the method.
 
 mod bits;
+mod calendar;
 mod callback;
 mod class;
 mod closure;
+mod date;
+mod date_format;
 mod file;
 mod index;
 mod instance;
@@ -22,6 +25,7 @@ mod sort;
 mod string;
 mod time;
 mod time_format;
+mod zoned;
 
 pub use closure::{closure_property, method_closure, set_closure_property};
 pub use file::new_file;
@@ -34,8 +38,8 @@ use rustgroovy_runtime::{
     BigDecimal, Buffer, Class, Fault, GString, Heap, Host, List, Object, Operator, Result, Table,
     TextBuilder, Value, binary, capitalized, cast, compare, convert_as, equal, has_method,
     has_property, identity, inspect, is_case, is_true, items_of, java_equals, java_hash, map_put,
-    missing_method, missing_property, new_set, other_spelling, static_member, step,
-    takes_interface, to_java_text, to_text, write_only_property,
+    missing_method, missing_property, new_set, other_spelling, read_only_property, static_member,
+    step, takes_interface, to_java_text, to_text, write_only_property,
 };
 
 /// The copy of a list or map that an object of an `@Immutable` class keeps.
@@ -72,8 +76,12 @@ pub fn new_object(host: &mut dyn Host, class: Class, args: &[Value]) -> Result<O
         let number = BigDecimal::parse(&text.to_output());
         return Ok(number.map(|number| host.heap_mut().big_decimal(number)));
     }
-    if class == Class::BitSet {
-        return bits::new(host, args);
+    match class {
+        Class::BitSet => return bits::new(host, args),
+        Class::Date => return date::new(host, args),
+        Class::SimpleDateFormat => return date_format::new_object(host, args),
+        Class::GregorianCalendar => return calendar::new(host, args),
+        _ => {}
     }
     if class == Class::String {
         return string::new(host, args);
@@ -671,6 +679,9 @@ fn read_property(host: &mut dyn Host, receiver: Value, name: &str) -> Result<Val
         let mut getters = getters.iter();
         let Some(getter) = getters.find(|getter| has_method(host.heap(), receiver, getter, &[]))
         else {
+            if static_member(class, name) {
+                return class::static_property(host, class, name);
+            }
             return Err(write_only_property(class, name));
         };
         return dispatch(host, receiver, getter, &[]);
@@ -705,6 +716,18 @@ pub fn set_property(host: &mut dyn Host, receiver: Value, name: &str, value: Val
     }
     if class == Class::File && name == "text" {
         return dispatch(host, receiver, "setText", &[value]).map(|_| ());
+    }
+    if let (Value::Class(Class::TimeZone), "default") = (receiver, name) {
+        return dispatch(host, receiver, "setDefault", &[value]).map(|_| ());
+    }
+    if date_format::is_old(class) && has_property(class, name) {
+        let setter = "set".to_owned() + &capitalized(name);
+        if has_method(host.heap(), receiver, &setter, &[value]) {
+            return dispatch(host, receiver, &setter, &[value]).map(|_| ());
+        }
+        if class == Class::Date && matches!(name, "day" | "timezoneOffset") {
+            return Err(read_only_property(class, name));
+        }
     }
     if class == Class::Class || has_property(class, name) {
         return host.unsupported(&format!("setting the property {name}"));

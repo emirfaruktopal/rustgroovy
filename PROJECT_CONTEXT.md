@@ -25,7 +25,7 @@ Grails and `@Grab` are out of scope because they need a JVM (`README.md`,
   `dbg_macro` warn; CI denies warnings. Only `crates/cli`, whose library is the public API,
   sets `missing_docs`: in the internal crates it led to comments that repeat a name.
   `clippy.toml` allows `unwrap` in tests.
-- Dependencies: `num-bigint`, `chrono` (only for the current local time), `clap`, `annotate-snippets`, `serde`,
+- Dependencies: `num-bigint`, `iana-time-zone` (only for the name of the system's time zone), `clap`, `annotate-snippets`, `serde`,
   `serde_json`, `tempfile`. Nothing else.
 - Apache Groovy 6.0.1 on a JDK is needed only to record expected results
   (`tests/conformance/origin.json` names Java 27.0.1.1).
@@ -62,8 +62,9 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/` — the crates above; integration tests in `crates/*/tests`.
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`, and `statics.txt`, the
-  static members for static imports, by `statics.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 238 cases
+  static members for static imports, by `statics.groovy`. `zones.txt` has the time zones,
+  written by `zones.groovy`.
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 252 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `jvm`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -171,7 +172,8 @@ Phase 5 steps, as approved by the maintainer on 2026-12-19:
 3. `java.io.File` and `withWriter` — done (`b15fef1`)
 4. JSON: `JsonSlurper`, `JsonOutput`, `JsonBuilder`, with a hand-written
    parser — done (`240d923`)
-5. `java.time` without time-zone-dependent APIs — done (`4875d2d`)
+5. `java.time` without time-zone-dependent APIs — done (`4875d2d`); those with time zones came
+   on 2026-12-31
 6. Real scripts as conformance cases; README and roadmap update — done
    (`d0b1434`); all ten scripts pass
 
@@ -231,9 +233,10 @@ Out of scope: `@Grab`, extending Java classes, closures called from other
 threads, Gradle and Jenkins.
 
 Last verified on 2026-12-31 on Linux: fmt and clippy clean; `cargo test
---workspace` 129 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 238 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 238 verified, 0 stale. Everything up to `4d9c92e` also
+--workspace` 132 passed, 0 failed; `cargo conformance check` (also with
+`--always-collect`, and with the release build) 252 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 252 verified, 0 stale. The dates with time zones after `d099187`
+were not tried on Windows or macOS before the push. Everything up to `4d9c92e` also
 passed on Windows in CI, except `ba3cbd6`, whose new test was wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -247,11 +250,11 @@ and pass, also with `--always-collect`.
 
 Verified on 2026-12-22:
 
-- **Refused as unsupported:** most Java classes (for example `Date`),
+- **Refused as unsupported:** most Java classes (for example `Timer`),
   `setProperty()` on objects of script classes, annotations that generate code other than `@Canonical`, `@Immutable`,
   `@ToString`, `@EqualsAndHashCode` and `@TupleConstructor` (for example `@Builder`), `type`/`method`/`arguments` of a missing member's exception,
   and what `docs/compatibility.md` lists (for example `StreamingJsonBuilder`,
-  time zones, `Year`, `ChronoField`).
+  `Year`, `ChronoField`, `Clock`).
 - **Static code runs like dynamic code.** `docs/compatibility.md` lists what can differ in
   code with `@CompileStatic` and in records, for example `NaN == NaN`.
 - **Bridge to Java:** `docs/compatibility.md` lists what is refused, for example
@@ -415,11 +418,39 @@ licenses and the name (0006), move to register bytecode in parts
   to a `LocalDateTime` counts 256 of them as a day). A `DateTimeFormatter` is
   kept as its pattern and compiled at each use. Names are those of `en_US`.
   No date crate was added for it.
-- **The current time comes from `chrono`** (`time.rs`, `now`), because the standard library
-  does not know the time zone of the system, and asking Windows for it needs unsafe code.
-  `jiff` adds fewer packages to `Cargo.lock`, but would put a time zone database into the
-  Windows program. `chrono` adds itself and `iana-time-zone` to the Linux program and only
-  itself to the Windows one; its other packages are for other systems.
+- **The name of the system's time zone comes from `iana-time-zone`** (`crates/runtime/src/zone.rs`,
+  `of_system`), because the standard library does not know it and asking Windows needs unsafe
+  code. It replaced `chrono` on 2026-12-31, which only knew the offset; the user approved it.
+  `now()` uses the clock of the standard library. Except on Windows, the variable `TZ` comes
+  first and is read as Java reads it.
+- **The time zones are part of the program** (`crates/runtime/data/zones.txt`, 145 KB, tz database
+  2026e). `zones.groovy` writes the file from what Java reports, like `methods.txt`, so the
+  offsets are those that Apache Groovy uses. The user chose this on 2026-12-31 over
+  `chrono-tz`, whose last version was from July 2025, and over the files of the system,
+  which Windows does not have. `TimeZone` in Java differs from `ZoneId` before 1900, and after
+  2100 in `Africa/Windhoek`, `Asia/Gaza` and `Asia/Hebron`; the file has the offsets of `ZoneId`.
+  `Zone::of_time_zone` applies the rules of `TimeZone`, except after 2100 in the last two.
+  Eleven names, such as `America/Vancouver` and `Europe/Dublin`, also have the only offset for
+  which date formats write the second short name, because there Java does not go by daylight
+  saving time.
+- **Classes of `java.time` with a zone are in `crates/stdlib/src/zoned.rs`.** Getters, `with…`
+  and `truncatedTo` run on the local date and time, and the result gets its offset again. The
+  behavior was measured with Groovy, not taken from OpenJDK (GPL).
+- **`Date`, `TimeZone` and `SimpleDateFormat` are values of `Time`** and use the calendar of
+  `calendar.rs`, which is the Julian one before 1582-10-15, unlike `java.time`. The behavior
+  was measured, not taken from OpenJDK, whose license (GPL) does not fit. The default time zone
+  is in the `Heap`, because writing the text of a `Date` needs it.
+- **A `Calendar` keeps its time and, only after `set` or `clear`, its fields**
+  (`crates/runtime/src/gregorian.rs`; its methods are in `crates/stdlib/src/calendar.rs`). Each
+  field knows how recently it was set, because Java lets the latest ones decide the day and the
+  hour. Which methods of Java complete the fields matters for what the next `set` does, so
+  `calendar.rs` has `look` for those that do not. The rules were measured with Groovy, not taken
+  from OpenJDK (GPL); where a measured rule did not fit all cases, the call is refused.
+- **With `--classpath`, these classes stay in Java** (`Class::is_left_to_java`), as before they
+  existed here, so that Java code gets real ones. `ParseException` does too, because its
+  `errorOffset` is not known here. So do `Instant`, `ZoneId`, `ZonedDateTime` and
+  `OffsetDateTime`; calls that mix them with `LocalDate` and the like are refused.
+- **Conformance cases run with `TZ=UTC`** (`subject.rs`), the zone of the recorded results.
 - **A property with exactly one setter converts the value first**, also from
   `double` to `BigDecimal` (`0.1d` becomes `0.1`, but `setX(0.1d)` keeps the
   exact value). With several setters nothing is converted, as in Groovy.
@@ -576,6 +607,70 @@ licenses and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2026-12-31** — Dates with time zones, step 4 of 4: `Calendar` and `GregorianCalendar` with
+  the methods that Groovy adds (`calendar[YEAR]`, `set(year: 2024)`, `copyWith`, `clearTime`,
+  `upto`, `calendar - calendar`, `format`, `toZonedDateTime` and so on), `date[Calendar.YEAR]`
+  and `date.toCalendar()`, and `Date` and `Calendar` in JSON with `dateFormat` and `timezone` of
+  `JsonGenerator.Options`. New files: `gregorian.rs` in `runtime` and `calendar.rs` in `stdlib`.
+  Static fields can now be read through an object, as in `calendar.YEAR` or `localDate.MIN`; the
+  latter failed with a wrong exception before, also in released versions. The three new cases are
+  `core/calendars`, `core/calendar_fields` and `core/json_dates`. Besides them, about 47,000
+  random scripts were run with Groovy and rustgroovy, and about 280,000 offsets of 632 zones were
+  compared; none gives another result now. Found that way: `date - date` was wrong for years
+  before 1, where Groovy ignores the era (now refused), fields that lead to the other side of
+  October 1582, and numbers that overflow in Java (refused too). `docs/compatibility.md` lists
+  what is refused, for example the text and hash code of a `Calendar`. fmt, clippy, 132 tests
+  and all 252 cases pass, also with `--always-collect` and with the release build. Not tried on
+  Windows and macOS. All four steps are done; the changes of the next version
+  must mention that `now()` reads `TZ` like Java.
+
+- **2026-12-31** — Dates with time zones, step 3 of 4: `Instant`, `ZoneId`, `ZoneOffset`,
+  `ZonedDateTime` and `OffsetDateTime` with the methods that Groovy adds, `now(zone)` for all of
+  `java.time`, and the conversions between them, `LocalDateTime`, `Date` and `TimeZone`.
+  `DateTimeFormatter` got the letters `V z O X x Z`, `withZone`, and the constants with an offset
+  or zone, which it also reads. `Instant` works in `toJson`, and all but `ZoneId` as properties of
+  `@Immutable` classes, as in Groovy. New file: `zoned.rs` in `stdlib`. The six new cases are
+  `core/instants`, `core/zone_ids`, `core/zoned_date_times`, `core/offset_date_times`,
+  `core/zoned_formats` and `errors/zone_unknown`. Besides them, about 30,000 expressions were run
+  with Groovy and rustgroovy, among them 12,000 random ones around changes of the clock, and none
+  gave another result; about 1,300 were refused. Found that way: an overflow for years that are
+  far away, also in `toDate()`. The list of zones that date formats name by their offset became a
+  part of `zones.txt`. With `--classpath`, a call such as `localDateTime.atZone(zone)` with a zone
+  from Java is now refused; before, also in released versions, it failed with a
+  `MissingMethodException` that Groovy does not throw. fmt, clippy, 132 tests and all 249 cases
+  pass, also with `--always-collect` and with the release build. Not tried on Windows and macOS.
+  Next: step 4, `Calendar` and dates in JSON.
+
+- **2026-12-31** — Dates with time zones, step 2 of 4: `java.util.Date`, `TimeZone` and
+  `SimpleDateFormat` with the methods that Groovy adds, such as `date + 1`, `date.format('yyyy')`,
+  `Date.parse(pattern, text)`, `copyWith`, `upto` and ranges, and `toDate()` for `LocalDate`,
+  `LocalTime` and `LocalDateTime`. New files: `date.rs` and `date_format.rs` in `stdlib`,
+  `calendar.rs` in `runtime`, where `zone.rs` and `zones.txt` moved to. `iana-time-zone` replaces
+  `chrono`. `now()` now reads `TZ` like Java does: `GMT+3` is ahead of UTC and an unknown name
+  means GMT, which the changes of the next version must mention. The five new cases are
+  `core/util_dates`, `core/time_zones`, `core/simple_date_format`, `core/date_parsing` and
+  `errors/date_unparseable_java`. Besides them, random dates gave the same as Groovy in 15 time
+  zones (about 21,700 lines each), as did about 3,300 texts to read in each of four; offsets and
+  calendar fields were compared for 632 zones. Found that way: Java names nine zones of Canada
+  and Dublin by their offset in a date format, but not in `Date.toString()`
+  (`Zone::is_named_by_offset`), and hours beyond a day in October 1582 follow no simple rule, so
+  they are refused. The tests that used `Date` as an example of an unsupported type now use
+  `Timer`. `docs/compatibility.md` lists what is refused. fmt, clippy, all tests and all 243
+  cases pass, also with `--always-collect`. Not tried on Windows and macOS. Next: step 3,
+  `Instant`, `ZoneId`, `ZonedDateTime`, `OffsetDateTime` and `now(zone)`, then step 4,
+  `Calendar` and dates in JSON.
+
+- **2026-12-31** — Dates with time zones, step 1 of 4: `zone.rs` in `stdlib` reads the 604 time
+  zones of Java from `zones.txt` and gives the offset at a time, the offsets for a local time that
+  a clock shows once, twice or never, and the short names such as `CET`. Scripts cannot use it
+  yet, so `Date` and `ZoneId` are still refused. All zones gave the same as Java 27.0.1.1 in
+  1,130,506 comparisons: around each change, at 400 random times for each zone, and in years up
+  to 999,999,998. Three unit tests keep samples of that. The name of the zone of the system is
+  still open: `chrono` only knows its offset. The next steps are `Date` with `SimpleDateFormat`
+  and `TimeZone`, then `Instant`, `ZoneId`, `ZonedDateTime` and `OffsetDateTime`, then `Calendar`
+  and dates in JSON. `cargo fmt`, clippy, 132 tests and all 238 conformance cases pass, also with
+  `--always-collect`. The release build and Windows were not tried.
 
 - **2026-12-31** — Website, in its own repository in `web/`: `overrides` in `web/package.json` give
   `svgo`, which Astro brings in, newer versions of `css-select`, `css-what` and `domutils`, because

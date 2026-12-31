@@ -1,7 +1,8 @@
 //! The text of values, as `println` and Java show it.
 
+use crate::calendar::OldTime;
 use crate::{
-    Class, ClosureKind, Cursor, Heap, Host, Json, Object, Result, Text, TextBuilder, Value,
+    Class, ClosureKind, Cursor, Heap, Host, Json, Object, Result, Text, TextBuilder, Time, Value,
     double_to_string, float_to_string,
 };
 
@@ -94,7 +95,16 @@ fn write_simple(heap: &Heap, value: Value, out: &mut TextBuilder) -> bool {
             }
             Object::File(path) => out.push_str(path),
             Object::BitSet(bits) => out.push_str(&bits.to_string()),
-            Object::Time(time) if time.class() != Class::DateTimeFormatter => {
+            Object::Time(Time::Moment(millis)) => match heap.default_zone() {
+                Ok(zone) => out.push_str(&OldTime::new(*millis, &zone).to_string()),
+                Err(_) => return false,
+            },
+            Object::Time(
+                Time::Formatter(_) | Time::Zone(_) | Time::DateFormat(_) | Time::Calendar(_),
+            ) => {
+                return false;
+            }
+            Object::Time(time) => {
                 out.push_str(&time.to_string());
             }
             _ => return false,
@@ -213,7 +223,12 @@ fn write(host: &mut dyn Host, value: Value, out: &mut TextBuilder, style: Style)
         Object::Matcher(_) => return host.unsupported("the text of a matcher"),
         Object::Writer(_) => return host.unsupported("the text of a writer"),
         Object::Json(_) => return host.unsupported("the text of this JSON object"),
-        Object::Time(_) => return host.unsupported("the text of a DateTimeFormatter"),
+        Object::Time(time) => {
+            let class = time.class().name();
+            // The text of a date is only missing without a time zone.
+            host.heap().default_zone()?;
+            return host.unsupported(&format!("the text of an object of {class}"));
+        }
         Object::MetaClass { .. } => return host.unsupported("the text of a metaclass"),
         Object::Variable(_) => unreachable!("shared variables are no values"),
         Object::String(_)

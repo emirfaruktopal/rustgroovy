@@ -1,9 +1,10 @@
+use std::cell::OnceCell;
 use std::ops::Range;
 use std::rc::Rc;
 
 use num_bigint::BigInt;
 
-use crate::{BigDecimal, Class, GString, List, Map, Object, Set, Table, Text, Value};
+use crate::{BigDecimal, Class, GString, List, Map, Object, Result, Set, Table, Text, Value, Zone};
 
 /// Refers to an object on the [`Heap`]. It becomes invalid when the object is
 /// collected, and using it after that is detected.
@@ -42,6 +43,10 @@ pub struct Heap {
     /// When to collect next.
     threshold: usize,
     always_collect: bool,
+    /// The default time zone, once something needs it.
+    zone: OnceCell<Rc<Zone>>,
+    /// Whether scripts get `Date` and other classes from Java.
+    pub has_java: bool,
 }
 
 const MIN_THRESHOLD: usize = 8 << 20;
@@ -60,6 +65,8 @@ impl Heap {
             allocated: 0,
             threshold: MIN_THRESHOLD,
             always_collect: false,
+            zone: OnceCell::new(),
+            has_java: false,
         }
     }
 
@@ -67,6 +74,20 @@ impl Heap {
     /// finds values that the caller of `collect` forgot.
     pub fn always_collect(&mut self) {
         self.always_collect = true;
+    }
+
+    /// What `TimeZone.getDefault()` returns.
+    pub fn default_zone(&self) -> Result<Rc<Zone>> {
+        if let Some(zone) = self.zone.get() {
+            return Ok(zone.clone());
+        }
+        let zone = Rc::new(Zone::of_system()?);
+        Ok(self.zone.get_or_init(|| zone).clone())
+    }
+
+    /// `TimeZone.setDefault(zone)`, where `None` stands for the one of the system.
+    pub fn set_default_zone(&mut self, zone: Option<Rc<Zone>>) {
+        self.zone = zone.map_or_else(OnceCell::new, OnceCell::from);
     }
 
     /// Whether enough was allocated for a collection to be worth it.

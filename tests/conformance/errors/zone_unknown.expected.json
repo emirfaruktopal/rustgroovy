@@ -1,0 +1,9 @@
+{
+  "script_hash": "ff65a7c4ee8c350c",
+  "stdout": "before\n",
+  "ending": {
+    "status": "exception",
+    "class": "java.time.zone.ZoneRulesException",
+    "message": "Unknown time-zone ID: Europe/Nowhere"
+  }
+}

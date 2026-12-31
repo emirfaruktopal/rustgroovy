@@ -67,7 +67,7 @@ Without the two `--config` options it builds sooner, but some scripts run up to 
 
 - **Language:** Closures, classes, interfaces, traits, enums, records, exceptions, arrays, GStrings, ranges, regular expressions, `switch` as a value, static imports, and `assert` with the values of its condition.
 - **Dynamic Groovy:** `methodMissing` and the other hooks of objects, `metaClass`, categories with `use`, `@Canonical`, `@Immutable` and their parts such as `@TupleConstructor`, enough for small DSLs.
-- **Libraries:** The common methods that Groovy adds to lists, maps, strings and numbers, `File`, `groovy.json`, most of `java.time` without time zones, `printf` and `String.format`.
+- **Libraries:** The common methods that Groovy adds to lists, maps, strings and numbers, `File`, `groovy.json`, most of `java.time` with time zones, `Date`, `Calendar`, `SimpleDateFormat` and `TimeZone`, `printf` and `String.format`.
 - **Java libraries:** With `--classpath`, scripts create Java objects, call methods, pass collections and closures, and catch exceptions. This needs Java 17 or later, from `JAVA_HOME` or the `PATH`.
 - **Clear errors:** What is missing ends with "not supported yet" and the place in the script, instead of a guess. [Compatibility](https://github.com/emirfaruktopal/rustgroovy/blob/main/docs/compatibility.md) lists the known differences that remain.
 - **Checked against the original:** Every conformance case has the recorded result of Apache Groovy and runs on Linux and Windows. The cases cover supported features; they do not measure how much of Groovy is supported.
@@ -75,7 +75,7 @@ Without the two `--config` options it builds sooner, but some scripts run up to 
 ### Not supported
 
 - Gradle builds, Jenkins pipelines, Spock, Grails and `@Grab`, which need a JVM
-- Threads, `Date`, and time zones other than the one of the system
+- Threads
 - Most annotations that generate code, such as `@Builder`
 - Script classes that extend Java classes, and most of the Java library without `--classpath`
 

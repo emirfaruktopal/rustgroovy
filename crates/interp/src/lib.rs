@@ -72,10 +72,12 @@ impl State {
     /// Starts without any variables. The scripts can use the classes that
     /// `java` found for them.
     pub fn new(java: Option<Rc<Jvm>>) -> Self {
-        Self {
+        let mut state = Self {
             java,
             ..Self::default()
-        }
+        };
+        state.heap.has_java = state.java.is_some();
+        state
     }
 
     /// The names of the variables that exist or were mentioned. A script that

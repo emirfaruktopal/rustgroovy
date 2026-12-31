@@ -24,10 +24,10 @@ fn prints_its_version() {
 
 #[test]
 fn unsupported_scripts_exit_with_3_and_print_nothing_to_stdout() {
-    let output = rustgroovy(&["-e", "println 1; new Date()"]);
+    let output = rustgroovy(&["-e", "println 1; new Timer()"]);
     assert_eq!(output.status.code(), Some(3));
     assert!(output.stdout.is_empty());
-    assert!(stderr(&output).contains("not supported yet: the type Date"));
+    assert!(stderr(&output).contains("not supported yet: the type Timer"));
 }
 
 #[test]
@@ -81,9 +81,9 @@ fn check_does_not_run_the_script() {
         stderr(&output)
     );
 
-    let output = check("new Date()\n");
+    let output = check("new Timer()\n");
     assert_eq!(output.status.code(), Some(3));
-    assert!(stderr(&output).contains("not supported yet: the type Date"));
+    assert!(stderr(&output).contains("not supported yet: the type Timer"));
 }
 
 #[test]
@@ -233,6 +233,10 @@ fn faults_in_java_end_the_script_with_a_message() {
         (
             "def f(RandomAccess... lists) {}; f([1])",
             "collecting java.util.ArrayList in an array of java.util.RandomAccess",
+        ),
+        (
+            "java.time.LocalDate.EPOCH.atStartOfDay(java.time.ZoneId.of('UTC'))",
+            "the method LocalDate.atStartOfDay()",
         ),
         (
             "import a.B",

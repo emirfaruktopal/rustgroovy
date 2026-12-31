@@ -477,7 +477,10 @@ impl State {
         let class = if element >= 0 {
             let element = self.numbered(element)?;
             element.array_of().expect("there are no arrays of `void`")
-        } else if let Some(known) = Class::named(&name).or_else(|| shared::class(&name)) {
+        } else if let Some(known) = Class::named(&name)
+            .filter(|class| !class.is_left_to_java())
+            .or_else(|| shared::class(&name))
+        {
             known
         } else {
             let superclass = match above {
@@ -660,7 +663,11 @@ impl Process {
             .arg("-cp")
             .arg(class_path)
             .arg("Bridge")
-            .args(library_exceptions().map(Class::name))
+            .args(
+                library_exceptions()
+                    .filter(|class| !class.is_left_to_java())
+                    .map(Class::name),
+            )
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()

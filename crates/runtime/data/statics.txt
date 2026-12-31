@@ -25,17 +25,28 @@ java.lang.System arraycopy/5 clearProperty/1 console/0 currentTimeMillis/0 err e
 java.math.BigDecimal ONE ROUND_CEILING ROUND_DOWN ROUND_FLOOR ROUND_HALF_DOWN ROUND_HALF_EVEN ROUND_HALF_UP ROUND_UNNECESSARY ROUND_UP TEN TWO ZERO valueOf/1 valueOf/2
 java.math.BigInteger ONE TEN TWO ZERO probablePrime/2 valueOf/1
 java.math.RoundingMode CEILING DOWN FLOOR HALF_DOWN HALF_EVEN HALF_UP UNNECESSARY UP valueOf/1 valueOf/2 values/0
+java.text.DateFormat AM_PM_FIELD DATE_FIELD DAY_OF_WEEK_FIELD DAY_OF_WEEK_IN_MONTH_FIELD DAY_OF_YEAR_FIELD DEFAULT ERA_FIELD FULL HOUR0_FIELD HOUR1_FIELD HOUR_OF_DAY0_FIELD HOUR_OF_DAY1_FIELD LONG MEDIUM MILLISECOND_FIELD MINUTE_FIELD MONTH_FIELD SECOND_FIELD SHORT TIMEZONE_FIELD WEEK_OF_MONTH_FIELD WEEK_OF_YEAR_FIELD YEAR_FIELD getAvailableLocales/0 getDateInstance/0 getDateInstance/1 getDateInstance/2 getDateTimeInstance/0 getDateTimeInstance/2 getDateTimeInstance/3 getInstance/0 getTimeInstance/0 getTimeInstance/1 getTimeInstance/2
+java.text.SimpleDateFormat AM_PM_FIELD DATE_FIELD DAY_OF_WEEK_FIELD DAY_OF_WEEK_IN_MONTH_FIELD DAY_OF_YEAR_FIELD DEFAULT ERA_FIELD FULL HOUR0_FIELD HOUR1_FIELD HOUR_OF_DAY0_FIELD HOUR_OF_DAY1_FIELD LONG MEDIUM MILLISECOND_FIELD MINUTE_FIELD MONTH_FIELD SECOND_FIELD SHORT TIMEZONE_FIELD WEEK_OF_MONTH_FIELD WEEK_OF_YEAR_FIELD YEAR_FIELD getAvailableLocales/0 getDateInstance/0 getDateInstance/1 getDateInstance/2 getDateTimeInstance/0 getDateTimeInstance/2 getDateTimeInstance/3 getInstance/0 getTimeInstance/0 getTimeInstance/1 getTimeInstance/2
 java.time.DayOfWeek FRIDAY MONDAY SATURDAY SUNDAY THURSDAY TUESDAY WEDNESDAY from/1 of/1 valueOf/1 valueOf/2 values/0
 java.time.Duration MAX MIN ZERO between/2 from/1 of/2 ofDays/1 ofHours/1 ofMillis/1 ofMinutes/1 ofNanos/1 ofSeconds/1 ofSeconds/2 parse/1
+java.time.Instant EPOCH MAX MIN from/1 now/0 now/1 ofEpochMilli/1 ofEpochSecond/1 ofEpochSecond/2 parse/1
 java.time.LocalDate EPOCH MAX MIN from/1 now/0 now/1 of/3 ofEpochDay/1 ofInstant/2 ofYearDay/2 parse/1 parse/2
 java.time.LocalDateTime MAX MIN from/1 now/0 now/1 of/2 of/5 of/6 of/7 ofEpochSecond/3 ofInstant/2 parse/1 parse/2
 java.time.LocalTime MAX MIDNIGHT MIN NOON from/1 now/0 now/1 of/2 of/3 of/4 ofInstant/2 ofNanoOfDay/1 ofSecondOfDay/1 parse/1 parse/2
 java.time.Month APRIL AUGUST DECEMBER FEBRUARY JANUARY JULY JUNE MARCH MAY NOVEMBER OCTOBER SEPTEMBER from/1 of/1 valueOf/1 valueOf/2 values/0
+java.time.OffsetDateTime MAX MIN from/1 now/0 now/1 of/2 of/3 of/8 ofInstant/2 parse/1 parse/2 timeLineOrder/0
 java.time.Period ZERO between/2 from/1 of/3 ofDays/1 ofMonths/1 ofWeeks/1 ofYears/1 parse/1
+java.time.ZoneId SHORT_IDS from/1 getAvailableZoneIds/0 of/1 of/2 ofOffset/2 systemDefault/0
+java.time.ZoneOffset MAX MIN SHORT_IDS UTC from/1 getAvailableZoneIds/0 of/1 of/2 ofHours/1 ofHoursMinutes/2 ofHoursMinutesSeconds/3 ofOffset/2 ofTotalSeconds/1 systemDefault/0
+java.time.ZoneRegion SHORT_IDS from/1 getAvailableZoneIds/0 of/1 of/2 ofOffset/2 systemDefault/0
+java.time.ZonedDateTime from/1 now/0 now/1 of/2 of/3 of/8 ofInstant/2 ofInstant/3 ofLocal/3 ofStrict/3 parse/1 parse/2
 java.time.format.DateTimeFormatter BASIC_ISO_DATE ISO_DATE ISO_DATE_TIME ISO_INSTANT ISO_LOCAL_DATE ISO_LOCAL_DATE_TIME ISO_LOCAL_TIME ISO_OFFSET_DATE ISO_OFFSET_DATE_TIME ISO_OFFSET_TIME ISO_ORDINAL_DATE ISO_TIME ISO_WEEK_DATE ISO_ZONED_DATE_TIME RFC_1123_DATE_TIME ofLocalizedDate/1 ofLocalizedDateTime/1 ofLocalizedDateTime/2 ofLocalizedPattern/1 ofLocalizedTime/1 ofPattern/1 ofPattern/2 parsedExcessDays/0 parsedLeapSecond/0
 java.time.temporal.ChronoUnit CENTURIES DAYS DECADES ERAS FOREVER HALF_DAYS HOURS MICROS MILLENNIA MILLIS MINUTES MONTHS NANOS SECONDS WEEKS YEARS valueOf/1 valueOf/2 values/0
 java.util.BitSet valueOf/1
+java.util.Calendar ALL_STYLES AM AM_PM APRIL AUGUST DATE DAY_OF_MONTH DAY_OF_WEEK DAY_OF_WEEK_IN_MONTH DAY_OF_YEAR DECEMBER DST_OFFSET ERA FEBRUARY FIELD_COUNT FRIDAY HOUR HOUR_OF_DAY JANUARY JULY JUNE LONG LONG_FORMAT LONG_STANDALONE MARCH MAY MILLISECOND MINUTE MONDAY MONTH NARROW_FORMAT NARROW_STANDALONE NOVEMBER OCTOBER PM SATURDAY SECOND SEPTEMBER SHORT SHORT_FORMAT SHORT_STANDALONE SUNDAY THURSDAY TUESDAY UNDECIMBER WEDNESDAY WEEK_OF_MONTH WEEK_OF_YEAR YEAR ZONE_OFFSET getAvailableCalendarTypes/0 getAvailableLocales/0 getInstance/0 getInstance/1 getInstance/2
 java.util.Comparator comparing/1 comparing/2 comparingDouble/1 comparingInt/1 comparingLong/1 naturalOrder/0 nullsFirst/1 nullsLast/1 reverseOrder/0
+java.util.Date UTC/6 from/1 parse/1
+java.util.GregorianCalendar AD ALL_STYLES AM AM_PM APRIL AUGUST BC DATE DAY_OF_MONTH DAY_OF_WEEK DAY_OF_WEEK_IN_MONTH DAY_OF_YEAR DECEMBER DST_OFFSET ERA FEBRUARY FIELD_COUNT FRIDAY HOUR HOUR_OF_DAY JANUARY JULY JUNE LONG LONG_FORMAT LONG_STANDALONE MARCH MAY MILLISECOND MINUTE MONDAY MONTH NARROW_FORMAT NARROW_STANDALONE NOVEMBER OCTOBER PM SATURDAY SECOND SEPTEMBER SHORT SHORT_FORMAT SHORT_STANDALONE SUNDAY THURSDAY TUESDAY UNDECIMBER WEDNESDAY WEEK_OF_MONTH WEEK_OF_YEAR YEAR ZONE_OFFSET from/1 getAvailableCalendarTypes/0 getAvailableLocales/0 getInstance/0 getInstance/1 getInstance/2
 java.util.HashMap newHashMap/1
 java.util.HashSet newHashSet/1
 java.util.LinkedHashMap newHashMap/1 newLinkedHashMap/1
@@ -45,6 +56,7 @@ java.util.Locale CANADA CANADA_FRENCH CHINA CHINESE ENGLISH FRANCE FRENCH GERMAN
 java.util.Map copyOf/1 entry/2 of/0 of/10 of/12 of/14 of/16 of/18 of/2 of/20 of/4 of/6 of/8 ofEntries/0+ ofLazy/2
 java.util.Map$Entry comparingByKey/0 comparingByKey/1 comparingByValue/0 comparingByValue/1 copyOf/1
 java.util.Set copyOf/1 of/0 of/0+ of/1 of/10 of/2 of/3 of/4 of/5 of/6 of/7 of/8 of/9 ofLazy/2
+java.util.TimeZone LONG SHORT availableIDs/0 availableIDs/1 getAvailableIDs/0 getAvailableIDs/1 getDefault/0 getTimeZone/1 setDefault/1
 java.util.function.BinaryOperator maxBy/1 minBy/1
 java.util.function.Function identity/0
 java.util.function.Predicate isEqual/1 not/1

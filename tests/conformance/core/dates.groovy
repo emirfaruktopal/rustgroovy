@@ -50,4 +50,5 @@ println((Month.MARCH..Month.MAY).toList())
 for (unit in [ChronoUnit.HOURS, ChronoUnit.MONTHS]) println "$unit ${unit.duration}"
 println LocalDate.MIN
 println LocalDate.MAX
+println leap.MIN
 println([leap, time, start, Duration.ofMillis(-1), Period.of(1, 2, 3)]*.hashCode())

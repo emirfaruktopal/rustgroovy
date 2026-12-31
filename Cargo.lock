@@ -107,17 +107,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
-name = "chrono"
-version = "0.4.46"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5431821880927e54cba8ee9780c01a498b96e7ae3e8fc9916bdd85c073c1e8cb"
-dependencies = [
- "iana-time-zone",
- "num-traits",
- "windows-link 0.2.1",
-]
-
-[[package]]
 name = "clap"
 version = "4.6.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -460,6 +449,7 @@ version = "0.1.32"
 name = "rustgroovy-runtime"
 version = "0.1.32"
 dependencies = [
+ "iana-time-zone",
  "num-bigint",
  "rustgroovy-diagnostics",
  "rustgroovy-regex",
@@ -480,7 +470,6 @@ dependencies = [
 name = "rustgroovy-stdlib"
 version = "0.1.32"
 dependencies = [
- "chrono",
  "num-bigint",
  "rustgroovy-regex",
  "rustgroovy-runtime",

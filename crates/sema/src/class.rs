@@ -1271,7 +1271,7 @@ impl Resolver<'_> {
             None => self
                 .imports
                 .find(name)
-                .or_else(|| Class::find(name))
+                .or_else(|| self.imports.find_built_in(name))
                 .or_else(|| self.imports.find_in_library(name))
                 .or_else(|| self.nested_in_library(name))
                 .map(Found::Library),

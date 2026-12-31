@@ -3,7 +3,9 @@ use std::rc::Rc;
 use num_bigint::BigInt;
 use rustgroovy_regex::Regex;
 
-use crate::{BigDecimal, BitSet, Class, Cursor, Handle, Heap, Table, Text, TextBuilder, Time};
+use crate::{
+    BigDecimal, BitSet, Class, Cursor, Handle, Heap, Table, Text, TextBuilder, Time, Zone,
+};
 
 /// A Groovy value. Everything that Java keeps in an object with an identity or
 /// of variable size is on the [`Heap`].
@@ -529,4 +531,8 @@ pub struct JsonOptions {
     pub excluded_names: Vec<Text>,
     /// The classes whose values to leave out.
     pub excluded_types: Vec<Class>,
+    /// The pattern for each `Date` and `Calendar`, if it is not the usual one.
+    pub date_pattern: Option<Rc<str>>,
+    /// Their time zone, if it is not GMT.
+    pub zone: Option<Rc<Zone>>,
 }

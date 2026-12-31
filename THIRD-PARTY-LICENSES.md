@@ -20,11 +20,11 @@ used under it. [LICENSE](LICENSE) has its text.
 - [anstyle-wincon](https://crates.io/crates/anstyle-wincon)
 - [bitflags](https://crates.io/crates/bitflags)
 - [cfg-if](https://crates.io/crates/cfg-if)
-- [chrono](https://crates.io/crates/chrono)
 - [clap](https://crates.io/crates/clap)
 - [clap_builder](https://crates.io/crates/clap_builder)
 - [clap_lex](https://crates.io/crates/clap_lex)
 - [colorchoice](https://crates.io/crates/colorchoice)
+- [core-foundation-sys](https://crates.io/crates/core-foundation-sys)
 - [errno](https://crates.io/crates/errno)
 - [fastrand](https://crates.io/crates/fastrand)
 - [getrandom](https://crates.io/crates/getrandom)
@@ -46,7 +46,10 @@ used under it. [LICENSE](LICENSE) has its text.
 - [tempfile](https://crates.io/crates/tempfile)
 - [unicode-width](https://crates.io/crates/unicode-width)
 - [utf8parse](https://crates.io/crates/utf8parse)
+- [windows-core](https://crates.io/crates/windows-core)
 - [windows-link](https://crates.io/crates/windows-link)
+- [windows-result](https://crates.io/crates/windows-result)
+- [windows-strings](https://crates.io/crates/windows-strings)
 - [windows-sys](https://crates.io/crates/windows-sys)
 
 ## MIT License

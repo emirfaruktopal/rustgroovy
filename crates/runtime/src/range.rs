@@ -179,7 +179,8 @@ fn check_bounds(host: &mut dyn Host, from: Value, to: Value) -> Result<()> {
     } else if let (Some(Object::Time(a)), Some(Object::Time(b))) =
         (heap.object(from), heap.object(to))
     {
-        a.compare(b).is_some()
+        // A `ZoneOffset` has an order but no `next()`.
+        a.compare(b).is_some() && a.class() != Class::ZoneOffset
     } else {
         is_number(from) && is_number(to)
     };

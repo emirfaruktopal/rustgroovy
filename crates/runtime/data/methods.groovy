@@ -18,7 +18,10 @@ def types = [Integer, Long, Short, Byte, Character, Boolean, Float, Double, BigI
              java.time.LocalDate, java.time.LocalTime, java.time.LocalDateTime, java.time.Duration, java.time.Period,
              java.time.DayOfWeek, java.time.Month, java.time.temporal.ChronoUnit,
              java.math.RoundingMode, Locale, [].subList(0, 0).getClass(), BitSet,
-             java.time.format.DateTimeFormatter, Closure, TreeSet]
+             java.time.format.DateTimeFormatter, Closure, TreeSet, Date,
+             TimeZone.getTimeZone('UTC').getClass(), java.text.SimpleDateFormat, GregorianCalendar, java.time.Instant,
+             java.time.ZoneId.of('UTC').getClass(), java.time.ZoneOffset, java.time.ZonedDateTime,
+             java.time.OffsetDateTime]
 [new HashMap(a: 1), new TreeMap(a: 1)].each {
     types += [it.keySet(), it.values(), it.entrySet(), it.entrySet()[0]]*.getClass()
 }
@@ -53,7 +56,7 @@ show(Throwable, 'java.lang.Throwable')
  ReadOnlyPropertyException, ClassNotFoundException, ExceptionInInitializerError,
  java.time.format.DateTimeParseException, IllegalFormatConversionException, MissingFormatArgumentException,
  MissingResourceException, UnknownFormatConversionException,
- java.util.regex.PatternSyntaxException].each { show(it, it.name) }
+ java.util.regex.PatternSyntaxException, java.text.ParseException].each { show(it, it.name) }
 show(Class, 'java.lang.Class')
 // What the interfaces add that a class of a script can implement.
 def shell = new GroovyShell()

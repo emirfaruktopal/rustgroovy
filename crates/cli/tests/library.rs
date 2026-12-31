@@ -23,9 +23,9 @@ fn output_before_an_exception_stays() {
 
 #[test]
 fn checking_finds_errors_without_running() {
-    let error = Script::new("println 1\nnew Date()").check().unwrap_err();
+    let error = Script::new("println 1\nnew Timer()").check().unwrap_err();
     assert!(
-        matches!(error.kind(), ErrorKind::Unsupported { feature } if feature.contains("Date")),
+        matches!(error.kind(), ErrorKind::Unsupported { feature } if feature.contains("Timer")),
         "{error}"
     );
     assert_eq!(error.line(), Some(2));

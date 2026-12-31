@@ -344,7 +344,7 @@ fn interface_distance(class: Class, interface: Class) -> u64 {
         (MapEntry, _) | (GStringImpl, _) => 2,
         (StringBuffer | StringBuilder, CharSequence) => 2,
         (_, Range) => 1,
-        (Class::LocalDate | Class::LocalDateTime, Class::Comparable) => 2,
+        (Class::LocalDate | Class::LocalDateTime | Class::ZonedDateTime, Class::Comparable) => 2,
         (_, Class::Comparable) if class.is_enum() => 2,
         (Class::Closure, _) if interface.name() == "java.util.concurrent.Callable" => 3,
         (Class::Closure, _) => 2,
@@ -372,6 +372,9 @@ fn superclasses(class: Class) -> u64 {
         Class::LinkedHashSet => 4,
         Class::GString | Class::HashMap | Class::TreeMap | Class::Values | Class::MapEntry => 2,
         Class::StringBuffer | Class::StringBuilder => 2,
+        Class::ZoneInfo | Class::DateFormat | Class::ZoneRegion | Class::ZoneOffset => 2,
+        Class::GregorianCalendar => 2,
+        Class::SimpleDateFormat => 3,
         // Every closure and script has a class of its own.
         Class::Closure | Class::Script => 3,
         class if class.is_number() && class != Class::Number => 2,

@@ -25,11 +25,11 @@ java.util.MissingResourceException java.util.NoSuchElementException java.util.Il
 java.util.MissingFormatArgumentException java.util.UnknownFormatConversionException
 java.util.IllegalFormatConversionException
 java.util.concurrent.TimeoutException java.util.concurrent.ExecutionException
-java.util.regex.PatternSyntaxException
+java.util.regex.PatternSyntaxException java.text.ParseException
 groovy.lang.GroovyRuntimeException groovy.lang.MissingFieldException groovy.lang.MissingMethodException
 groovy.lang.MissingPropertyException groovy.lang.ReadOnlyPropertyException groovy.json.JsonException
 java.time.DateTimeException java.time.format.DateTimeParseException
-java.time.temporal.UnsupportedTemporalTypeException
+java.time.temporal.UnsupportedTemporalTypeException java.time.zone.ZoneRulesException
 org.codehaus.groovy.runtime.typehandling.GroovyCastException
 org.codehaus.groovy.runtime.powerassert.PowerAssertionError
 java.lang.AutoCloseable java.io.Closeable java.io.Serializable java.lang.Cloneable java.lang.Runnable

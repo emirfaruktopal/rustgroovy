@@ -27,6 +27,7 @@ const PACKAGES: &[&str] = &[
     "java.time",
     "java.time.format",
     "java.time.temporal",
+    "java.text",
 ];
 
 /// The annotations that an import may bring in.
@@ -76,6 +77,11 @@ impl Imports {
         }
     }
 
+    /// Finds a class that needs no JVM, unless the script gets it from there.
+    pub(crate) fn find_built_in(&self, name: &str) -> Option<Class> {
+        Class::find(name).filter(|class| self.java.is_none() || !class.is_left_to_java())
+    }
+
     /// Finds a class of a Java library by its full name. Like Groovy, this only
     /// takes names for classes that do not start with a small letter.
     pub(crate) fn find_java(&self, name: &str) -> Option<Class> {
@@ -114,7 +120,9 @@ impl Imports {
             if ANNOTATIONS.contains(&import.name.as_str()) && import.alias.is_none() {
                 continue;
             }
-            let known = Class::find(&import.name).filter(|_| import.name.contains('.'));
+            let known = self
+                .find_built_in(&import.name)
+                .filter(|_| import.name.contains('.'));
             let Some(class) = known.or_else(|| self.find_java(&import.name)) else {
                 let place = match self.java {
                     Some(_) => ", which is not on the class path",
@@ -174,7 +182,7 @@ impl Imports {
         let mut packages = self.packages.iter();
         packages.find_map(|package| {
             let name = format!("{package}.{name}");
-            Class::find(&name).or_else(|| self.find_java(&name))
+            self.find_built_in(&name).or_else(|| self.find_java(&name))
         })
     }
 }

@@ -8,14 +8,18 @@ use std::rc::Rc;
 use std::str::FromStr;
 
 use num_bigint::BigInt;
+use rustgroovy_runtime::calendar::OldTime;
+use rustgroovy_runtime::gregorian::Calendar;
 use rustgroovy_runtime::{
-    BigDecimal, Class, ClosureKind, Fault, Host, Json, JsonOptions, List, Object, Result, Table,
-    Text, Value, decapitalized, double_to_string, entry_value, float_to_string, has_method,
-    items_of, map_put, to_java_text, to_text,
+    BigDecimal, Class, ClosureKind, Fault, Host, Json, JsonOptions, LOCALES, List, Object, Result,
+    Table, Text, Time, Value, Zone, decapitalized, double_to_string, entry_value, float_to_string,
+    has_method, items_of, map_put, to_java_text, to_text,
 };
 
+use crate::calendar;
 use crate::callback::is_closure;
 use crate::closure::call_delegated;
+use crate::date_format;
 use crate::time::constant;
 
 const EXCEPTION: &str = "groovy.json.JsonException";
@@ -177,6 +181,28 @@ fn change_options(
         ("addConverter", [Value::Class(_), Value::Null]) => {
             return Err(Fault::null_pointer("Closure parameter must not be null"));
         }
+        ("dateFormat", [pattern]) if pattern.is(host.heap(), Class::CharSequence) => {
+            new.date_pattern = Some(date_pattern(host, *pattern)?);
+        }
+        ("dateFormat", [pattern, locale]) if pattern.is(host.heap(), Class::CharSequence) => {
+            match host.object(*locale) {
+                // In `ROOT`, the long names of days and months are short.
+                Some(Object::Time(Time::Locale(locale)))
+                    if LOCALES[usize::from(*locale)].0 != "ROOT" => {}
+                _ if *locale == Value::Null => {
+                    return Err(Fault::bare("java.lang.NullPointerException"));
+                }
+                _ => return Ok(None),
+            }
+            new.date_pattern = Some(date_pattern(host, *pattern)?);
+        }
+        ("timezone", [id]) if id.is(host.heap(), Class::CharSequence) => {
+            let id = to_text(host, *id)?.to_output();
+            new.zone = Zone::of_time_zone(&id).map(Rc::new);
+        }
+        ("dateFormat" | "timezone", [Value::Null]) => {
+            return Err(Fault::bare("java.lang.NullPointerException"));
+        }
         ("excludeFieldsByName", _) => {
             let Some(names) = one_or_more(host, args, Class::CharSequence)? else {
                 return Ok(None);
@@ -198,6 +224,21 @@ fn change_options(
         _ => return Ok(None),
     }
     Ok(Some(Json::Options(options)))
+}
+
+/// The milliseconds since 1970 of a `Date` or a `Calendar`.
+fn millis_of(time: &Time) -> Option<i64> {
+    match time {
+        Time::Moment(millis) => Some(*millis),
+        Time::Calendar(calendar) => Some(calendar.millis),
+        _ => None,
+    }
+}
+
+fn date_pattern(host: &mut dyn Host, pattern: Value) -> Result<Rc<str>> {
+    let pattern = to_text(host, pattern)?.to_output();
+    date_format::check(&pattern)?;
+    Ok(pattern.into())
 }
 
 /// The items of a list or of arguments without nulls, or `None` if some do
@@ -857,6 +898,19 @@ fn write_object(
             let text = to_java_text(host, value)?;
             out.extend(text.units());
         }
+        Some(Object::Time(time)) if let Some(millis) = millis_of(time) => {
+            calendar::update(host, value, Calendar::read);
+            let zone = options.zone.clone().unwrap_or_else(|| Zone::gmt().into());
+            let pattern = options.date_pattern.as_deref();
+            let pattern = pattern.unwrap_or("yyyy-MM-dd'T'HH:mm:ssZ");
+            // Groovy does not escape what the pattern makes.
+            out.push('"' as u16);
+            push(
+                out,
+                &date_format::write(pattern, &OldTime::new(millis, &zone))?,
+            );
+            out.push('"' as u16);
+        }
         Some(Object::Map(_) | Object::MapWithDefault { .. }) => {
             write_map(host, options, value, out)?;
         }
@@ -1019,6 +1073,7 @@ fn time_getters(class: Class) -> &'static [&'static str] {
             "getSecond",
             "getYear",
         ],
+        Class::Instant => &["getEpochSecond", "getNano"],
         Class::LocalTime => &["getHour", "getMinute", "getNano", "getSecond"],
         Class::Duration => &["getNano", "isNegative", "getSeconds", "getUnits", "isZero"],
         Class::Period => &[

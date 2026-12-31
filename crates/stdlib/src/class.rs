@@ -3,6 +3,7 @@ use rustgroovy_runtime::{
     decapitalized, items_of, java_equals, java_power, parse_number, to_java_text, to_text,
 };
 
+use crate::calendar;
 use crate::cast_all;
 use crate::number::{absolute, round_double, round_float};
 
@@ -56,6 +57,17 @@ pub(crate) fn static_property(host: &mut dyn Host, class: Class, name: &str) -> 
         (Class::Closure, "OWNER_ONLY") => Value::Integer(2),
         (Class::Closure, "DELEGATE_ONLY") => Value::Integer(3),
         (Class::Closure, "TO_SELF") => Value::Integer(4),
+        (Class::TimeZone, "SHORT") => Value::Integer(0),
+        (Class::TimeZone, "LONG") => Value::Integer(1),
+        (Class::TimeZone, "default") => return call_static(host, class, "getDefault", &[]),
+        (Class::Calendar | Class::GregorianCalendar, "instance") => {
+            return call_static(host, class, "getInstance", &[]);
+        }
+        (Class::Calendar | Class::GregorianCalendar, _)
+            if let Some(number) = calendar::constant(class, name) =>
+        {
+            Value::Integer(number)
+        }
         (Class::Math, "PI") => Value::Double(std::f64::consts::PI),
         (Class::Math, "E") => Value::Double(std::f64::consts::E),
         _ => {
@@ -136,7 +148,16 @@ fn package_name(class: Class) -> &'static str {
 }
 
 fn has_constants(class: Class) -> bool {
-    class.is_time() || matches!(class, Class::RoundingMode | Class::Locale)
+    class.is_time()
+        || matches!(
+            class,
+            Class::RoundingMode
+                | Class::Locale
+                | Class::Date
+                | Class::TimeZone
+                | Class::Calendar
+                | Class::GregorianCalendar
+        )
 }
 
 /// `System.name(args)`

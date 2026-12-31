@@ -68,6 +68,8 @@ pub fn run(binary: &Path, case: &Case, always_collect: bool) -> Result<Outcome> 
         .arg("--report")
         .args([path("report"), std::path::absolute(&case.script)?])
         .current_dir(&work)
+        // The recorded results are from this time zone.
+        .env("TZ", "UTC")
         .stdin(Stdio::null())
         .stdout(File::create(path("stdout"))?)
         .stderr(File::create(path("stderr"))?)

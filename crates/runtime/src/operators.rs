@@ -4,11 +4,12 @@ use std::cmp::Ordering;
 
 use num_bigint::BigInt;
 
+use crate::calendar::OldTime;
 use crate::convert::to_decimal;
 use crate::fault::Allocate;
 use crate::format::simple_text;
 use crate::{
-    BigDecimal, Buffer, Class, Fault, Heap, Host, Object, Result, Text, TextBuilder, Value,
+    BigDecimal, Buffer, Class, Fault, Heap, Host, Object, Result, Text, TextBuilder, Time, Value,
     class_name, java_equals, java_hash, missing_method, to_java_text, to_text, write_to,
 };
 
@@ -764,6 +765,9 @@ pub fn compare_any(host: &mut dyn Host, a: Value, b: Value) -> Result<i32> {
 /// The text of a value in messages that Java formats.
 fn in_message_format(host: &mut dyn Host, value: Value) -> Result<String> {
     let heap = host.heap();
+    if let Some(Object::Time(Time::Moment(millis))) = heap.object(value) {
+        return Ok(OldTime::new(*millis, &*heap.default_zone()?).short_text());
+    }
     if !value.class(heap).is_some_and(Class::is_number) {
         return Ok(to_java_text(host, value)?.to_output());
     }

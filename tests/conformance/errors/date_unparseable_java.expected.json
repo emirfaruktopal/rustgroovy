@@ -1,0 +1,9 @@
+{
+  "script_hash": "35fa1112b90f9e56",
+  "stdout": "before\n",
+  "ending": {
+    "status": "exception",
+    "class": "java.text.ParseException",
+    "message": "Unparseable date: \"tomorrow\""
+  }
+}

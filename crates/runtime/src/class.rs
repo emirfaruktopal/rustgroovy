@@ -112,6 +112,22 @@ pub enum Class {
     Locale,
     System,
     DateTimeFormatter,
+    /// The class `java.util.Date`.
+    Date,
+    TimeZone,
+    /// What `TimeZone.getTimeZone(id)` returns.
+    ZoneInfo,
+    DateFormat,
+    SimpleDateFormat,
+    Calendar,
+    GregorianCalendar,
+    Instant,
+    ZoneId,
+    /// What `ZoneId.of(id)` returns for a region.
+    ZoneRegion,
+    ZoneOffset,
+    ZonedDateTime,
+    OffsetDateTime,
     /// Every closure has a subclass of its own in Groovy.
     Closure,
     /// The class of the script that runs.
@@ -196,6 +212,19 @@ impl Class {
         Self::Locale,
         Self::System,
         Self::DateTimeFormatter,
+        Self::Date,
+        Self::TimeZone,
+        Self::ZoneInfo,
+        Self::DateFormat,
+        Self::SimpleDateFormat,
+        Self::Calendar,
+        Self::GregorianCalendar,
+        Self::Instant,
+        Self::ZoneId,
+        Self::ZoneRegion,
+        Self::ZoneOffset,
+        Self::ZonedDateTime,
+        Self::OffsetDateTime,
         Self::Closure,
         Self::Script,
         Self::PrimitiveBoolean,
@@ -296,6 +325,19 @@ impl Class {
             Self::Locale => "java.util.Locale",
             Self::System => "java.lang.System",
             Self::DateTimeFormatter => "java.time.format.DateTimeFormatter",
+            Self::Date => "java.util.Date",
+            Self::TimeZone => "java.util.TimeZone",
+            Self::ZoneInfo => "sun.util.calendar.ZoneInfo",
+            Self::DateFormat => "java.text.DateFormat",
+            Self::SimpleDateFormat => "java.text.SimpleDateFormat",
+            Self::Calendar => "java.util.Calendar",
+            Self::GregorianCalendar => "java.util.GregorianCalendar",
+            Self::Instant => "java.time.Instant",
+            Self::ZoneId => "java.time.ZoneId",
+            Self::ZoneRegion => "java.time.ZoneRegion",
+            Self::ZoneOffset => "java.time.ZoneOffset",
+            Self::ZonedDateTime => "java.time.ZonedDateTime",
+            Self::OffsetDateTime => "java.time.OffsetDateTime",
             Self::Closure => "groovy.lang.Closure",
             Self::Script => "groovy.lang.Script",
             Self::PrimitiveBoolean => "boolean",
@@ -328,6 +370,9 @@ impl Class {
         let found = built_in.find(|class| match class {
             // These need an import.
             Self::RoundingMode
+            | Self::ZoneInfo
+            | Self::DateFormat
+            | Self::SimpleDateFormat
             | Self::Pattern
             | Self::Matcher
             | Self::JsonSlurper
@@ -363,6 +408,33 @@ impl Class {
     /// Whether this is a class of `java.time`.
     pub fn is_time(self) -> bool {
         self.name().starts_with("java.time.") && self.definition().is_none()
+    }
+
+    /// Whether scripts that can use Java get this class from there.
+    pub fn is_left_to_java(self) -> bool {
+        match self {
+            Self::Date
+            | Self::TimeZone
+            | Self::ZoneInfo
+            | Self::DateFormat
+            | Self::SimpleDateFormat
+            | Self::Calendar
+            | Self::GregorianCalendar
+            | Self::Instant
+            | Self::ZoneId
+            | Self::ZoneRegion
+            | Self::ZoneOffset
+            | Self::ZonedDateTime
+            | Self::OffsetDateTime => true,
+            Self::Defined(definition) => {
+                !definition.is_java
+                    && matches!(
+                        &*definition.name,
+                        "java.text.ParseException" | "java.time.zone.ZoneRulesException"
+                    )
+            }
+            _ => false,
+        }
     }
 
     /// The definition of a class that is not built in.
@@ -484,7 +556,16 @@ impl Class {
     /// Whether values always have a more specific class than this.
     pub fn is_abstract(self) -> bool {
         self.is_interface()
-            || matches!(self, Self::Object | Self::Number | Self::GString)
+            || matches!(
+                self,
+                Self::Object
+                    | Self::Number
+                    | Self::GString
+                    | Self::TimeZone
+                    | Self::DateFormat
+                    | Self::Calendar
+                    | Self::ZoneId
+            )
             || self
                 .definition()
                 .is_some_and(|d| d.kind == ClassKind::Abstract)
@@ -510,6 +591,10 @@ impl Class {
             | Self::BigInteger
             | Self::BigDecimal => Self::Number,
             Self::GStringImpl => Self::GString,
+            Self::ZoneInfo => Self::TimeZone,
+            Self::SimpleDateFormat => Self::DateFormat,
+            Self::GregorianCalendar => Self::Calendar,
+            Self::ZoneRegion | Self::ZoneOffset => Self::ZoneId,
             Self::LinkedHashMap => Self::HashMap,
             Self::LinkedHashSet => Self::HashSet,
             Self::DayOfWeek | Self::Month | Self::ChronoUnit | Self::RoundingMode => {
@@ -541,6 +626,12 @@ impl Class {
             | Self::LocalDate
             | Self::LocalTime
             | Self::LocalDateTime
+            | Self::Date
+            | Self::Calendar
+            | Self::Instant
+            | Self::ZoneOffset
+            | Self::ZonedDateTime
+            | Self::OffsetDateTime
             | Self::Duration
             | Self::DayOfWeek
             | Self::Month
@@ -656,6 +747,10 @@ impl Class {
             || matches!(
                 self,
                 Self::ArrayList
+                    | Self::Date
+                    | Self::TimeZone
+                    | Self::DateFormat
+                    | Self::Calendar
                     | Self::HashMap
                     | Self::LinkedHashMap
                     | Self::TreeMap
@@ -736,8 +831,20 @@ impl Class {
             | Self::LocalDateTime
             | Self::Duration
             | Self::Period
+            | Self::Date
+            | Self::TimeZone
+            | Self::Calendar
+            | Self::Instant
+            | Self::ZoneId
+            | Self::ZoneRegion
+            | Self::ZoneOffset
+            | Self::ZonedDateTime
+            | Self::OffsetDateTime
             | Self::Locale => 1,
             Self::GStringImpl
+            | Self::ZoneInfo
+            | Self::DateFormat
+            | Self::GregorianCalendar
             | Self::Tuple2
             | Self::LinkedHashMap
             | Self::LinkedHashSet
@@ -746,7 +853,7 @@ impl Class {
             | Self::ChronoUnit
             | Self::RoundingMode
             | Self::Closure => 2,
-            Self::UnmodifiableList => 3,
+            Self::UnmodifiableList | Self::SimpleDateFormat => 3,
             _ if self.superclass() == Some(Self::Number) => 2,
             _ if self.element().is_some() => 1,
             _ => return None,

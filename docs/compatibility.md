@@ -187,9 +187,12 @@ parser, which must never panic. `RUSTGROOVY_FUZZ_ROUNDS` and
 - Text always follows the `en_US` locale, whatever the system's is. For example
   `String.format('%.2f', 3.14159)` gives `3.14`, while Apache Groovy on a Turkish
   system gives `3,14`.
-- `now()` follows the variable `TZ` like other Linux programs: `GMT+3` is three hours behind
-  UTC and an empty value means UTC. Java takes `GMT+3` as three hours ahead and ignores an
-  empty value. For an unknown name, Java uses UTC, and rustgroovy the zone of the system.
+- `TimeZone.getDefault()`, and with it the text of a `Date`, follows the variable `TZ` like
+  Java does on Linux: `GMT+3` is three hours ahead of UTC, and an unknown name means GMT.
+  Values that Java hands to the C library are refused, such as `CET-1CEST` or the path of a
+  file. On Windows, `TZ` is ignored.
+- A `Date` in `Asia/Gaza` or `Asia/Hebron` after the year 2100 can be an hour off for up to a
+  week in spring or autumn, because Java then uses other days for changing the clock.
 - `File.deleteDir()` removes a symbolic link inside the directory but not what it
   points to. Apache Groovy also empties a directory behind a link.
 - An exception in the first value of a variable with `@Field` is reported itself. Apache
@@ -308,19 +311,53 @@ until they behave the same:
   `metaClass`, public fields of traits, and objects in which a static member or a getter
   that is not public shares the name of a property, because Groovy's result then follows no
   simple rule; also objects of most library classes, such as `File`
-- in `JsonGenerator.Options`: `dateFormat` and `timezone`, which only matter for
-  `java.util.Date`, `JsonGenerator.Converter`, method references as converters, and
+- in `JsonGenerator.Options`: `dateFormat` with another locale than `US` or `ENGLISH`,
+  `JsonGenerator.Converter`, method references as converters, and
   converters for `Object`, `Enum` or `Comparable` that would get the chronology or era of a
   date
 - changing the lists that a JSON builder makes from several arguments
   (`Arrays$ArrayList`), and keys of a slurped map that are not strings
-- in `java.time`: everything with a time zone or a clock of its own (`now(zone)`, `Instant`,
-  `ZoneId`, `ZonedDateTime`, `OffsetDateTime`), `Year`, `YearMonth`,
-  `ChronoField`, localized styles, `datesUntil`, `is` for equal dates that are
-  different objects, and passing null to most methods
+- in `java.time`: `Year`, `YearMonth`, `OffsetTime`, `Clock`, `ChronoField`, `from`, localized
+  styles, `datesUntil`, `is` for equal dates that are different objects, and passing null to
+  most methods
+- in `ZoneId`: `rules`, `availableZoneIds`, `SHORT_IDS`, `getDisplayName` and the names that
+  Groovy adds (`shortName`, `fullName`); in `Instant`: `plusSaturating` and reading years beyond
+  999999999; spans between times with a zone at both ends of the range of years; objects with a
+  zone or offset in JSON, except `Instant`
+- in `java.util.Date`: reading text without a pattern, as in `new Date('1 Jan 2024')`,
+  `toLocaleString`, `toOffsetTime`, `%t` in `String.format`, classes that extend it,
+  `@Immutable` classes with such a property, years before 1 in `toLocalDate` and
+  `date - date`, some hours in October 1582, and passing null to most methods
+- in `Calendar`: its text (also in messages and `println calendar`) and hash code, so it cannot
+  be in a set or a key of a map; `setLenient(false)`, `getInstance` with another locale than
+  `US`, `setWeekDate`, `getWeeksInWeekYear`, `getDisplayNames`, narrow names, `gregorianChange`,
+  `GregorianCalendar.from`, and names of fields without `Calendar.` inside `calendar.with { }`,
+  unless they are imported; also classes that extend it and `@Immutable` classes with such a
+  property
+- in the fields of a `Calendar`: setting `ZONE_OFFSET` and `DST_OFFSET`, `roll` for weeks, for
+  `DAY_OF_WEEK` at the turn of the year and right after changing the time zone, changing how
+  weeks are counted after setting a field, weeks and days of the years 1582 and 1583, fields
+  that lead from one side of October 1582 to the other, more than 100,000,000 days, weeks or
+  months, years before 1 for `calendar - calendar`, `getActualMaximum` and the classes of
+  `java.time`, `getWeekYear` before 1584, and `getLeastMaximum` of weeks that are counted in
+  another way
+- in `TimeZone`: its text and hash code, long names, `availableIDs`, its setters, `toZoneId()`
+  for old names such as `PST`, and `is` for a zone that was read twice from the same place
+- in `SimpleDateFormat`: long names of time zones (`zzzz`), locales other than `US` and
+  `ENGLISH`, its text, comparing two of them, `DateFormat.getDateInstance()` and similar, and
+  `Y`, `w`, `W` and `F` for years before 1583; when reading, the letters `G Y w W F`, `D`
+  together with a month or day, `E` and `u` without a day, names of other time zones than UTC,
+  GMT and that of the format, and incomplete offsets
+- `errorOffset` of a `ParseException`
+- with `--classpath`, `Date`, `Calendar`, `TimeZone`, `SimpleDateFormat`, `Instant`, `ZoneId`,
+  `ZonedDateTime` and `OffsetDateTime` come from Java, without the methods that Groovy adds,
+  cannot be written as JSON, and cannot be used together with `LocalDate`, `Duration` and the
+  other classes of `java.time`
 - in patterns of `DateTimeFormatter`: the letters
-  `G Q q w W e c Y F n N A B g z V O X x Z v p`, and reading names of one letter;
-  also its `parse`, its text, and comparing two of them
+  `G Q q w W e c Y F n N A B g v p`, long names of time zones (`zzzz`), reading names of
+  zones (`z`) and of one letter, and the name of a zone for a local time; `RFC_1123_DATE_TIME`
+  and the constants for weeks and days of the year; also its `parse`, its text, and comparing
+  two of them
 - the cause, `errorIndex` and `parsedString` of a `DateTimeParseException`
 - a value that has to be converted for a setter that a category or `metaClass`
   adds

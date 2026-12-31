@@ -1,26 +1,32 @@
-//! The classes of `java.time`, without those that need a time zone.
+//! The classes of `java.time`. Those that know a time zone are in `zoned`.
 
-use chrono::{Datelike, Local, Timelike};
+use std::rc::Rc;
+
+use rustgroovy_runtime::calendar::{
+    clamped, day_of_week, days_of_month, epoch_day, from_epoch_day, is_leap,
+};
 use rustgroovy_runtime::{
-    Array, Class, DAYS, Date, Fault, Host, LOCALES, MONTHS, Object, ROUNDING_MODES, Result, SECOND,
-    Text, Time, UNITS, Value, missing_method, to_text,
+    Array, Class, DAYS, Date, DateTimeFormatter, Fault, Host, LOCALES, MONTHS, Object,
+    ROUNDING_MODES, Result, SECOND, Text, Time, UNITS, Value, ZoneId, missing_method, to_text,
 };
 
 use crate::callback::is_closure;
 use crate::time_format::{self, PARSE_ERROR, check_pattern};
+use crate::{calendar, date, date_format, zoned};
 
 pub(crate) const MINUTE: i64 = 60 * SECOND;
 pub(crate) const HOUR: i64 = 60 * MINUTE;
-const DAY: i64 = 24 * HOUR;
+pub(crate) const DAY: i64 = 24 * HOUR;
 
 // The places of some units in `UNITS`.
-const NANOS: u8 = 0;
-const SECONDS: u8 = 3;
+pub(crate) const NANOS: u8 = 0;
+pub(crate) const MILLIS: u8 = 2;
+pub(crate) const SECONDS: u8 = 3;
 const HALF_DAYS: u8 = 6;
 pub(crate) const DAYS_UNIT: u8 = 7;
 const WEEKS: u8 = 8;
 const MONTHS_UNIT: u8 = 9;
-const YEARS: u8 = 10;
+pub(crate) const YEARS: u8 = 10;
 const ERAS: u8 = 14;
 const FOREVER: u8 = 15;
 
@@ -137,7 +143,7 @@ pub(crate) fn unsupported_type(message: String) -> Box<Fault> {
     )
 }
 
-fn unsupported_unit(unit: u8) -> Box<Fault> {
+pub(crate) fn unsupported_unit(unit: u8) -> Box<Fault> {
     unsupported_type(format!("Unsupported unit: {}", Time::Unit(unit)))
 }
 
@@ -145,26 +151,13 @@ fn arithmetic(message: impl Into<String>) -> Box<Fault> {
     Fault::exception("java.lang.ArithmeticException", message)
 }
 
-fn long(value: i128) -> Result<i64> {
+pub(crate) fn long(value: i128) -> Result<i64> {
     i64::try_from(value).map_err(|_| arithmetic("long overflow"))
 }
 
 /// An `int`. All these come from fewer than 63 bits.
 fn int(value: i64) -> Result<i32> {
     i32::try_from(value).map_err(|_| arithmetic("integer overflow"))
-}
-
-fn is_leap(year: i32) -> bool {
-    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
-}
-
-pub(crate) fn days_of_month(year: i32, month: u8) -> u8 {
-    match month {
-        2 if is_leap(year) => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    }
 }
 
 /// `LocalDate.of(year, month, day)`
@@ -183,12 +176,6 @@ pub(crate) fn new_date(year: i64, month: i64, day: i64) -> Result<Date> {
     Ok(Date { year, month, day })
 }
 
-/// A date whose day is the last of the month if the month is shorter.
-fn clamped(year: i32, month: u8, day: u8) -> Date {
-    let day = day.min(days_of_month(year, month));
-    Date { year, month, day }
-}
-
 /// `LocalDate.ofYearDay(year, day)`
 pub(crate) fn year_day(year: i64, day: i64) -> Result<Date> {
     let year = Field::Year.check(year)? as i32;
@@ -202,39 +189,11 @@ pub(crate) fn year_day(year: i64, day: i64) -> Result<Date> {
     Ok(from_epoch_day(epoch_day(first) + day - 1))
 }
 
-/// The days from 1970-01-01 to a date.
-fn epoch_day(date: Date) -> i64 {
-    // Years that start in March have their leap day at the end.
-    let month = (i64::from(date.month) + 9) % 12;
-    let year = i64::from(date.year) - i64::from(month >= 10);
-    let days = 365 * year + year.div_euclid(4) - year.div_euclid(100) + year.div_euclid(400);
-    days + (month * 306 + 5) / 10 + i64::from(date.day) - 1 - 719_468
-}
-
-fn from_epoch_day(days: i64) -> Date {
-    let days = days + 719_468;
-    let (era, day) = (days.div_euclid(146_097), days.rem_euclid(146_097));
-    let year = (day - day / 1460 + day / 36_524 - day / 146_096) / 365;
-    let day = day - (365 * year + year / 4 - year / 100);
-    let month = (5 * day + 2) / 153;
-    let day = day - (153 * month + 2) / 5 + 1;
-    let year = year + era * 400 + i64::from(month >= 10);
-    Date {
-        year: year as i32,
-        month: ((month + 2) % 12 + 1) as u8,
-        day: day as u8,
-    }
-}
-
 /// `LocalDate.ofEpochDay(days)`
-fn of_epoch_day(days: i64) -> Result<Date> {
+pub(crate) fn of_epoch_day(days: i64) -> Result<Date> {
     let limits = (-365_243_219_162, 365_241_780_471);
     let range = format!("{} - {}", limits.0, limits.1);
     check("EpochDay", limits, &range, days).map(from_epoch_day)
-}
-
-fn day_of_week(date: Date) -> u8 {
-    (epoch_day(date) + 3).rem_euclid(7) as u8
 }
 
 /// The months since the year 0.
@@ -242,7 +201,7 @@ fn month_number(date: Date) -> i64 {
     i64::from(date.year) * 12 + i64::from(date.month) - 1
 }
 
-fn new_clock(hour: i64, minute: i64, second: i64, nano: i64) -> Result<i64> {
+pub(crate) fn new_clock(hour: i64, minute: i64, second: i64, nano: i64) -> Result<i64> {
     Ok(Field::Hour.check(hour)? * HOUR
         + Field::Minute.check(minute)? * MINUTE
         + Field::Second.check(second)? * SECOND
@@ -251,6 +210,9 @@ fn new_clock(hour: i64, minute: i64, second: i64, nano: i64) -> Result<i64> {
 
 /// `value.get(field)`, or `None` if the value has no such field.
 pub(crate) fn get(value: &Time, field: Field) -> Option<i64> {
+    if let (Time::Instant(nanos), Field::Nano) = (value, field) {
+        return Some(nanos.rem_euclid(SECOND.into()) as i64);
+    }
     let (date, clock) = parts(value);
     if field.is_of_time() {
         let clock = clock?;
@@ -310,8 +272,17 @@ fn parts(value: &Time) -> (Option<Date>, Option<i64>) {
         Time::Date(date) => (Some(date), None),
         Time::Clock(clock) => (None, Some(clock)),
         Time::DateTime(date, clock) => (Some(date), Some(clock)),
-        _ => (None, None),
+        _ => zoned::local(value).unzip(),
     }
+}
+
+/// Whether a value is a `java.time.temporal.Temporal`.
+pub(crate) fn is_temporal(value: &Time) -> bool {
+    parts(value) != (None, None) || matches!(value, Time::Instant(_))
+}
+
+fn is_local(value: &Time) -> bool {
+    matches!(value, Time::Date(_) | Time::Clock(_) | Time::DateTime(..))
 }
 
 /// The opposite of [`parts`].
@@ -343,6 +314,9 @@ fn plus_months(date: Date, months: i64) -> Result<Date> {
 
 /// `value.plus(count, unit)` for dates and times.
 pub(crate) fn plus(value: &Time, count: i64, unit: u8) -> Result<Time> {
+    if !is_local(value) {
+        return zoned::plus(value, count, unit);
+    }
     let (date, clock) = parts(value);
     if unit < DAYS_UNIT {
         let Some(clock) = clock else {
@@ -386,7 +360,7 @@ pub(crate) fn plus(value: &Time, count: i64, unit: u8) -> Result<Time> {
     Ok(join(Some(date), clock))
 }
 
-fn minus(value: &Time, count: i64, unit: u8) -> Result<Time> {
+pub(crate) fn minus(value: &Time, count: i64, unit: u8) -> Result<Time> {
     let moved = plus(value, count.saturating_neg(), unit)?;
     if count == i64::MIN {
         // Its opposite is one more than a `long` can hold.
@@ -397,7 +371,7 @@ fn minus(value: &Time, count: i64, unit: u8) -> Result<Time> {
 
 /// `value.plus(amount)` or `minus` for dates and times, where the amount is a
 /// `Duration` or a `Period`.
-fn plus_amount(value: &Time, amount: &Time, add: bool) -> Result<Time> {
+pub(crate) fn plus_amount(value: &Time, amount: &Time, add: bool) -> Result<Time> {
     let step = if add { plus } else { minus };
     let steps = match *amount {
         Time::Duration(nanos) => {
@@ -439,13 +413,15 @@ fn end_like(start: &Time, end: &Time) -> Result<Time> {
             .zip(clock)
             .map(|(date, clock)| Time::DateTime(date, clock)),
     };
-    found.ok_or_else(|| {
-        date_error(format!(
-            "Unable to obtain {} from TemporalAccessor: {end} of type {}",
-            start.class().simple_name(),
-            end.class().name()
-        ))
-    })
+    found.ok_or_else(|| unable_to_obtain(start.class(), end))
+}
+
+pub(crate) fn unable_to_obtain(class: Class, value: &Time) -> Box<Fault> {
+    date_error(format!(
+        "Unable to obtain {} from TemporalAccessor: {value} of type {}",
+        class.simple_name(),
+        value.class().name()
+    ))
 }
 
 /// The nanoseconds from one value to another one of the same class.
@@ -458,11 +434,14 @@ fn nanos_between(start: &Time, end: &Time) -> i128 {
 }
 
 /// `start.until(end, unit)`
-fn until(start: &Time, end: &Time, unit: u8) -> Result<i64> {
+pub(crate) fn until(start: &Time, end: &Time, unit: u8) -> Result<i64> {
+    if !is_local(start) {
+        return zoned::until(start, end, unit);
+    }
     let nanos = nanos_between(start, &end_like(start, end)?);
     match (unit, parts(start)) {
         (..DAYS_UNIT, (_, Some(_))) | (DAYS_UNIT | WEEKS, (Some(_), _)) => {
-            long(nanos / length(unit))
+            long(nanos / unit_length(unit))
         }
         (MONTHS_UNIT..FOREVER, (Some(first), _)) => {
             // Java compares dates that are whole days apart, which can make it a
@@ -505,6 +484,9 @@ fn period_between(start: Date, end: Date) -> Result<Time> {
 
 /// `Duration.between(start, end)`
 fn duration_between(start: &Time, end: &Time) -> Result<Time> {
+    if !is_local(start) {
+        return duration(zoned::nanos_between(start, end)?);
+    }
     let end = end_like(start, end)?;
     if let Time::Date(_) = start {
         return Err(unsupported_unit(SECONDS));
@@ -538,7 +520,7 @@ fn period(years: i64, months: i64, days: i64) -> Result<Time> {
 }
 
 /// `unit.getDuration()`
-fn length(unit: u8) -> i128 {
+pub(crate) fn unit_length(unit: u8) -> i128 {
     const YEAR: i64 = 31_556_952;
     let seconds = match unit {
         0..=7 => return LENGTHS[usize::from(unit)].into(),
@@ -555,7 +537,7 @@ fn length(unit: u8) -> i128 {
 }
 
 /// The part of the nanoseconds that `truncatedTo` keeps.
-fn truncated(nanos: i128, unit: u8) -> Result<i128> {
+pub(crate) fn truncated(nanos: i128, unit: u8) -> Result<i128> {
     match LENGTHS.get(usize::from(unit)) {
         Some(length) => Ok(nanos - nanos % i128::from(*length)),
         None => Err(unsupported_type(
@@ -565,7 +547,8 @@ fn truncated(nanos: i128, unit: u8) -> Result<i128> {
 }
 
 /// An argument, as far as methods of `java.time` care.
-enum Arg {
+pub(crate) enum Arg {
+    Null,
     Int(i32),
     Long(i64),
     Boolean(bool),
@@ -577,6 +560,7 @@ enum Arg {
 impl Arg {
     fn new(host: &mut dyn Host, value: Value) -> Result<Self> {
         Ok(match value {
+            Value::Null => Self::Null,
             Value::Byte(n) => Self::Int(n.into()),
             Value::Short(n) => Self::Int(n.into()),
             Value::Integer(n) => Self::Int(n),
@@ -590,19 +574,19 @@ impl Arg {
         })
     }
 
-    fn all(host: &mut dyn Host, values: &[Value]) -> Result<Vec<Self>> {
+    pub(crate) fn all(host: &mut dyn Host, values: &[Value]) -> Result<Vec<Self>> {
         let values = values.iter();
         values.map(|value| Self::new(host, *value)).collect()
     }
 
-    fn int(&self) -> Option<i32> {
+    pub(crate) fn int(&self) -> Option<i32> {
         match self {
             Self::Int(n) => Some(*n),
             _ => None,
         }
     }
 
-    fn long(&self) -> Option<i64> {
+    pub(crate) fn long(&self) -> Option<i64> {
         match self {
             Self::Int(n) => Some((*n).into()),
             Self::Long(n) => Some(*n),
@@ -610,14 +594,17 @@ impl Arg {
         }
     }
 
-    /// The pattern of a `DateTimeFormatter`, or of the text for one.
-    fn formatter(&self) -> Result<Option<String>> {
+    /// A `DateTimeFormatter`, or the one for a text with its pattern.
+    pub(crate) fn formatter(&self) -> Result<Option<Rc<DateTimeFormatter>>> {
         Ok(match self {
-            Self::Time(Time::Formatter(pattern)) => Some(pattern.to_string()),
+            Self::Time(Time::Formatter(formatter)) => Some(formatter.clone()),
             Self::Text(pattern) => {
                 let pattern = pattern.to_output();
                 check_pattern(&pattern)?;
-                Some(pattern)
+                Some(Rc::new(DateTimeFormatter {
+                    pattern: pattern.into(),
+                    zone: None,
+                }))
             }
             _ => None,
         })
@@ -625,7 +612,9 @@ impl Arg {
 }
 
 /// What a method returns.
-enum Found {
+pub(crate) enum Found {
+    Null,
+    Value(Value),
     Time(Time),
     Int(i32),
     Long(i64),
@@ -634,8 +623,10 @@ enum Found {
 }
 
 impl Found {
-    fn into_value(self, host: &mut dyn Host) -> Value {
+    pub(crate) fn into_value(self, host: &mut dyn Host) -> Value {
         match self {
+            Self::Null => Value::Null,
+            Self::Value(value) => value,
             Self::Time(time) => host.heap_mut().allocate(Object::Time(time)),
             Self::Int(n) => Value::Integer(n),
             Self::Long(n) => Value::Long(n),
@@ -668,16 +659,27 @@ pub(crate) fn call(
         && receiver != args[0]
         && time == *other
     {
+        let is_shared =
+            matches!((&time, other), (Time::Zone(a), Time::Zone(b)) if Rc::ptr_eq(a, b));
         // Constants are the same object, and some other values too.
         return if time.class().is_enum() {
             Ok(Some(Value::Boolean(true)))
+        } else if date_format::is_old(time.class()) && !is_shared {
+            Ok(Some(Value::Boolean(false)))
         } else {
             host.unsupported("`is` for equal dates and times")
         };
     }
     let given = Arg::all(host, args)?;
     let found = match &time {
+        _ if name == "toDate" && args.is_empty() && parts(&time) != (None, None) => {
+            date::from_time(host, &time)?
+        }
         Time::Date(_) | Time::Clock(_) | Time::DateTime(..) => call_temporal(&time, name, &given)?,
+        Time::Instant(_) | Time::Zoned(_) | Time::OffsetDateTime(..) => {
+            zoned::call(&time, name, &given)?
+        }
+        Time::ZoneId(zone) => zoned::call_zone(zone, name, &given)?,
         Time::Duration(nanos) => call_duration(*nanos, name, &given)?,
         Time::Period {
             years,
@@ -688,12 +690,11 @@ pub(crate) fn call(
             call_constant(&time, *place, name, &given)?
         }
         Time::Locale(_) => None,
-        Time::Formatter(pattern) => match (name, &given[..]) {
-            ("format", [Arg::Time(value)]) if parts(value) != (None, None) => {
-                Some(Found::Text(time_format::format(value, pattern)?))
-            }
-            _ => None,
-        },
+        Time::Moment(millis) => date::call(host, receiver, *millis, name, &given, args)?,
+        Time::Zone(zone) => date::call_zone(zone, name, &given)?,
+        Time::Calendar(old) => calendar::call(host, receiver, old, name, &given, args)?,
+        Time::DateFormat(format) => date_format::call(host, receiver, format, name, &given)?,
+        Time::Formatter(formatter) => call_formatter(formatter, name, &given)?,
     };
     let found = match (found, name, &given[..]) {
         (Some(found), ..) => Some(found),
@@ -712,8 +713,33 @@ pub(crate) fn call(
     Ok(None)
 }
 
+fn call_formatter(
+    formatter: &DateTimeFormatter,
+    name: &str,
+    args: &[Arg],
+) -> Result<Option<Found>> {
+    let zone = formatter.zone.as_ref();
+    Ok(Some(match (name, args) {
+        ("format", [Arg::Time(value)]) if is_temporal(value) => {
+            Found::Text(time_format::format(value, &formatter.pattern, zone)?)
+        }
+        ("getZone", []) => zone.map_or(Found::Null, |zone| Found::Time(Time::ZoneId(zone.clone()))),
+        ("withZone", [new @ (Arg::Null | Arg::Time(Time::ZoneId(_)))]) => {
+            let zone = match new {
+                Arg::Time(Time::ZoneId(zone)) => Some(zone.clone()),
+                _ => None,
+            };
+            Found::Time(Time::Formatter(Rc::new(DateTimeFormatter {
+                pattern: formatter.pattern.clone(),
+                zone,
+            })))
+        }
+        _ => return Ok(None),
+    }))
+}
+
 /// `value.plusDays(n)` and the like: whether it adds, and the unit.
-fn unit_method(name: &str) -> Option<(bool, u8)> {
+pub(crate) fn unit_method(name: &str) -> Option<(bool, u8)> {
     let (add, unit) = match name.strip_prefix("plus") {
         Some(unit) => (true, unit),
         None => (false, name.strip_prefix("minus")?),
@@ -723,7 +749,7 @@ fn unit_method(name: &str) -> Option<(bool, u8)> {
 }
 
 /// `LocalDate`, `LocalTime` and `LocalDateTime`
-fn call_temporal(value: &Time, name: &str, args: &[Arg]) -> Result<Option<Found>> {
+pub(crate) fn call_temporal(value: &Time, name: &str, args: &[Arg]) -> Result<Option<Found>> {
     let (date, clock) = parts(value);
     let day_unit = if clock.is_some() { SECONDS } else { DAYS_UNIT };
     if let (Some((add, unit)), [count]) = (unit_method(name), args)
@@ -762,7 +788,9 @@ fn call_temporal(value: &Time, name: &str, args: &[Arg]) -> Result<Option<Found>
         });
     }
     let same = |other: &Time| std::mem::discriminant(other) == std::mem::discriminant(value);
-    let format = |pattern: &str| time_format::format(value, pattern).map(Found::Text);
+    let format = |pattern: &str, zone: Option<&ZoneId>| {
+        time_format::format(value, pattern, zone).map(Found::Text)
+    };
     let time = match (name, args) {
         ("plus" | "minus", [count]) if let Some(count) = count.long() => {
             let step = if name == "plus" { plus } else { minus };
@@ -797,14 +825,12 @@ fn call_temporal(value: &Time, name: &str, args: &[Arg]) -> Result<Option<Found>
         ("truncatedTo", [Arg::Time(Time::Unit(unit))]) if let Some(clock) = clock => {
             join(date, Some(truncated(clock.into(), *unit)? as i64))
         }
-        ("rightShift", [Arg::Time(other)]) if parts(other) != (None, None) => {
-            match (value, other) {
-                (Time::Date(start), Time::Date(end)) => period_between(*start, *end)?,
-                _ if same(other) => duration_between(value, other)?,
-                _ => return Err(different_classes()),
-            }
-        }
-        ("until", [Arg::Time(end), Arg::Time(Time::Unit(unit))]) if parts(end) != (None, None) => {
+        ("rightShift", [Arg::Time(other)]) if is_temporal(other) => match (value, other) {
+            (Time::Date(start), Time::Date(end)) => period_between(*start, *end)?,
+            _ if same(other) => duration_between(value, other)?,
+            _ => return Err(different_classes()),
+        },
+        ("until", [Arg::Time(end), Arg::Time(Time::Unit(unit))]) if is_temporal(end) => {
             return until(value, end, *unit).map(|count| Some(Found::Long(count)));
         }
         ("isBefore" | "isAfter" | "isEqual", [Arg::Time(other)])
@@ -817,12 +843,20 @@ fn call_temporal(value: &Time, name: &str, args: &[Arg]) -> Result<Option<Found>
                 _ => order == 0,
             })));
         }
-        ("format", [formatter]) if let Some(pattern) = formatter.formatter()? => {
-            return format(&pattern).map(Some);
+        ("format", [formatter]) if let Some(formatter) = formatter.formatter()? => {
+            return format(&formatter.pattern, formatter.zone.as_ref()).map(Some);
         }
-        ("getDateString", []) if date.is_some() => return format("ISO_LOCAL_DATE").map(Some),
-        ("getTimeString", []) if clock.is_some() => return format("ISO_LOCAL_TIME").map(Some),
-        _ => return call_date_or_clock(value, name, args),
+        ("getDateString", []) if date.is_some() => return format("ISO_LOCAL_DATE", None).map(Some),
+        ("getTimeString", []) if clock.is_some() => {
+            return format("ISO_LOCAL_TIME", None).map(Some);
+        }
+        ("with", [Arg::Time(new @ Time::DateTime(..))]) if same(new) => new.clone(),
+        _ => {
+            return Ok(match call_date_or_clock(value, name, args)? {
+                None => zoned::call_local(value, name, args)?,
+                found => found,
+            });
+        }
     };
     Ok(Some(Found::Time(time)))
 }
@@ -867,7 +901,7 @@ fn call_date_or_clock(value: &Time, name: &str, args: &[Arg]) -> Result<Option<F
         (Time::DateTime(date, _), "toLocalDate", []) => Found::Time(Time::Date(*date)),
         (Time::DateTime(_, clock), "toLocalTime", []) => Found::Time(Time::Clock(*clock)),
         (Time::DateTime(..), "getDateTimeString", []) => {
-            Found::Text(time_format::format(value, "ISO_LOCAL_DATE_TIME")?)
+            Found::Text(time_format::format(value, "ISO_LOCAL_DATE_TIME", None)?)
         }
         (_, "clearTime", []) if date.is_some() && clock.is_some() => {
             Found::Time(join(date, Some(0)))
@@ -888,7 +922,7 @@ fn split_clock(numbers: &[i64]) -> Result<Option<(i64, &[i64])>> {
     Ok(Some((clock, rest.get(2..).unwrap_or(&[]))))
 }
 
-fn different_classes() -> Box<Fault> {
+pub(crate) fn different_classes() -> Box<Fault> {
     Fault::exception(
         "groovy.lang.GroovyRuntimeException",
         "Temporal arguments must be of the same type.",
@@ -904,7 +938,7 @@ fn count_to(
     closure: Value,
     up: bool,
 ) -> Result<Option<bool>> {
-    let (Some(Object::Time(to)), true) = (host.object(end), parts(start) != (None, None)) else {
+    let (Some(Object::Time(to)), true) = (host.object(end), is_temporal(start)) else {
         return Ok(None);
     };
     let to = to.clone();
@@ -914,7 +948,7 @@ fn count_to(
         [unit] if let Some(Object::Time(Time::Unit(unit))) = host.object(*unit) => *unit,
         _ => return Ok(None),
     };
-    if parts(&to) == (None, None) {
+    if !is_temporal(&to) {
         return Ok(None);
     }
     // Whether a value is the end or before it.
@@ -1180,12 +1214,12 @@ fn call_constant(value: &Time, place: u8, name: &str, args: &[Arg]) -> Result<Op
     }
     if let Time::Unit(unit) = *value {
         return Ok(Some(match (name, args) {
-            ("getDuration", []) => Found::Time(Time::Duration(length(unit))),
+            ("getDuration", []) => Found::Time(Time::Duration(unit_length(unit))),
             ("isTimeBased", []) => Found::Boolean(unit < DAYS_UNIT),
             ("isDateBased", []) => Found::Boolean((DAYS_UNIT..FOREVER).contains(&unit)),
             ("isDurationEstimated", []) => Found::Boolean(unit >= DAYS_UNIT),
             ("between", [Arg::Time(start), Arg::Time(end)])
-                if parts(start) != (None, None) && parts(end) != (None, None) =>
+                if is_temporal(start) && is_temporal(end) =>
             {
                 Found::Long(until(start, end, unit)?)
             }
@@ -1231,7 +1265,13 @@ pub(crate) fn static_property(host: &mut dyn Host, class: Class, name: &str) -> 
             months: 0,
             days: 0,
         },
-        (Class::DateTimeFormatter, _) => Time::Formatter(time_format::constant(name)?.into()),
+        (Class::DateTimeFormatter, _) => Time::Formatter(Rc::new(DateTimeFormatter {
+            pattern: time_format::constant(name)?.into(),
+            zone: None,
+        })),
+        (Class::Instant | Class::ZoneOffset | Class::OffsetDateTime, _) => {
+            zoned::static_property(class, name)?
+        }
         _ => {
             let mut constants = constants(class).into_iter();
             constants.find(|(constant, _)| *constant == name)?.1
@@ -1261,9 +1301,28 @@ pub(crate) fn call_static(
         return Ok(Some(host.heap_mut().allocate(array)));
     }
     let args = Arg::all(host, args)?;
+    if let ("now", [Arg::Time(Time::ZoneId(zone))]) = (name, &args[..])
+        && !matches!(class, Class::Instant | Class::ZoneId | Class::ZoneOffset)
+    {
+        let time = zoned::at_instant(class, date::system_nanos().into(), zone)?;
+        return Ok(Some(Found::Time(time).into_value(host)));
+    }
+    if let Class::Date | Class::TimeZone | Class::Calendar | Class::GregorianCalendar = class {
+        let found = match class {
+            Class::Date => date::call_static(host, name, &args)?,
+            Class::TimeZone => date::call_static_zone(host, name, &args)?,
+            _ => calendar::call_static(host, name, &args)?,
+        };
+        return Ok(found.map(|found| found.into_value(host)));
+    }
     let time = match class {
         Class::LocalDate | Class::LocalTime | Class::LocalDateTime => {
-            new_temporal(class, name, &args)?
+            new_temporal(host, class, name, &args)?
+        }
+        Class::Instant => zoned::new_instant_of(name, &args)?,
+        Class::ZoneId | Class::ZoneOffset => zoned::new_zone(host, class, name, &args)?,
+        Class::ZonedDateTime | Class::OffsetDateTime => {
+            zoned::new_date_time(host, class, name, &args)?
         }
         Class::Duration => new_duration(name, &args)?,
         Class::Period => new_period(name, &args)?,
@@ -1275,8 +1334,7 @@ pub(crate) fn call_static(
                 return host.unsupported("DateTimeFormatter.ofPattern() with Locale.ROOT");
             }
             ("ofPattern", [Arg::Text(_)] | [Arg::Text(_), Arg::Time(Time::Locale(_))]) => {
-                let pattern = args[0].formatter()?;
-                pattern.map(|pattern| Time::Formatter(pattern.into()))
+                args[0].formatter()?.map(Time::Formatter)
             }
             _ => None,
         },
@@ -1286,24 +1344,36 @@ pub(crate) fn call_static(
     Ok(time.map(|time| Found::Time(time).into_value(host)))
 }
 
-/// The date and the time of day on the clock of the system, in its time zone.
-fn now() -> Result<(Date, i64)> {
-    let now = Local::now();
-    let date = new_date(now.year().into(), now.month().into(), now.day().into())?;
-    let seconds = i64::from(now.num_seconds_from_midnight());
-    // `chrono` counts a leap second as more than a second of nanoseconds.
-    let nanos = i64::from(now.nanosecond()).min(SECOND - 1);
-    Ok((date, seconds * SECOND + nanos))
-}
-
-fn new_temporal(class: Class, name: &str, args: &[Arg]) -> Result<Option<Time>> {
-    if let ("now", []) = (name, args) {
-        let (date, clock) = now()?;
-        return Ok(Some(match class {
-            Class::LocalDate => Time::Date(date),
-            Class::LocalTime => Time::Clock(clock),
-            _ => Time::DateTime(date, clock),
-        }));
+fn new_temporal(host: &dyn Host, class: Class, name: &str, args: &[Arg]) -> Result<Option<Time>> {
+    match (class, name, args) {
+        (_, "now", []) => {
+            let offset = host.heap().default_zone()?;
+            let nanos = date::system_nanos();
+            let offset = offset.offset_at(nanos.div_euclid(SECOND)).seconds;
+            return zoned::at_instant(class, nanos.into(), &ZoneId::Offset(offset)).map(Some);
+        }
+        (
+            _,
+            "ofInstant",
+            [
+                Arg::Time(Time::Instant(nanos)),
+                Arg::Time(Time::ZoneId(zone)),
+            ],
+        ) => {
+            return zoned::at_instant(class, *nanos, zone).map(Some);
+        }
+        (
+            Class::LocalDateTime,
+            "ofEpochSecond",
+            [
+                second,
+                Arg::Int(nano),
+                Arg::Time(Time::ZoneId(ZoneId::Offset(offset))),
+            ],
+        ) if let Some(second) = second.long() => {
+            return zoned::of_epoch_second(second, *nano, *offset).map(Some);
+        }
+        _ => {}
     }
     if name == "parse" {
         return Ok(match args {
@@ -1313,10 +1383,13 @@ fn new_temporal(class: Class, name: &str, args: &[Arg]) -> Result<Option<Time>> 
                     Class::LocalTime => "ISO_LOCAL_TIME",
                     _ => "ISO_LOCAL_DATE_TIME",
                 };
-                Some(time_format::parse(text, formatter, class)?)
+                Some(time_format::parse(text, formatter, None, class)?)
             }
             [Arg::Text(text), formatter] => match formatter.formatter()? {
-                Some(formatter) => Some(time_format::parse(text, &formatter, class)?),
+                Some(formatter) => {
+                    let zone = formatter.zone.as_ref();
+                    Some(time_format::parse(text, &formatter.pattern, zone, class)?)
+                }
                 None => None,
             },
             _ => None,
@@ -1384,7 +1457,7 @@ fn new_duration(name: &str, args: &[Arg]) -> Result<Option<Time>> {
     Ok(match (name, args) {
         ("parse", [Arg::Text(text)]) => Some(parse_duration(&text.to_output())?),
         ("between", [Arg::Time(start), Arg::Time(end)])
-            if parts(start) != (None, None) && parts(end) != (None, None) =>
+            if is_temporal(start) && is_temporal(end) =>
         {
             Some(duration_between(start, end)?)
         }

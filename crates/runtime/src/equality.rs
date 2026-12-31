@@ -199,6 +199,9 @@ pub fn java_equals(host: &mut dyn Host, a: Value, b: Value) -> Result<bool> {
                 // Java compares their places in memory.
                 return host.unsupported("comparing objects of DateTimeFormatter");
             }
+            (Object::Time(Time::DateFormat(_)), Object::Time(Time::DateFormat(_))) => {
+                return host.unsupported("comparing objects of SimpleDateFormat");
+            }
             (Object::Time(a), Object::Time(b)) => a == b,
             (Object::BitSet(a), Object::BitSet(b)) => a == b,
             (
@@ -255,6 +258,12 @@ pub fn java_hash(host: &mut dyn Host, value: Value) -> Result<i32> {
             Object::String(text) => text.java_hash(),
             Object::File(path) => Text::from(&**path).java_hash() ^ 1_234_321,
             Object::BitSet(bits) => bits.java_hash(),
+            Object::Time(Time::Zone(_)) => {
+                return host.unsupported("the hash code of a time zone");
+            }
+            Object::Time(Time::Calendar(_)) => {
+                return host.unsupported("the hash code of a Calendar");
+            }
             Object::Time(time) => match time.java_hash() {
                 Some(hash) => hash,
                 // Equal constants need the same hash code.
