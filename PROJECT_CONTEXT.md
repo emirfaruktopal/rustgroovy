@@ -630,6 +630,20 @@ licenses and the name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2027-01-02** — `Class.&name` is fast again. `0.1.35` looked for a static method first and
+  built the whole message of the `MissingMethodException`, with its suggestions, before it tried
+  the method of the object. That took about 110 µs for each call of a method of a script class, and
+  it ran the `toString` of the arguments, which could print something that Groovy does not. Now
+  `call_static` returns `None` when nothing fits, and the message is only built if the object has
+  no such method either. For library classes the first attempt is left out where no static method
+  is possible (`has_no_static`), and `statics.txt` and `shared.txt` are indexed by name. Such a
+  call of a script class takes about 1 µs now. Built like the program from crates.io, without link
+  time optimization, calls of `String.&length` in a loop take 1.18 times as long as in `0.1.34`
+  (1.7 times in `0.1.35`), and calls of static methods 1.05 times. New: the benchmark `pointers` in
+  `crates/cli/benches/speed` and `codspeed.yml`, and lines in `objects/unbound_methods`. Checks:
+  formatter, clippy and docs without warnings, 132 tests, 253 of 253 cases (debug, release,
+  `--always-collect`), the 11 `jvm` cases with Java 17, `verify` without differences, and no
+  different result in 2,500 random scripts, 664 of which Groovy itself did not compile.
 - **2027-01-02** — Published `0.1.35` on GitHub and, from the same tag `v0.1.35`, on crates.io.
   CI passed on Linux and Windows first (`7645755`), and `macos.yml` passed on an Intel machine, so
   the README names `0.1.35` for macOS. The files of the draft were tried: both programs passed 253

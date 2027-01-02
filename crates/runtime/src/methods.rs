@@ -78,45 +78,54 @@ fn read(text: &'static str) -> HashMap<&'static str, Members> {
     classes
 }
 
-type Words = HashMap<&'static str, Vec<&'static str>>;
+/// The members of classes by name, each with its numbers of parameters. That of
+/// a field is empty.
+type Listed = HashMap<&'static str, HashMap<&'static str, Vec<&'static str>>>;
 
-/// The static members of a library class, as `statics.txt` describes them.
-fn statics(class: Class) -> &'static [&'static str] {
-    static STATICS: LazyLock<Words> = LazyLock::new(|| words(include_str!("../data/statics.txt")));
-    STATICS.get(class.name()).map_or(&[], Vec::as_slice)
+/// The static members of a library class with this name, as `statics.txt`
+/// describes them.
+fn statics(class: Class, name: &str) -> &'static [&'static str] {
+    static STATICS: LazyLock<Listed> =
+        LazyLock::new(|| listed(include_str!("../data/statics.txt")));
+    find_listed(&STATICS, class, name)
 }
 
-/// The methods of a library class that `shared.txt` lists.
-fn shared_methods(class: Class) -> &'static [&'static str] {
-    static SHARED: LazyLock<Words> = LazyLock::new(|| words(include_str!("../data/shared.txt")));
-    SHARED.get(class.name()).map_or(&[], Vec::as_slice)
+/// The methods of a library class with this name that `shared.txt` lists.
+fn shared_methods(class: Class, name: &str) -> &'static [&'static str] {
+    static SHARED: LazyLock<Listed> = LazyLock::new(|| listed(include_str!("../data/shared.txt")));
+    find_listed(&SHARED, class, name)
 }
 
-/// What follows the first word of each line.
-fn words(file: &'static str) -> Words {
-    let lines = file.lines().filter_map(|line| line.split_once(' '));
-    lines
-        .map(|(name, rest)| (name, rest.split(' ').collect()))
-        .collect()
+fn find_listed(listed: &'static Listed, class: Class, name: &str) -> &'static [&'static str] {
+    let members = listed.get(class.name());
+    let found = members.and_then(|members| members.get(name));
+    found.map_or(&[], Vec::as_slice)
+}
+
+fn listed(file: &'static str) -> Listed {
+    let mut classes = Listed::new();
+    for (class, members) in file.lines().filter_map(|line| line.split_once(' ')) {
+        let named = classes.entry(class).or_default();
+        for member in members.split(' ') {
+            let (name, params) = member.split_once('/').unwrap_or((member, ""));
+            named.entry(name).or_default().push(params);
+        }
+    }
+    classes
 }
 
 /// Whether a library class has a static field with this name.
 pub fn static_member(class: Class, name: &str) -> bool {
-    statics(class).contains(&name)
+    statics(class, name).contains(&"")
 }
 
 /// Whether a library class has a static method with this name that could take
 /// this many arguments.
 pub fn static_method(class: Class, name: &str, args: usize) -> bool {
-    statics(class).iter().any(|member| {
-        let Some((own, params)) = member.split_once('/') else {
-            return false;
-        };
-        own == name
-            && match params.strip_suffix('+') {
-                Some(least) => least.parse().is_ok_and(|least: usize| args >= least),
-                None => params.parse() == Ok(args),
-            }
+    let mut methods = statics(class, name).iter();
+    methods.any(|params| match params.strip_suffix('+') {
+        Some(least) => least.parse().is_ok_and(|least: usize| args >= least),
+        None => params.parse() == Ok(args),
     })
 }
 
@@ -473,10 +482,8 @@ fn demanded_methods(class: Class, name: &str) -> impl Iterator<Item = &'static [
 /// this name and number of parameters that Groovy finds for the class itself,
 /// as `shared.txt` tells.
 pub fn is_shared_method(class: Class, name: &str, args: usize) -> bool {
-    shared_methods(class).iter().any(|method| {
-        let (own, params) = method.split_once('/').unwrap_or_default();
-        own == name && params.parse() == Ok(args)
-    })
+    let mut methods = shared_methods(class, name).iter();
+    methods.any(|params| params.parse() == Ok(args))
 }
 
 /// Whether a library class has a method for a call in Java, where a subclass
@@ -551,13 +558,9 @@ pub fn method_params(heap: &Heap, receiver: Value, name: &str) -> usize {
     }
     let objects = object_methods(class, name).map(|params| params.len() + 1);
     let known = objects.max().unwrap_or(0);
-    let shared = shared_methods(class).iter().map(|method| (method, 1));
-    let listed = statics(class)
-        .iter()
-        .map(|method| (method, 0))
-        .chain(shared);
-    let counts = listed.filter_map(|(method, object)| {
-        let params = method.strip_prefix(name)?.strip_prefix('/')?;
+    let shared = shared_methods(class, name).iter().map(|params| (params, 1));
+    let listed = statics(class, name).iter().map(|params| (params, 0));
+    let counts = listed.chain(shared).filter_map(|(params, object)| {
         let least = params.strip_suffix('+');
         let count: usize = least.unwrap_or(params).parse().ok()?;
         Some(count + usize::from(least.is_some()) + object)

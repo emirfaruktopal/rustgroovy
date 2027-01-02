@@ -15,5 +15,7 @@ benchmarks:
     exec: target/release/rustgroovy crates/cli/benches/speed/maps.groovy
   - name: objects
     exec: target/release/rustgroovy crates/cli/benches/speed/objects.groovy
+  - name: pointers
+    exec: target/release/rustgroovy crates/cli/benches/speed/pointers.groovy
   - name: text
     exec: target/release/rustgroovy crates/cli/benches/speed/text.groovy

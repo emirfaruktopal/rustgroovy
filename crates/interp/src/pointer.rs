@@ -4,7 +4,7 @@ use rustgroovy_ast::Visibility;
 use rustgroovy_diagnostics::Kind;
 use rustgroovy_runtime::{
     Class, Fault, Result, Value, accepts_object, has_method, has_object_method, is_shared_method,
-    is_virtual, items_of, method_params,
+    is_virtual, items_of, method_params, static_method,
 };
 use rustgroovy_sema::hir;
 use rustgroovy_stdlib::method_closure;
@@ -75,26 +75,35 @@ impl Interpreter<'_> {
         {
             return self.refuse("a method closure of a method that classes have too");
         }
-        let result = self.with_args(args, |this, start| match index {
-            Some(index) => this.call_static(index, name, start),
-            None => this.call_direct(owner, name, start),
-        });
-        let fault = match result {
-            Err(fault) => fault,
-            result => return result,
+        let fault = if object.is_some() && self.has_no_static(class, name, args) {
+            None
+        } else {
+            let has_list = matches!(args, [list] if list.is(&self.state.heap, Class::List));
+            let result = self.with_args(args, |this, start| match index {
+                Some(index) if is_unbound || has_list => this.call_static(index, name, start),
+                Some(_) => this.call_member(owner, name, start),
+                None => this.call_direct(owner, name, start).map(Some),
+            });
+            match result {
+                Ok(Some(value)) => return Ok(value),
+                Ok(None) => None,
+                Err(fault) => {
+                    // Groovy does not tell a missing method from one that the
+                    // static method of a script itself misses.
+                    let can_go_on = self.is_missing_method(&fault)
+                        || (index.is_none()
+                            && matches!(*fault, Fault::Unsupported(_))
+                            && !has_method(&self.state.heap, owner, name, args));
+                    if !can_go_on {
+                        return Err(fault);
+                    }
+                    self.stack.truncate(top);
+                    self.kept.truncate(kept);
+                    self.casts.truncate(casts);
+                    Some(fault)
+                }
+            }
         };
-        // Groovy does not tell a missing method from one that the static
-        // method of a script itself misses.
-        let can_go_on = self.is_missing_method(&fault)
-            || (index.is_none()
-                && matches!(*fault, Fault::Unsupported(_))
-                && !has_method(&self.state.heap, owner, name, args));
-        if !can_go_on {
-            return Err(fault);
-        }
-        self.stack.truncate(top);
-        self.kept.truncate(kept);
-        self.casts.truncate(casts);
         if let Some((object, rest)) = object
             && let Some(value) = self.call_unbound(class, object, name, rest)?
         {
@@ -107,27 +116,41 @@ impl Interpreter<'_> {
             Some(index) => self.with_args(args, |this, start| {
                 Err(this.missing_in_own(index, false, name, start))
             }),
-            None => Err(fault),
+            None => match fault {
+                Some(fault) => Err(fault),
+                None => self.with_args(args, |this, start| this.call_direct(owner, name, start)),
+            },
         }
     }
 
-    /// Calls a static method of a class. Fails if a method for its objects fits
-    /// the arguments better, as in Groovy.
-    fn call_static(&mut self, index: usize, name: &str, start: usize) -> Result<Value> {
+    /// Whether it is certain that a library class has no static method for a
+    /// call.
+    fn has_no_static(&self, class: Class, name: &str, args: &[Value]) -> bool {
+        class.index().is_none()
+            && self.state.java.is_none()
+            && self.state.meta.is_empty()
+            && self.categories.is_empty()
+            && !static_method(class, name, args.len())
+            && !has_method(&self.state.heap, Value::Class(class), name, args)
+    }
+
+    /// Calls a static method of a class if one takes the arguments and no
+    /// method for its objects fits them better, as in Groovy.
+    fn call_static(&mut self, index: usize, name: &str, start: usize) -> Result<Option<Value>> {
         let class = self.code(index).class;
         let owner = Value::Class(class);
         let declared = self.declared_methods(index, name);
         if declared.is_empty() || self.is_added_above(class, name) || self.is_in_category(name) {
-            return self.call_direct(owner, name, start);
+            return self.call_member(owner, name, start);
         }
         match self.choose_declared(&declared, start)? {
             Some(at) if self.is_static(at) => {
-                return self.call_direct(owner, name, start);
+                return self.call_member(owner, name, start);
             }
             Some(_) if !has_method(&self.state.heap, owner, name, &self.stack[start..]) => {
-                return Err(self.missing_in_own(index, false, name, start));
+                return Ok(None);
             }
-            Some(_) => return self.call_library(owner, name, start),
+            Some(_) => return self.call_library(owner, name, start).map(Some),
             None => {}
         }
         if let &[list] = &self.stack[start..]
@@ -143,11 +166,11 @@ impl Interpreter<'_> {
                     _ => Ok(None),
                 }
             })?;
-            if let Some(value) = found {
-                return Ok(value);
+            if found.is_some() {
+                return Ok(found);
             }
         }
-        self.call_direct(owner, name, start)
+        self.call_member(owner, name, start)
     }
 
     /// Whether `metaClass` added a method to the class or one above it.

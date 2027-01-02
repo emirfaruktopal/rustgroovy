@@ -129,6 +129,13 @@ use(Extras) {
     attempt { Shape.&tripled(added) }
 }
 
+class Loud {
+    int size
+    int area() { size * 2 }
+    String toString() { println 'toString'; "Loud $size" }
+}
+println([new Loud(size: 1), new Loud(size: 2)].collect(Loud.&area))
+
 println '-- library classes'
 println(['a', 'bc'].collect(String.&toUpperCase))
 println(['abc', 'd'].sort(String.&length))
