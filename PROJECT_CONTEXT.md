@@ -107,7 +107,7 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `db2d456` is pushed. The first
+Groovy. Everything up to `8bdd1df` is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
 Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
 as a value, records and annotations such as `@CompileStatic` came after it; they are
@@ -154,7 +154,7 @@ Groovy.
 So did `v0.1.32` (`4d9c92e`), in which method closures know how many parameters their methods
 have.
 So did `v0.1.33` (`60f392d`), with time zones, `Date`, `Calendar` and dates in JSON.
-Version `0.1.34`, which refuses huge lists and strings, is prepared but not tagged or published.
+So did `v0.1.34` (`8bdd1df`), on 2027-01-02, which refuses huge lists and strings.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -609,13 +609,20 @@ licenses and the name (0006), move to register bytecode in parts
 - Release `0.1.31` — done
 - Release `0.1.32` — done
 - Release `0.1.33` — done
-- Release `0.1.34` — prepared. Tag `v0.1.34`, try the files of the draft, and publish on GitHub
-  and on crates.io are left. Then set `version` in `web/src/data/site.ts`.
+- Release `0.1.34` — done. `version` in `web/src/data/site.ts` and the pages that name `0.1.33` are
+  not published yet.
 - Open issues listed under known limitations.
 
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2027-01-02** — Published `0.1.34` on GitHub and, from the same tag `v0.1.34`, on crates.io.
+  CI passed on Linux and Windows first (`8bdd1df`), and `macos.yml` passed on an Intel machine, so
+  the README names `0.1.34` for macOS. The files of the draft were tried: both programs passed 252
+  of 252 cases, the one for Windows only in the workflow. The program installed from crates.io
+  passed 252 of 252 cases, also with `--always-collect`, and a small program that uses the library
+  works.
 
 - **2027-01-02** — Prepared version `0.1.34`: the version number, also of the ten parts, and the
   release notes. No code changed. On Linux: fmt, clippy and `cargo doc` clean, 132 tests passed,
