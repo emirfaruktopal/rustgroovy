@@ -369,7 +369,8 @@ Verified on 2026-12-22:
   as they are, because their similarity comes mostly from behavior that must match.
 - Formatting always follows `en_US`; `File` follows Unix path rules, also on
   Windows (`docs/compatibility.md` lists all known differences).
-- macOS is only tested in CI, and only when GitHub has a runner. There is no program for it to
+- macOS is only tested in CI, since 2027-01-02 on an Intel machine (`macos-15-intel`) and no longer
+  on Apple silicon. GitHub will retire this image in 2027. There is no program for macOS to
   download.
 
 ## Technical decisions
@@ -612,6 +613,14 @@ licenses and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2027-01-02** — The macOS job of CI runs on `macos-15-intel` instead of `macos-latest` (issue 4).
+  GitHub has too few arm64 machines: since 2026-12-17, 183 of 192 jobs were cancelled after
+  15 minutes without a machine, and the whole workflow counted as failed. The first Intel job
+  started after 3 seconds and passed `cargo test` and 251 of 252 cases. `objects/property_sites`
+  exceeded the time limit of 10 s: it runs into a stack overflow on purpose, which takes 5 s in the
+  debug build on the maintainer's Linux computer. The limit in `crates/conformance/src/subject.rs`
+  is now 30 s.
 
 - **2027-01-02** — Huge lists and strings are refused instead of crashing the program or keeping
   it busy (issues 2 and 3). `[1, 2, 3] * 715827882` asked for 34 GB and ended

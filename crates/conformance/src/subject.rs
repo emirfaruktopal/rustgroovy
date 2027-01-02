@@ -14,7 +14,7 @@ use serde::Deserialize;
 use crate::Result;
 use crate::case::{Case, Outcome};
 
-const TIMEOUT: Duration = Duration::from_secs(10);
+const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Builds the command line interface and returns the path of the binary.
 pub fn build() -> Result<PathBuf> {
