@@ -108,7 +108,7 @@ pushes happen only on their explicit request, and commits carry no
 
 Current stage: **all planned phases are done**. Phase 7, the bridge to Java, met
 its criterion on 2026-12-23: three scripts with real libraries give the results of
-Groovy. Everything up to `7645755` is pushed. The first
+Groovy. Everything up to `b888f3c` is pushed. The first
 release, `v0.1.0` (`f7f79cb`), was published on GitHub on 2026-12-23 for Linux and
 Windows. All code runs as bytecode, and the tree walker is gone. Static imports, `switch`
 as a value, records and annotations such as `@CompileStatic` came after it; they are
@@ -157,6 +157,7 @@ have.
 So did `v0.1.33` (`60f392d`), with time zones, `Date`, `Calendar` and dates in JSON.
 So did `v0.1.34` (`8bdd1df`), on 2027-01-02, which refuses huge lists and strings.
 So did `v0.1.35` (`7645755`), on 2027-01-02, in which `Class.&name` calls methods of objects.
+Version `0.1.36`, in which these calls are fast, is prepared but not tagged or published.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -624,12 +625,19 @@ licenses and the name (0006), move to register bytecode in parts
 - Release `0.1.33` — done
 - Release `0.1.34` — done
 - Release `0.1.35` — done
+- Release `0.1.36` — prepared. Tag `v0.1.36`, try the files of the draft, and publish on GitHub
+  and on crates.io are left. Then set `version` in `web/src/data/site.ts`.
 - Open issues listed under known limitations.
 
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2027-01-02** — Prepared version `0.1.36`: the version number, also of the ten parts, and the
+  release notes. No code changed. On Linux: fmt, clippy and `cargo doc` clean, 132 tests passed,
+  253 of 253 cases passed with the debug and the release build, also with `--always-collect` and
+  with Java 17, `cargo conformance verify` found no stale record, and `cargo publish --workspace
+  --dry-run` built all eleven crates.
 - **2027-01-02** — `Class.&name` is fast again. `0.1.35` looked for a static method first and
   built the whole message of the `MissingMethodException`, with its suggestions, before it tried
   the method of the object. That took about 110 µs for each call of a method of a script class, and

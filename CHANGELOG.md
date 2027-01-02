@@ -1,5 +1,16 @@
 # Changes
 
+## 0.1.36 (2027-01-02)
+
+Corrected:
+
+- `Class.&name` is fast again. In `0.1.35`, each call of a method of a script class through it, as in
+  `shapes.collect(Shape.&area)`, took about 0.1 milliseconds. It takes about 0.001 now. Calls of
+  library methods such as `List.&size` and `String.&length`, which had become slower in `0.1.35`, are
+  faster too.
+- Such a call no longer runs `toString` of its arguments, as in Apache Groovy. This could print
+  additional lines if `toString` prints something.
+
 ## 0.1.35 (2027-01-02)
 
 New: `Class.&name` and `Class::name` call methods of objects, with the object as the first argument,
