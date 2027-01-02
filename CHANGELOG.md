@@ -1,5 +1,23 @@
 # Changes
 
+## 0.1.35 (2027-01-02)
+
+New: `Class.&name` and `Class::name` call methods of objects, with the object as the first argument,
+as in `shapes.collect(Shape.&area)` or `names.sort(String.&length)`. Before, methods of script
+classes ended in a `MissingMethodException`.
+
+Corrected to match Groovy:
+
+- `Class.&name` of a static method takes its arguments from a single list.
+- If a static method called through `Class.&name` misses a method inside, the
+  `MissingMethodException` names the static method.
+- `maximumNumberOfParameters` of `Integer.&parseInt`, `Math.&max`, `List.&size` and the like, so
+  `map.sort(Map.Entry.&getValue)` works.
+
+Now refused: methods that Groovy does not find through the class, such as `Object.&toUpperCase`,
+which gave a result before, and library methods that a subclass could have in another form, such as
+`Number.&plus`, `Map.&getAt` and `Object.&each`. `docs/compatibility.md` has the details.
+
 ## 0.1.34 (2027-01-02)
 
 Corrected:
