@@ -623,8 +623,7 @@ licenses and the name (0006), move to register bytecode in parts
 - Release `0.1.32` — done
 - Release `0.1.33` — done
 - Release `0.1.34` — done
-- Release `0.1.35` — done. `version` in `web/src/data/site.ts` and the pages that name `0.1.34` are
-  not published yet.
+- Release `0.1.35` — done
 - Open issues listed under known limitations.
 
 ## Development history
@@ -636,7 +635,7 @@ Newest first. Dates and hashes are from `git log`.
   the README names `0.1.35` for macOS. The files of the draft were tried: both programs passed 253
   of 253 cases, the one for Windows only in the workflow. The program installed from crates.io
   passed 253 of 253 cases, also with `--always-collect`, and a small program that uses the library
-  works.
+  works. The website offers `0.1.35` (`46d4b86` in its repository), also for macOS.
 - **2027-01-02** — Prepared version `0.1.35`: the version number, also of the ten parts, and the
   release notes. No code changed. On Linux: fmt, clippy and `cargo doc` clean, 132 tests passed,
   253 of 253 cases passed with the debug and the release build, also with `--always-collect` and
