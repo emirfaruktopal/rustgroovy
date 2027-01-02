@@ -364,7 +364,7 @@ checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
 
 [[package]]
 name = "rustgroovy"
-version = "0.1.33"
+version = "0.1.34"
 dependencies = [
  "clap",
  "rustgroovy-diagnostics",
@@ -378,14 +378,14 @@ dependencies = [
 
 [[package]]
 name = "rustgroovy-ast"
-version = "0.1.33"
+version = "0.1.34"
 dependencies = [
  "rustgroovy-diagnostics",
 ]
 
 [[package]]
 name = "rustgroovy-conformance"
-version = "0.1.33"
+version = "0.1.34"
 dependencies = [
  "clap",
  "rustgroovy-diagnostics",
@@ -396,7 +396,7 @@ dependencies = [
 
 [[package]]
 name = "rustgroovy-diagnostics"
-version = "0.1.33"
+version = "0.1.34"
 dependencies = [
  "annotate-snippets",
  "serde",
@@ -405,7 +405,7 @@ dependencies = [
 
 [[package]]
 name = "rustgroovy-interp"
-version = "0.1.33"
+version = "0.1.34"
 dependencies = [
  "rustgroovy-ast",
  "rustgroovy-diagnostics",
@@ -418,7 +418,7 @@ dependencies = [
 
 [[package]]
 name = "rustgroovy-jvm"
-version = "0.1.33"
+version = "0.1.34"
 dependencies = [
  "num-bigint",
  "rustgroovy-runtime",
@@ -427,14 +427,14 @@ dependencies = [
 
 [[package]]
 name = "rustgroovy-lexer"
-version = "0.1.33"
+version = "0.1.34"
 dependencies = [
  "rustgroovy-diagnostics",
 ]
 
 [[package]]
 name = "rustgroovy-parser"
-version = "0.1.33"
+version = "0.1.34"
 dependencies = [
  "rustgroovy-ast",
  "rustgroovy-diagnostics",
@@ -443,11 +443,11 @@ dependencies = [
 
 [[package]]
 name = "rustgroovy-regex"
-version = "0.1.33"
+version = "0.1.34"
 
 [[package]]
 name = "rustgroovy-runtime"
-version = "0.1.33"
+version = "0.1.34"
 dependencies = [
  "iana-time-zone",
  "num-bigint",
@@ -457,7 +457,7 @@ dependencies = [
 
 [[package]]
 name = "rustgroovy-sema"
-version = "0.1.33"
+version = "0.1.34"
 dependencies = [
  "rustgroovy-ast",
  "rustgroovy-diagnostics",
@@ -468,7 +468,7 @@ dependencies = [
 
 [[package]]
 name = "rustgroovy-stdlib"
-version = "0.1.33"
+version = "0.1.34"
 dependencies = [
  "num-bigint",
  "rustgroovy-regex",

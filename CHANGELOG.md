@@ -1,5 +1,17 @@
 # Changes
 
+## 0.1.34 (2027-01-02)
+
+Corrected:
+
+- `[1, 2, 3] * 715827882` no longer crashes the program with exit code 134 because it asks for 34 GB
+  of memory. It ends with "not supported yet: lists this long" and exit code 3.
+- `'' * n` is immediate for a large `n`. Before, `'' * 2147483647` took three seconds.
+
+Now refused: more than 134,217,728 items or characters that `list * n`, `text * n`, `padLeft`,
+`padRight` or `center` would add at once. This is the limit that `new int[n]` already had. Before,
+such text was built if there was enough memory, as Apache Groovy does.
+
 ## 0.1.33 (2026-12-31)
 
 New:
