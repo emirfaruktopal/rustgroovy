@@ -148,6 +148,13 @@ fn unsupported_behavior_stops_the_script() {
         "print 1; def f(a) { 1 }; def f(int a) { 2 }; f((Object) 1)",
         "print 1; String.format('%-d', 5)",
         "print 1; printf('%tY', 0)",
+        "print 1; [1].multiply(2147483647)",
+        "print 1; [1, 2, 3] * 715827882",
+        "print 1; 'a' * 2147483647",
+        "print 1; 'ab'.padLeft(2147483647)",
+        "print 1; 'ab'.padRight(600000000)",
+        "print 1; 'ab'.center(600000000, '*')",
+        "print 1; new int[2147483647]",
     ];
     for source in cases {
         let (output, result) = run_script(source);

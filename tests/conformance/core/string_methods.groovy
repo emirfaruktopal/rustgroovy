@@ -23,6 +23,7 @@ println 'x'.padRight(5) + '|'
 println 'abc'.center(9, '*')
 println 'hello'.capitalize()
 println 'ab'.multiply(3)
+println((''.multiply(2147483647) + ([] * 2147483647)).size())
 println 'hello'.minus('l')
 println 'a' * 3 + 'b' - 'a'
 println 'abc'.compareTo('abd')

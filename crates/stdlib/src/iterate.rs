@@ -3,9 +3,9 @@
 use std::cmp::Ordering;
 
 use rustgroovy_runtime::{
-    Array, Class, Cursor, Fault, Host, List, Object, Operator, Result, Table, TextBuilder, Value,
-    binary, cast, compare, compare_any, equal, is_case, is_true, items_of, java_hash, map_get,
-    map_put, new_set, to_text, write_to,
+    Array, Class, Cursor, Fault, Host, List, MAX_LENGTH, Object, Operator, Result, Table,
+    TextBuilder, Value, binary, cast, compare, compare_any, equal, is_case, is_true, items_of,
+    java_hash, map_get, map_put, new_set, to_text, write_to,
 };
 
 use crate::callback::{Each, entry_parts, is_closure, kept_items, max_params, order};
@@ -345,7 +345,7 @@ pub(crate) fn call(
                 return host.unsupported("multiplying a collection by a negative number");
             };
             let items = kept_items(host, receiver)?;
-            if items.len().saturating_mul(times) > i32::MAX as usize {
+            if items.len().saturating_mul(times) > MAX_LENGTH {
                 return host.unsupported("lists this long");
             }
             let items = items.repeat(times);

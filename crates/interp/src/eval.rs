@@ -3,9 +3,9 @@ use std::cmp::Ordering;
 use rustgroovy_ast::Access;
 use rustgroovy_diagnostics::Span;
 use rustgroovy_runtime::{
-    Array, Class, Closure, ClosureKind, Fault, Host, Object, Operator, Value, binary, bit_not,
-    compare, convert_as, entry_value, equal, is_in, items_of, java_equals, map_put, method_params,
-    negate, plus_sign, to_double, to_int, to_text,
+    Array, Class, Closure, ClosureKind, Fault, Host, MAX_LENGTH, Object, Operator, Value, binary,
+    bit_not, compare, convert_as, entry_value, equal, is_in, items_of, java_equals, map_put,
+    method_params, negate, plus_sign, to_double, to_int, to_text,
 };
 use rustgroovy_sema::hir::{Comparison, Expr, ExprKind};
 use rustgroovy_stdlib::{
@@ -14,9 +14,6 @@ use rustgroovy_stdlib::{
 
 use crate::bytecode::{New, Special};
 use crate::{Interpreter, Result, at, default_value};
-
-/// How many items `new` creates at most. They take 16 bytes each.
-const MAX_ARRAY: i32 = 1 << 27;
 
 impl Interpreter<'_> {
     /// Evaluates an expression that has no instruction of its own. The values
@@ -74,7 +71,7 @@ impl Interpreter<'_> {
         let total = sizes
             .iter()
             .try_fold(1i32, |all, size| all.checked_mul((*size).max(1)));
-        if total.is_none_or(|total| total > MAX_ARRAY) {
+        if total.is_none_or(|total| total as usize > MAX_LENGTH) {
             return self.refuse("arrays of this size");
         }
         Ok(self.filled(class, &sizes))

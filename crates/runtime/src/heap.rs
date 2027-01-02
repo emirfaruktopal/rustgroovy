@@ -6,6 +6,10 @@ use num_bigint::BigInt;
 
 use crate::{BigDecimal, Class, GString, List, Map, Object, Result, Set, Table, Text, Value, Zone};
 
+/// How many items or UTF-16 units a single call adds at most. Items take 16 bytes
+/// each.
+pub const MAX_LENGTH: usize = 1 << 27;
+
 /// Refers to an object on the [`Heap`]. It becomes invalid when the object is
 /// collected, and using it after that is detected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

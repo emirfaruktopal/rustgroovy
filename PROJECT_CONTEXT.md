@@ -250,6 +250,10 @@ and pass, also with `--always-collect`.
 
 Verified on 2026-12-22:
 
+- (2027-01-02) Results that need more memory than there is can still end the program with exit code 134
+  instead of an error: a long range turned into a list, as in `(1..2147483000).toList()`, and
+  `replaceAll` with long text. Wide fields of `String.format`, such as `%2000000000d`, work but
+  need the memory for all characters. Single calls that `MAX_LENGTH` covers are refused.
 - **Refused as unsupported:** most Java classes (for example `Timer`),
   `setProperty()` on objects of script classes, annotations that generate code other than `@Canonical`, `@Immutable`,
   `@ToString`, `@EqualsAndHashCode` and `@TupleConstructor` (for example `@Builder`), `type`/`method`/`arguments` of a missing member's exception,
@@ -608,6 +612,17 @@ licenses and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2027-01-02** — Huge lists and strings are refused instead of crashing the program or keeping
+  it busy (issues 2 and 3). `[1, 2, 3] * 715827882` asked for 34 GB and ended
+  with exit code 134; `padLeft`, `padRight`, `center` and `text * n` built up to 2 GB of text. The
+  limit that `new int[n]` already had, 134,217,728 items, is now `MAX_LENGTH` in
+  `crates/runtime/src/heap.rs` and holds for all of them. What exceeds it is "not supported yet"
+  with exit code 3, because Apache Groovy throws an `OutOfMemoryError` or succeeds, depending on
+  the memory of the JVM. Results between this limit and 2,147,483,647 worked before if there was
+  enough memory and are refused now. `'' * n` no longer loops `n` times. Tests: seven scripts in
+  `crates/interp/tests/run.rs`, one line in `core/string_methods`. Checked on Linux: fmt, clippy,
+  132 tests, 252 of 252 cases (debug, release, `--always-collect`), `verify` without differences.
 
 - **2026-12-31** — Published `0.1.33` on GitHub and, from the same tag `v0.1.33`, on crates.io.
   CI passed on Linux and Windows first (`60f392d`); its macOS job was still waiting for a runner.

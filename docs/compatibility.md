@@ -370,6 +370,8 @@ until they behave the same:
   subclass of what the category takes, as `static size(Collection self)` for an `ArrayList`, or
   one whose parameter types are not known here; also one for a `Class` that inherits a static
   method with this name, and methods with the same parameters for two unrelated interfaces
+- more than 134,217,728 items or characters that `list * n`, `text * n`, `padLeft`, `padRight`,
+  `center` or `new int[n]` would add at once
 - computed names in `obj.&"$name"`, `obj.@"$name"` and `super."$name"`, null as a
   name, compound assignment with `?.`, and the values that a failed `assert`
   shows if its condition has a computed name

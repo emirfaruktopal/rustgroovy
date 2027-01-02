@@ -9,8 +9,9 @@ use crate::convert::to_decimal;
 use crate::fault::Allocate;
 use crate::format::simple_text;
 use crate::{
-    BigDecimal, Buffer, Class, Fault, Heap, Host, Object, Result, Text, TextBuilder, Time, Value,
-    class_name, java_equals, java_hash, missing_method, to_java_text, to_text, write_to,
+    BigDecimal, Buffer, Class, Fault, Heap, Host, MAX_LENGTH, Object, Result, Text, TextBuilder,
+    Time, Value, class_name, java_equals, java_hash, missing_method, to_java_text, to_text,
+    write_to,
 };
 
 /// An operator that Groovy turns into a method call.
@@ -317,11 +318,13 @@ fn text_operator(host: &mut dyn Host, op: Operator, a: Value, b: Value) -> Resul
                 return Err(Fault::illegal_argument(message));
             };
             let text = to_text(host, a)?;
-            if text.len().saturating_mul(count) > i32::MAX as usize {
+            if text.len().saturating_mul(count) > MAX_LENGTH {
                 return host.unsupported("strings this long");
             }
             let mut builder = TextBuilder::new();
-            (0..count).for_each(|_| builder.push_text(&text));
+            if !text.is_empty() {
+                (0..count).for_each(|_| builder.push_text(&text));
+            }
             Ok(host.string(builder.finish()))
         }
         Operator::ShiftLeft => {

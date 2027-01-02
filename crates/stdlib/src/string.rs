@@ -1,6 +1,6 @@
 use rustgroovy_runtime::{
-    Array, Class, ClosureKind, Fault, Host, Object, Operator, Result, Text, TextBuilder, Value,
-    binary, is_true, parse_number, to_java_text, to_text,
+    Array, Class, ClosureKind, Fault, Host, MAX_LENGTH, Object, Operator, Result, Text,
+    TextBuilder, Value, binary, is_true, parse_number, to_java_text, to_text,
 };
 
 use crate::callback::{is_closure, max_params};
@@ -51,7 +51,7 @@ pub(crate) fn call(
         }
         [Value::Integer(n), b] if b.is_text(host.heap()) => {
             let padding = to_text(host, *b)?;
-            pad(host, &text, name, *n, &padding)
+            pad(host, &text, name, *n, &padding)?
         }
         // The locales that exist here change letters in the same way.
         [locale]
@@ -226,7 +226,7 @@ fn with_number(host: &mut dyn Host, text: &Text, name: &str, n: i32) -> Result<O
             let text = host.string(text.clone());
             return binary(host, Operator::Multiply, text, Value::Integer(n)).map(Some);
         }
-        _ => return Ok(pad(host, text, name, n, &Text::from(" "))),
+        _ => return pad(host, text, name, n, &Text::from(" ")),
     }))
 }
 
@@ -338,7 +338,13 @@ pub(crate) fn new(host: &mut dyn Host, args: &[Value]) -> Result<Option<Value>> 
 }
 
 /// Adds padding until the string has `width` characters.
-fn pad(host: &mut dyn Host, text: &Text, name: &str, width: i32, padding: &Text) -> Option<Value> {
+fn pad(
+    host: &mut dyn Host,
+    text: &Text,
+    name: &str,
+    width: i32,
+    padding: &Text,
+) -> Result<Option<Value>> {
     let missing = usize::try_from(width)
         .unwrap_or(0)
         .saturating_sub(text.len());
@@ -346,10 +352,13 @@ fn pad(host: &mut dyn Host, text: &Text, name: &str, width: i32, padding: &Text)
         "padLeft" => (missing, 0),
         "padRight" => (0, missing),
         "center" => (missing / 2, missing - missing / 2),
-        _ => return None,
+        _ => return Ok(None),
     };
     if missing > 0 && padding.is_empty() {
-        return None;
+        return Ok(None);
+    }
+    if missing > MAX_LENGTH {
+        return host.unsupported("strings this long");
     }
     let mut builder = TextBuilder::new();
     let fill = |builder: &mut TextBuilder, count| {
@@ -362,7 +371,7 @@ fn pad(host: &mut dyn Host, text: &Text, name: &str, width: i32, padding: &Text)
     fill(&mut builder, left);
     builder.push_text(text);
     fill(&mut builder, right);
-    Some(host.string(builder.finish()))
+    Ok(Some(host.string(builder.finish())))
 }
 
 /// The text backwards, without splitting surrogate pairs.
