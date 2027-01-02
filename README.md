@@ -55,7 +55,7 @@ The program is not signed, so Windows may warn when it starts for the first time
 
 ### From source
 
-This needs a current stable Rust toolchain from [rustup](https://rustup.rs/). It is also the way for macOS, where version 0.1.35 passed all tests.
+This needs a current stable Rust toolchain from [rustup](https://rustup.rs/). It is also the way for macOS, where version 0.1.36 passed all tests.
 
 ```sh
 cargo install --locked --config profile.release.lto=true --config profile.release.codegen-units=1 rustgroovy
