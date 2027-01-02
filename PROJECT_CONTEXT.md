@@ -72,8 +72,8 @@ the `Host` trait (`docs/architecture.md`).
 - `docs/` — architecture, compatibility, roadmap, design decisions
   (`docs/adr/0001`–`0008`), and the first approved plan in Turkish
   (`docs/tr/plan.md`, not updated).
-- `.github/workflows/ci.yml` (fmt, clippy, tests and conformance on Linux,
-  macOS and Windows, line coverage for Codecov), `codspeed.yml` (speed of the scripts
+- `.github/workflows/ci.yml` (fmt, clippy, tests and conformance on Linux
+  and Windows, line coverage for Codecov), `macos.yml` (the same tests on macOS), `codspeed.yml` (speed of the scripts
   that `codspeed.yml` in the root lists), `oracle.yml` (checks records against a real Groovy) and
   `release.yml` (programs for Linux and Windows, draft releases). `.github/dependabot.yml`
   asks for updates of crates and actions once a week.
@@ -369,8 +369,9 @@ Verified on 2026-12-22:
   as they are, because their similarity comes mostly from behavior that must match.
 - Formatting always follows `en_US`; `File` follows Unix path rules, also on
   Windows (`docs/compatibility.md` lists all known differences).
-- macOS is only tested in CI, and only when GitHub has a runner. There is no program for it to
-  download.
+- macOS is only tested by `macos.yml`, and only when GitHub has a machine; without one, the job is
+  cancelled after 15 minutes. Since 2027-01-02 it is an Intel machine (`macos-15-intel`), no longer
+  Apple silicon. GitHub will retire this image in 2027. There is no program for macOS to download.
 
 ## Technical decisions
 
@@ -612,6 +613,19 @@ licenses and the name (0006), move to register bytecode in parts
 ## Development history
 
 Newest first. Dates and hashes are from `git log`.
+
+- **2027-01-02** — The macOS tests have their own workflow, `macos.yml`, so that a missing machine
+  no longer makes CI fail (issue 4). GitHub has too few macOS machines: since 2026-12-17, 183 of
+  192 jobs on `macos-latest` (arm64) were cancelled without one. `macos-15-intel` is not reliable
+  either: of four jobs, two got a machine, after 3 seconds and 8 minutes, and two were cancelled.
+  The second one that ran passed all tests and 252 of 252 cases, also with `--always-collect`, with
+  the code of `20c7bc3`. In the first, `objects/property_sites` exceeded the time limit of 10 s: it
+  runs into a stack overflow on purpose, which takes 5 s in the debug build even on the
+  maintainer's computer. The limit in `crates/conformance/src/subject.rs` is now 30 s.
+
+  `oracle.yml` now uses Java 27 instead of 25. With 25, `core/instants` and `core/zoned_formats`,
+  which are new in `0.1.33` and recorded with Java 27, counted as stale. With 27, all 252 records
+  agree.
 
 - **2027-01-02** — Huge lists and strings are refused instead of crashing the program or keeping
   it busy (issues 2 and 3). `[1, 2, 3] * 715827882` asked for 34 GB and ended
