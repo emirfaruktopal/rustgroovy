@@ -560,6 +560,21 @@ impl Interpreter<'_> {
         Ok(counts.max().unwrap_or(0))
     }
 
+    /// The most parameters, the object included, of the methods that were added
+    /// to this very class for its objects.
+    pub(crate) fn added_to_objects(&self, class: Class, name: &str) -> Option<usize> {
+        let variants = visible(&self.state.meta.classes.get(&class)?.methods, name)?;
+        let targets = variants
+            .into_iter()
+            .map(|variant| target_of(&self.state.heap, self.program, variant));
+        targets.map(|(_, used)| used.len() + 1).max()
+    }
+
+    /// Whether an object has a metaclass of its own.
+    pub(crate) fn has_own_meta_class(&self, object: Value) -> bool {
+        matches!(object, Value::Object(handle) if self.state.meta.objects.contains_key(&handle))
+    }
+
     /// The parameter types of the methods with this name that were added for an
     /// object, and the classes that they were added to.
     pub(crate) fn added_params(

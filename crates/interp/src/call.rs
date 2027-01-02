@@ -514,22 +514,12 @@ impl<'a> Interpreter<'a> {
                 }
                 Ok(result)
             }
-            ClosureKind::Method(owner, method) => self.with_args(&args, |this, start| {
-                if let Value::Class(class) = owner
-                    && let [object, rest @ ..] = &args[..]
-                    && object.is(&this.state.heap, class)
-                    && has_method(&this.state.heap, *object, &method, rest)
-                {
-                    // A static method goes first.
-                    return match call_method(this, owner, &method, &args) {
-                        Err(fault) if !matches!(*fault, Fault::Located(_)) => {
-                            this.invoke(*object, &method, rest)
-                        }
-                        result => result,
-                    };
-                }
-                this.call_direct(owner, &method, start)
-            }),
+            ClosureKind::Method(Value::Class(class), method, is_unbound) => {
+                self.call_pointed(class, &method, is_unbound, &args)
+            }
+            ClosureKind::Method(owner, method, _) => {
+                self.with_args(&args, |this, start| this.call_direct(owner, &method, start))
+            }
         }
     }
 
@@ -733,7 +723,7 @@ impl<'a> Interpreter<'a> {
     }
 
     /// Calls one of these methods of the receiver or one of a category.
-    fn call_own(
+    pub(crate) fn call_own(
         &mut self,
         receiver: Value,
         own: &[MethodRef],
@@ -805,7 +795,7 @@ impl<'a> Interpreter<'a> {
             Some(Object::Closure(closure))
                 if (matches!(name, "rcurry" | "ncurry")
                     || (name == "curry" && self.stack.len() - start > closure.max_params))
-                    && let ClosureKind::Method(owner, method) = &closure.kind
+                    && let ClosureKind::Method(owner, method, _) = &closure.kind
                     && self
                         .pointed_methods(*owner, method)
                         .iter()
@@ -946,7 +936,7 @@ impl<'a> Interpreter<'a> {
                 let all = self.with_curried(closure, curried, at, &self.stack[start..])?;
                 return self.with_args(&all, |this, start| this.try_closure(closure, start));
             }
-            Some(&ClosureKind::Method(owner, _)) => owner.as_closure(&self.state.heap).is_none(),
+            Some(&ClosureKind::Method(owner, ..)) => owner.as_closure(&self.state.heap).is_none(),
             _ => false,
         };
         let (top, kept, casts) = (self.stack.len(), self.kept.len(), self.casts.len());

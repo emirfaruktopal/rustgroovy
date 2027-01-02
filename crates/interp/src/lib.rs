@@ -12,6 +12,7 @@ mod machine;
 mod meta;
 mod names;
 mod object;
+mod pointer;
 mod proxy;
 
 use std::cell::{OnceCell, RefCell};

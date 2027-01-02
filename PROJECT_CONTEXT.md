@@ -62,9 +62,10 @@ the `Host` trait (`docs/architecture.md`).
 - `crates/` — the crates above; integration tests in `crates/*/tests`.
 - `crates/runtime/data/` — `classes.txt` and `methods.txt`, generated from
   Apache Groovy by `classes.groovy` and `methods.groovy`, and `statics.txt`, the
-  static members for static imports, by `statics.groovy`. `zones.txt` has the time zones,
-  written by `zones.groovy`.
-- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 252 cases
+  static members for static imports, by `statics.groovy`. `shared.txt`, by `shared.groovy`, has the
+  library methods that `Class.&name` can call for objects of subclasses. `zones.txt` has the time
+  zones, written by `zones.groovy`.
+- `tests/conformance/<area>/<name>.groovy` with `.expected.json` — 253 cases
   in `closures`, `collections`, `core`, `dsl`, `errors`, `exceptions`,
   `isolation`, `jvm`, `objects`, `regex` and `scripts` (ten longer, realistic scripts
   written for this project). `pending.txt` lists cases allowed to be unsupported
@@ -234,10 +235,10 @@ approves each step before it starts:
 Out of scope: `@Grab`, extending Java classes, closures called from other
 threads, Gradle and Jenkins.
 
-Last verified on 2026-12-31 on Linux: fmt and clippy clean; `cargo test
+Last verified on 2027-01-02 on Linux: fmt and clippy clean; `cargo test
 --workspace` 132 passed, 0 failed; `cargo conformance check` (also with
-`--always-collect`, and with the release build) 252 passed, 0 unsupported, 0 mismatched;
-`cargo conformance verify` 252 verified, 0 stale. Everything up to `60f392d` also
+`--always-collect`, and with the release build) 253 passed, 0 unsupported, 0 mismatched;
+`cargo conformance verify` 253 verified, 0 stale. Everything up to `60f392d` also
 passed on Windows in CI, except `ba3cbd6` and `c7334c0`, whose new tests were wrong.
 
 CI was red on Windows from `b15fef1` to `4875d2d`, because `core/files` and
@@ -330,15 +331,19 @@ Verified on 2026-12-22:
   `[a: 1].size()`: then it calls the closure. Which classes were used is not known here, and
   calling the closure first would break scripts that add methods at the start, so this stays as
   it is. Measured on 2026-12-30. A method added to `Cloneable` is not found for maps.
-- **Method closures:** `Name.&f` only calls static methods. In Groovy it also calls a method of an
-  object, which is the first argument, as in `list.sort(Shape.&area)`; here that throws a
-  `MissingMethodException`. `Name.&f` of a static method does not take its
-  arguments from a single list, so `map.with { f([1]) }` can go on to a function of the script.
-  The message for `{ ... }.&call` names `call`, not `doCall`. With a variable number of
-  parameters, `rcurry`, `ncurry` and `curry` with more arguments than parameters are refused.
-  `maximumNumberOfParameters` is too high by one for static library methods such as
-  `Integer.&parseInt`, 0 for `List.&size` and `Math.&max`, and can differ after `metaClass` added
-  methods with the name. Found on 2026-12-31, not fixed.
+- **Method closures:** `Name.&f` is refused where the method that Groovy finds is not certain:
+  for traits, whose methods are only in the classes that use them here; for methods that
+  `metaClass` or a category added, if the object is of a subclass or has a metaclass of its own;
+  if `Class` has a method for the same arguments, such as `isInstance`; if the class of the object
+  only replaces a part of the variants that default values make; and for library methods that are
+  not in `shared.txt`. The message for `{ ... }.&call` names `call`, not `doCall`. With a variable
+  number of parameters, `rcurry`, `ncurry` and `curry` with more arguments than parameters are
+  refused. `maximumNumberOfParameters` can be too low for library interfaces, where only the
+  methods in `shared.txt` count, and can differ after `metaClass` added methods with the name.
+  In code of a superclass, `object.&f` calls its private `f` for an object of a subclass, where
+  Groovy throws a `MissingMethodException`. Found on 2026-12-31 and 2027-01-02.
+- **Suggestions:** "Possible solutions" also names private and protected methods of script classes,
+  which Groovy leaves out. Found on 2027-01-02, not fixed.
 - **Lists as arguments:** the items of a single list are not tried for methods that Groovy
   itself has, such as `x.hashCode([])`. Groovy calls them. So a category that has
   `replace(String self, String a, String b)` is used for `"$x".replace(['a', 'b'])`, but not in
@@ -414,6 +419,13 @@ licenses and the name (0006), move to register bytecode in parts
 - **`methods.txt` is edited by section.** Regenerating it reorders the
   methods Groovy adds, which changes "Possible solutions" order, so only
   sections for new classes are copied in (`crates/runtime/data/methods.groovy`).
+- **`Class.&name` chooses among the methods of its class** (`crates/interp/src/pointer.rs`), not
+  among those of the object, which only replaces them. The first attempt takes all arguments for a
+  static method, but methods for objects compete in it and make it fail if they fit better. Groovy
+  also hides a `MissingMethodException` from inside the static method. Whether the class has such
+  a method for its objects is decided when the closure is made (`ClosureKind::Method`). For
+  library classes, `shared.txt` lists by name and number of parameters what is the same for all
+  known subclasses; 29,413 calls in Groovy confirmed it.
 - **Text is `en_US`**, matching the recorder rather than the system locale.
 - **JSON is ported from the Groovy 6.0.1 source** (`JsonParserCharArray`,
   `JsonOutput`, `JsonLexer`, `JsonBuilder`/`JsonDelegate`) rather than
@@ -616,6 +628,20 @@ licenses and the name (0006), move to register bytecode in parts
 
 Newest first. Dates and hashes are from `git log`.
 
+- **2027-01-02** — `Class.&name` calls methods of objects with the object as the first argument, as
+  in `shapes.collect(Shape.&area)`, `names.sort(String.&length)` or `Shape::area`. Before, script
+  classes threw a `MissingMethodException`. Also corrected: static methods take their arguments
+  from a single list, `Object.&toUpperCase` and `Collection.&get` no longer find what only the
+  class of the object has (refused now), and `maximumNumberOfParameters` is right for
+  `Integer.&parseInt`, `Math.&max` and `List.&size`, which also lets
+  `map.sort(Map.Entry.&getValue)` work. Some library methods that worked by chance, such as
+  `Number.&plus`, are refused. New: `crates/interp/src/pointer.rs`, `crates/runtime/data/shared.txt`
+  and the case `objects/unbound_methods`; four lines in `jvm/objects`. Checks: formatter, clippy
+  and docs without warnings, 132 tests, 253 of 253 cases (debug, release, `--always-collect`), the
+  11 `jvm` cases with Java 17, `verify` without differences; 3,500 random scripts with classes
+  and overloads, 946 of which Groovy itself did not compile, had no different result, and about
+  3 % of their calls were refused. Calls of
+  `String.&length` and the like take about 1.4 times as long as before.
 - **2027-01-02** — Published `0.1.34` on GitHub and, from the same tag `v0.1.34`, on crates.io.
   CI passed on Linux and Windows first (`8bdd1df`), and `macos.yml` passed on an Intel machine, so
   the README names `0.1.34` for macOS. The files of the draft were tried: both programs passed 252

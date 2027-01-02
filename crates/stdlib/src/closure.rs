@@ -46,12 +46,18 @@ fn copy(host: &mut dyn Host, value: Value) -> Value {
     }
 }
 
-/// `value.&name`
-pub fn method_closure(host: &mut dyn Host, owner: Value, name: &str, max_params: usize) -> Value {
+/// `value.&name`, which [`ClosureKind::Method`] describes.
+pub fn method_closure(
+    host: &mut dyn Host,
+    owner: Value,
+    name: &str,
+    is_unbound: bool,
+    max_params: usize,
+) -> Value {
     allocate(
         host,
         Closure {
-            kind: ClosureKind::Method(owner, name.into()),
+            kind: ClosureKind::Method(owner, name.into(), is_unbound),
             owner,
             this: owner,
             delegate: owner,
@@ -226,7 +232,7 @@ pub fn closure_property(host: &mut dyn Host, receiver: Value, name: &str) -> Res
         }
         _ => {
             if let Some(this) = closure(host, receiver)
-                && let (ClosureKind::Method(_, method), "method") = (&this.kind, name)
+                && let (ClosureKind::Method(_, method, _), "method") = (&this.kind, name)
             {
                 let method = method.to_string();
                 return Ok(Some(host.string(method)));

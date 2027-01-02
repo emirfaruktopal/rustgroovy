@@ -45,6 +45,10 @@ println new Random(3)."$name"(50)
 println((1..3).collect { new Random(it).nextInt(10) })
 def next = new Random(5).&nextInt
 println next(100)
+println([Optional.of(3)].collect(Optional.&get))
+println([new LinkedList([1, 2])].collect(List.&size))
+println([new ArrayDeque([1, 2])].collect(Deque.&peekFirst))
+println([java.nio.file.Paths.get('/a/b')].collect(java.nio.file.Path.&getFileName))
 
 class Dice {
     Random random

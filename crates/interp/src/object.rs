@@ -1,6 +1,7 @@
 //! Objects of the script's classes: creating them, their fields, methods and
 //! properties.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
@@ -438,7 +439,7 @@ impl<'a> Interpreter<'a> {
         {
             return methods.clone();
         }
-        let own = self.find_methods(index, name, only_static);
+        let own = self.find_methods(index, name, only_static, false);
         let in_library = !own.is_empty() && has_library_method(self.code(index).class, name);
         let methods = Rc::new(Methods { own, in_library });
         // Scripts can make up any number of names that no method has.
@@ -503,7 +504,22 @@ impl<'a> Interpreter<'a> {
             .collect()
     }
 
-    fn find_methods(&self, index: usize, name: &str, only_static: bool) -> Vec<MethodRef> {
+    /// The methods that a class declares or inherits, with abstract ones, as its
+    /// own code sees them.
+    pub(crate) fn declared_methods(&mut self, index: usize, name: &str) -> Vec<MethodRef> {
+        let sender = self.class.replace(index);
+        let methods = self.find_methods(index, name, false, true);
+        self.class = sender;
+        methods
+    }
+
+    fn find_methods(
+        &self,
+        index: usize,
+        name: &str,
+        only_static: bool,
+        with_abstract: bool,
+    ) -> Vec<MethodRef> {
         let chain = superclasses(self.code(index).class);
         let sender = self.class;
         let sender_in_chain = chain
@@ -526,7 +542,7 @@ impl<'a> Interpreter<'a> {
                     other == index
                 };
                 if method.function.name != name
-                    || method.action == Action::Abstract
+                    || (method.action == Action::Abstract && !with_abstract)
                     || (only_static && !method.is_static)
                     || (method.visibility == Visibility::Private && !private_ok)
                     || (class.is_interface() && method.is_static && other != index)
@@ -710,6 +726,26 @@ impl<'a> Interpreter<'a> {
         top
     }
 
+    /// The methods in the order in which Groovy compares them, which only
+    /// matters for null. Those of superclasses are first.
+    pub(crate) fn in_order<'m>(
+        &self,
+        candidates: &'m [MethodRef],
+        start: usize,
+    ) -> Cow<'m, [MethodRef]> {
+        if candidates.len() < 2 || !self.stack[start..].contains(&Value::Null) {
+            return Cow::Borrowed(candidates);
+        }
+        let mut sorted = candidates.to_vec();
+        sorted.sort_by_cached_key(|&(class, method)| {
+            let function = &self.program.classes[class].methods[method].function;
+            let level = candidates.iter().position(|&(other, _)| other == class);
+            let used = function.overloads.last().map_or(&[][..], |used| used);
+            (std::cmp::Reverse(level), sorted_by(&(function, used)))
+        });
+        Cow::Owned(sorted)
+    }
+
     /// Calls the best of these methods and those of Groovy for the arguments,
     /// or returns `None` if none of them fits. The arguments are `unpacked` if
     /// they are the items of a list. `library` is false if Groovy is known to
@@ -727,19 +763,7 @@ impl<'a> Interpreter<'a> {
             return Ok(None);
         }
         let program = self.program;
-        let mut sorted = Vec::new();
-        let mut candidates = candidates;
-        // The order only matters for null. The methods of superclasses are first.
-        if candidates.len() > 1 && self.stack[start..].contains(&Value::Null) {
-            sorted.extend_from_slice(candidates);
-            sorted.sort_by_cached_key(|&(class, method)| {
-                let function = &program.classes[class].methods[method].function;
-                let level = candidates.iter().position(|&(other, _)| other == class);
-                let used = function.overloads.last().map_or(&[][..], |used| used);
-                (std::cmp::Reverse(level), sorted_by(&(function, used)))
-            });
-            candidates = &sorted;
-        }
+        let candidates = &self.in_order(candidates, start)[..];
         let functions = candidates
             .iter()
             .map(|&(c, m)| &program.classes[c].methods[m].function);
@@ -946,9 +970,19 @@ impl<'a> Interpreter<'a> {
         name: &str,
         start: usize,
     ) -> Box<Fault> {
-        let Some((index, is_class)) = self.own_class(receiver) else {
-            return Fault::unsupported("calling methods of this value");
-        };
+        match self.own_class(receiver) {
+            Some((index, is_class)) => self.missing_in_own(index, is_class, name, start),
+            None => Fault::unsupported("calling methods of this value"),
+        }
+    }
+
+    pub(crate) fn missing_in_own(
+        &mut self,
+        index: usize,
+        is_static: bool,
+        name: &str,
+        start: usize,
+    ) -> Box<Fault> {
         let program = self.program;
         let class = program.classes[index].class;
         let mut own = Vec::new();
@@ -964,7 +998,7 @@ impl<'a> Interpreter<'a> {
         }
         own.sort_by_key(|method| method.name);
         let args = self.args(start);
-        missing_in_class(self, class, is_class, &own, name, &args)
+        missing_in_class(self, class, is_static, &own, name, &args)
     }
 
     /// The field with this name that the code that runs can see: the number
@@ -1601,7 +1635,7 @@ pub(crate) fn superclasses(class: Class) -> Vec<Class> {
     out
 }
 
-fn same_params(a: &hir::Function, b: &hir::Function) -> bool {
+pub(crate) fn same_params(a: &hir::Function, b: &hir::Function) -> bool {
     let classes = |f: &hir::Function| f.params.iter().map(|p| p.class).collect::<Vec<_>>();
     classes(a) == classes(b)
 }

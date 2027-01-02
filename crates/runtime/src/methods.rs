@@ -78,22 +78,37 @@ fn read(text: &'static str) -> HashMap<&'static str, Members> {
     classes
 }
 
+type Words = HashMap<&'static str, Vec<&'static str>>;
+
 /// The static members of a library class, as `statics.txt` describes them.
-fn statics(class: Class) -> impl Iterator<Item = &'static str> {
-    let mut lines = include_str!("../data/statics.txt").lines();
-    let line = lines.find(|line| line.split(' ').next() == Some(class.name()));
-    line.unwrap_or_default().split(' ').skip(1)
+fn statics(class: Class) -> &'static [&'static str] {
+    static STATICS: LazyLock<Words> = LazyLock::new(|| words(include_str!("../data/statics.txt")));
+    STATICS.get(class.name()).map_or(&[], Vec::as_slice)
+}
+
+/// The methods of a library class that `shared.txt` lists.
+fn shared_methods(class: Class) -> &'static [&'static str] {
+    static SHARED: LazyLock<Words> = LazyLock::new(|| words(include_str!("../data/shared.txt")));
+    SHARED.get(class.name()).map_or(&[], Vec::as_slice)
+}
+
+/// What follows the first word of each line.
+fn words(file: &'static str) -> Words {
+    let lines = file.lines().filter_map(|line| line.split_once(' '));
+    lines
+        .map(|(name, rest)| (name, rest.split(' ').collect()))
+        .collect()
 }
 
 /// Whether a library class has a static field with this name.
 pub fn static_member(class: Class, name: &str) -> bool {
-    statics(class).any(|member| member == name)
+    statics(class).contains(&name)
 }
 
 /// Whether a library class has a static method with this name that could take
 /// this many arguments.
 pub fn static_method(class: Class, name: &str, args: usize) -> bool {
-    statics(class).any(|member| {
+    statics(class).iter().any(|member| {
         let Some((own, params)) = member.split_once('/') else {
             return false;
         };
@@ -432,6 +447,67 @@ pub fn has_library_method(class: Class, name: &str) -> bool {
     members.any(|members| !members.named(name).is_empty())
 }
 
+/// The parameter types of the methods with this name that a library class has
+/// for its objects.
+fn object_methods(class: Class, name: &str) -> impl Iterator<Item = &'static [&'static str]> {
+    let members = all_members(class).into_iter();
+    members
+        .flat_map(move |members| members.named(name))
+        .map(|method| &method.params[..])
+        .filter(move |params| !static_method(class, name, params.len()))
+        .chain(demanded_methods(class, name))
+}
+
+/// The parameter types of the methods with this name that a library interface
+/// demands.
+fn demanded_methods(class: Class, name: &str) -> impl Iterator<Item = &'static [&'static str]> {
+    let definition = class.definition().filter(|_| class.is_interface());
+    let library = definition.filter(|definition| definition.index.is_none());
+    let methods = library.into_iter().flat_map(|library| &library.members);
+    methods
+        .filter(move |(own, _)| *own == name)
+        .map(|(_, params)| &params[..])
+}
+
+/// Whether objects of all classes below a library class use the method with
+/// this name and number of parameters that Groovy finds for the class itself,
+/// as `shared.txt` tells.
+pub fn is_shared_method(class: Class, name: &str, args: usize) -> bool {
+    shared_methods(class).iter().any(|method| {
+        let (own, params) = method.split_once('/').unwrap_or_default();
+        own == name && params.parse() == Ok(args)
+    })
+}
+
+/// Whether a library class has a method for a call in Java, where a subclass
+/// can replace it.
+pub fn is_virtual(class: Class, heap: &Heap, name: &str, args: &[Value]) -> bool {
+    let args = classes(heap, args);
+    let own = members(class).into_iter().flat_map(|members| &members.own);
+    own.filter(|method| method.name == name)
+        .map(|method| &method.params[..])
+        .chain(demanded_methods(class, name))
+        .any(|params| accepts(params, &args))
+}
+
+/// Whether the methods of a class from a library are known here.
+fn is_known(class: Class) -> bool {
+    !class.is_java() && members(class).is_some()
+}
+
+/// Whether objects of a class have a method with this name from a library, or
+/// might have one.
+pub fn has_object_method(class: Class, name: &str) -> bool {
+    !is_known(class) || object_methods(class, name).next().is_some()
+}
+
+/// Whether `Class.&name` can call a method from a library for an object of the
+/// class and these arguments.
+pub fn accepts_object(class: Class, heap: &Heap, name: &str, args: &[Value]) -> bool {
+    let args = classes(heap, args);
+    !is_known(class) || object_methods(class, name).any(|params| accepts(params, &args))
+}
+
 /// Whether a library class has a method with this name and no parameters.
 pub fn has_method_without_params(class: Class, name: &str) -> bool {
     let members = all_members(class);
@@ -459,22 +535,34 @@ pub fn library_overloads(
         .collect()
 }
 
-/// The most parameters that a method with this name has, for `value.&name`.
+/// The most arguments that `receiver.&name` takes for a method of a library.
 pub fn method_params(heap: &Heap, receiver: Value, name: &str) -> usize {
-    // shortcut: counts static methods as methods of an object, which matters
-    // once a library method asks such a closure for its number of parameters.
-    let (class, more) = match receiver {
-        Value::Class(class) => (Some(class), 1),
-        _ => (receiver.class(heap), 0),
+    let (class, is_class) = match receiver {
+        Value::Class(class) => (Some(class), true),
+        _ => (receiver.class(heap), false),
     };
-    let Some(members) = class.and_then(members) else {
+    let Some(class) = class else {
         return 0;
     };
-    let methods = members.named(name).iter();
-    methods
-        .map(|method| method.params.len() + more)
-        .max()
-        .unwrap_or(0)
+    if !is_class {
+        let members = members(class).map_or(&[][..], |members| members.named(name));
+        let counts = members.iter().map(|method| method.params.len());
+        return counts.max().unwrap_or(0);
+    }
+    let objects = object_methods(class, name).map(|params| params.len() + 1);
+    let known = objects.max().unwrap_or(0);
+    let shared = shared_methods(class).iter().map(|method| (method, 1));
+    let listed = statics(class)
+        .iter()
+        .map(|method| (method, 0))
+        .chain(shared);
+    let counts = listed.filter_map(|(method, object)| {
+        let params = method.strip_prefix(name)?.strip_prefix('/')?;
+        let least = params.strip_suffix('+');
+        let count: usize = least.unwrap_or(params).parse().ok()?;
+        Some(count + usize::from(least.is_some()) + object)
+    });
+    counts.max().unwrap_or(0).max(known)
 }
 
 /// The same as [`missing_method`] for calling a closure whose parameter types

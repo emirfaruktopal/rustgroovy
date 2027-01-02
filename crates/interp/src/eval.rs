@@ -5,12 +5,10 @@ use rustgroovy_diagnostics::Span;
 use rustgroovy_runtime::{
     Array, Class, Closure, ClosureKind, Fault, Host, MAX_LENGTH, Object, Operator, Value, binary,
     bit_not, compare, convert_as, entry_value, equal, is_in, items_of, java_equals, map_put,
-    method_params, negate, plus_sign, to_double, to_int, to_text,
+    negate, plus_sign, to_double, to_int, to_text,
 };
 use rustgroovy_sema::hir::{Comparison, Expr, ExprKind};
-use rustgroovy_stdlib::{
-    call_method, get_at, immutable_copy, matches, method_closure, new_matcher, put_at,
-};
+use rustgroovy_stdlib::{call_method, get_at, immutable_copy, matches, new_matcher, put_at};
 
 use crate::bytecode::{New, Special};
 use crate::{Interpreter, Result, at, default_value};
@@ -93,22 +91,6 @@ impl Interpreter<'_> {
         self.state
             .heap
             .allocate(Object::Array(Array { class, items }))
-    }
-
-    /// `object.&name`
-    fn method_pointer(&mut self, object: Value, name: &str) -> Result<Value> {
-        if object == Value::Null {
-            let message = format!("Cannot access method pointer for '{name}' on null object");
-            return Err(Fault::null_pointer(message));
-        }
-        let methods = self.pointed_methods(object, name).into_iter();
-        let own = methods.map(|(method, is_unbound)| method.params.len() + usize::from(is_unbound));
-        let params = own
-            .max()
-            .unwrap_or(0)
-            .max(self.added_param_count(object, name)?)
-            .max(method_params(&self.state.heap, object, name));
-        Ok(method_closure(self, object, name, params))
     }
 
     /// Runs a [`Special`] call, whose registers start at `from`.

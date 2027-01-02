@@ -279,7 +279,9 @@ pub enum ClosureKind {
     },
     /// Calls two closures one after the other.
     Composed(Value, Value),
-    Method(Value, Rc<str>),
+    /// `object.&name`, and whether the object is a class that has such a method
+    /// for its objects, which then are an additional first argument.
+    Method(Value, Rc<str>, bool),
     /// Remembers the results of another closure in a map.
     Memoized(Value, Value),
     /// Calls another closure until the result is not such a closure.
@@ -341,7 +343,7 @@ impl Object {
                     ClosureKind::Composed(a, b) | ClosureKind::Memoized(a, b) => {
                         out.extend([*a, *b]);
                     }
-                    ClosureKind::Method(value, _)
+                    ClosureKind::Method(value, ..)
                     | ClosureKind::Trampoline(value)
                     | ClosureKind::Proxy(_, value) => {
                         out.push(*value);
