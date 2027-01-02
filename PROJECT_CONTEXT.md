@@ -609,8 +609,7 @@ licenses and the name (0006), move to register bytecode in parts
 - Release `0.1.31` — done
 - Release `0.1.32` — done
 - Release `0.1.33` — done
-- Release `0.1.34` — done. `version` in `web/src/data/site.ts` and the pages that name `0.1.33` are
-  not published yet.
+- Release `0.1.34` — done
 - Open issues listed under known limitations.
 
 ## Development history
@@ -622,7 +621,8 @@ Newest first. Dates and hashes are from `git log`.
   the README names `0.1.34` for macOS. The files of the draft were tried: both programs passed 252
   of 252 cases, the one for Windows only in the workflow. The program installed from crates.io
   passed 252 of 252 cases, also with `--always-collect`, and a small program that uses the library
-  works.
+  works. The website offers `0.1.34` (`d583612` in its repository), also for macOS. The measured
+  times there are still those of `0.1.32`.
 
 - **2027-01-02** — Prepared version `0.1.34`: the version number, also of the ten parts, and the
   release notes. No code changed. On Linux: fmt, clippy and `cargo doc` clean, 132 tests passed,
